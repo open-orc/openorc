@@ -916,7 +916,7 @@ body[data-resizing] iframe {
 }
 /* The highlighter paints its theme's own ground, and github-dark's #24292e is a grey slab on a
    near-black column. A declaration on the host outranks the renderer's :host theme rule, so
-   code sits on the palette's work-panel --paper in both modes. Rows are 20px of 12.5px mono in title ink; added and
+   code sits on the palette's work-panel --paper in both modes. Rows are 20px of 12.5px mono in the theme's syntax colors; added and
    removed lines sit on the soft status fills, every line number in the palette's --line-number. */
 diffs-container {
   --diffs-light-bg: var(--paper);
