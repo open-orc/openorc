@@ -1,4 +1,15 @@
-import { liveGroupedFold, liveHiddenWorkspaces, pruneThreadFolds, toggleSidebarFold, toggleThreadTree, toggleWorkspace, type PanelTool } from "@openorc/client";
+import {
+  liveGroupedFold,
+  liveHiddenWorkspaces,
+  openSidebarSection,
+  pruneThreadFolds,
+  toggleSidebarFold,
+  toggleThreadTree,
+  toggleWorkspace,
+  type PanelTool,
+  type SidebarFold,
+  type SubagentRows,
+} from "@openorc/client";
 import type { RpcParams } from "@openorc/protocol";
 import { WORKSPACE_ID } from "@openorc/protocol";
 import { create } from "zustand";
@@ -91,6 +102,8 @@ interface LayoutState {
   /** Forgets hidden workspaces not in `known`, every workspace the list has. */
   pruneHiddenWorkspaces: (known: readonly string[]) => void;
   toggleCollapsed: (key: string) => void;
+  /** Shows a project's section in the sidebar, unfolding the project too, when something was just put there. */
+  openSection: (fold: SidebarFold, projectId: string) => void;
   toggleThreadChildren: (id: string, expanded: boolean) => void;
   rememberPreviewUrl: (key: string, url: string) => void;
   setPanelExpanded: (expanded: boolean) => void;
@@ -259,6 +272,7 @@ export const useLayout = create<LayoutState>((set, get) => {
       if (live.length !== get().hiddenWorkspaces.length) commit({ hiddenWorkspaces: live });
     },
     toggleCollapsed: (key) => commit({ collapsed: toggleSidebarFold(get().collapsed, key) }),
+    openSection: (fold, projectId) => commit({ collapsed: openSidebarSection(get().collapsed, fold, projectId) }),
     toggleThreadChildren: (id, expanded) => commit({ collapsed: toggleThreadTree(get().collapsed, id, expanded) }),
     ...threadFoldActions(get, commit),
     ...agentPanelActions(get, commit),

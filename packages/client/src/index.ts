@@ -104,6 +104,7 @@ export {
   sidebarThreadPage,
   threadListParams,
   toggleSidebarFold,
+  openSidebarSection,
   visibleSidebarThreadIds,
   type ProjectMeta,
   type SidebarFilter,

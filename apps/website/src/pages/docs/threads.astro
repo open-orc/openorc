@@ -259,6 +259,7 @@ import { docHref } from "../../data/docs";
       <li>Check the sessions you want, or click <strong>Select all</strong>, then click <strong>Import</strong>.</li>
     </ol>
     <p>Each session becomes a thread that continues where the terminal left off. Sessions you already imported are marked <strong>imported</strong>.</p>
+    <p>The list holds the sessions that started in the project's folder or in one of its git worktrees. A project you moved keeps its earlier sessions as long as the old path still leads to it, for example through a symbolic link. A project with no threads yet offers the import on its New thread screen. An imported session keeps its own dates, so one from before yesterday is filed under the project's <strong>Resolved</strong>, which opens after the import.</p>
     <Callout>
       <p>OpenOrc looks for sessions in <code>~/.claude</code> and <code>~/.codex</code> only. Sessions kept elsewhere through <code>CLAUDE_CONFIG_DIR</code> or <code>CODEX_HOME</code> don't appear.</p>
     </Callout>
