@@ -936,6 +936,13 @@
   display: grid;
   gap: 8px;
 }
+/* Under the note: its microphone, which opens leftward into the room beside it as the message's does, then Save. */
+.quote-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 /* The whole passage, where the chip cut it short: as much as fits, then it scrolls. */
 .quote-note-passage {
   max-height: calc(6 * var(--leading-23));
