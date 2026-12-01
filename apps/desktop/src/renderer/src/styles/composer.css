@@ -831,6 +831,17 @@
 .composer-attachment {
   position: relative;
 }
+/* A picture keeps its own shape at the row's height, so what is attached can be told at a glance; only one far
+   wider or narrower than a screen is cropped. It opens at full size. */
+.composer-thumbnail-open {
+  display: block;
+  border-radius: var(--radius-lg);
+  cursor: zoom-in;
+}
+.composer-thumbnail-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .composer-thumbnail {
   width: 56px;
   height: 56px;
