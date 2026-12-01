@@ -76,6 +76,8 @@ interface LayoutState {
   pinnedOnly: boolean;
   /** Workspaces the person unticked in the sidebar's filter, kept on this device. What is hidden is stored, so a new one shows. */
   hiddenWorkspaces: string[];
+  /** Subagents, which run in the background and take no messages, are left out of the list. */
+  hideSubagents: boolean;
   /** Sidebar sections the user folded: namespaced project/pinned keys, plus opt-in snoozed-open keys. */
   collapsed: string[];
   revealThreads: (ancestors: readonly string[]) => void;
@@ -98,6 +100,7 @@ interface LayoutState {
   /** Work opened in another project brings a focused filter along to it; on All projects the filter stays. */
   followProject: (id: string) => void;
   setPinnedOnly: (pinnedOnly: boolean) => void;
+  setHideSubagents: (hide: boolean) => void;
   toggleWorkspace: (id: string) => void;
   /** Forgets hidden workspaces not in `known`, every workspace the list has. */
   pruneHiddenWorkspaces: (known: readonly string[]) => void;
@@ -116,7 +119,9 @@ export const limits = {
 
 const KEY = "openorc.layout";
 
-type Saved = Partial<Pick<LayoutState, "sidebarOpen" | "panelOpen" | "panelWidth" | "panelSide" | "agentsOpenPanel" | "workspace" | "hiddenWorkspaces" | "collapsed" | "previewUrls">> & {
+type Saved = Partial<
+  Pick<LayoutState, "sidebarOpen" | "panelOpen" | "panelWidth" | "panelSide" | "agentsOpenPanel" | "workspace" | "hiddenWorkspaces" | "hideSubagents" | "collapsed" | "previewUrls">
+> & {
   /** The whole sidebar's width. The rail's layouts saved `sidebarWidth`, the thread list's width beside it, which no longer applies. */
   navigationWidth?: number;
 };
@@ -142,6 +147,7 @@ function persist(s: LayoutState): void {
         agentsOpenPanel: s.agentsOpenPanel,
         workspace: navigationScope.active ? read().workspace : s.workspace,
         hiddenWorkspaces: navigationScope.active ? read().hiddenWorkspaces : s.hiddenWorkspaces,
+        hideSubagents: s.hideSubagents,
         collapsed: s.collapsed,
         previewUrls: s.previewUrls,
       }),
@@ -187,6 +193,22 @@ function agentPanelActions(get: () => LayoutState, commit: (patch: Partial<Layou
   };
 }
 
+/** What the thread list's filter chooses: the pinned threads alone, the workspaces listed, and whether subagents are. */
+function listFilterActions(
+  get: () => LayoutState,
+  commit: (patch: Partial<LayoutState>) => void,
+): Pick<LayoutState, "setPinnedOnly" | "setHideSubagents" | "toggleWorkspace" | "pruneHiddenWorkspaces"> {
+  return {
+    setPinnedOnly: (pinnedOnly) => commit({ pinnedOnly }),
+    setHideSubagents: (hideSubagents) => commit({ hideSubagents }),
+    toggleWorkspace: (id) => commit({ hiddenWorkspaces: toggleWorkspace(get().hiddenWorkspaces, id) }),
+    pruneHiddenWorkspaces: (known) => {
+      const live = liveHiddenWorkspaces(get().hiddenWorkspaces, known);
+      if (live.length !== get().hiddenWorkspaces.length) commit({ hiddenWorkspaces: live });
+    },
+  };
+}
+
 export const useLayout = create<LayoutState>((set, get) => {
   const saved = read();
   const initial = {
@@ -206,6 +228,7 @@ export const useLayout = create<LayoutState>((set, get) => {
     panelThreadId: null,
     pinnedOnly: false,
     hiddenWorkspaces: Array.isArray(saved.hiddenWorkspaces) ? saved.hiddenWorkspaces.filter((id) => typeof id === "string") : [],
+    hideSubagents: saved.hideSubagents === true,
     collapsed: (saved.collapsed ?? []).filter(liveGroupedFold),
     previewUrls: saved.previewUrls ?? {},
     panelExpanded: false,
@@ -265,12 +288,7 @@ export const useLayout = create<LayoutState>((set, get) => {
       const open = get().panelThreadId !== id || !get().panelOpen;
       commit({ panelThreadId: id, panelOpen: open, ...(open ? {} : { panelExpanded: false }) });
     },
-    setPinnedOnly: (pinnedOnly) => commit({ pinnedOnly }),
-    toggleWorkspace: (id) => commit({ hiddenWorkspaces: toggleWorkspace(get().hiddenWorkspaces, id) }),
-    pruneHiddenWorkspaces: (known) => {
-      const live = liveHiddenWorkspaces(get().hiddenWorkspaces, known);
-      if (live.length !== get().hiddenWorkspaces.length) commit({ hiddenWorkspaces: live });
-    },
+    ...listFilterActions(get, commit),
     toggleCollapsed: (key) => commit({ collapsed: toggleSidebarFold(get().collapsed, key) }),
     openSection: (fold, projectId) => commit({ collapsed: openSidebarSection(get().collapsed, fold, projectId) }),
     toggleThreadChildren: (id, expanded) => commit({ collapsed: toggleThreadTree(get().collapsed, id, expanded) }),
@@ -287,3 +305,6 @@ export const useLayout = create<LayoutState>((set, get) => {
     setPanelExpanded: (panelExpanded) => set({ panelExpanded }),
   };
 });
+
+/** What the sidebar does with a parent's subagents: folds them behind its own row unless the person left them out. */
+export const sidebarSubagents = (state: Pick<LayoutState, "hideSubagents">): SubagentRows => (state.hideSubagents ? "hidden" : "folded");
