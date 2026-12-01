@@ -1,4 +1,4 @@
-import { claudeAccountMigration } from "./claude-account-schema.js";
+import { claudeAccountColorMigration, claudeAccountMigration } from "./claude-account-schema.js";
 import { taskCommentsMigration } from "./task-comments-schema.js";
 import { taskRefineMigration } from "./task-refine-schema.js";
 import { taskThreadsMigration } from "./task-threads-schema.js";
@@ -751,4 +751,5 @@ export const migrations: Migration[] = [
   taskChoiceMigration,
   teamTaskThreadsMigration,
   teamTaskRunMigration,
+  claudeAccountColorMigration,
 ];
