@@ -143,9 +143,15 @@ it("keeps a parent's subagents under a label that starts folded, and leaves them
   expect(row(open)).toMatchObject({ subagents: { count: 4, open: true } });
   expect(open.some((each) => each.subagentsStart)).toBe(false);
   // Those the parent has not read yet are the label's count while it is folded, and the paging row's once it is open.
-  const more = [{ ...parent, hiddenChildren: 10 }, mine, ...agents];
+  const more = [{ ...parent, hiddenChildren: 10, hiddenSubagents: 10 }, mine, ...agents];
   expect(row(threadTreeRows([more[0]!], more, [], [], {}, "folded"))).toMatchObject({ hiddenChildren: 0, subagents: { count: 14 } });
   expect(row(threadTreeRows([more[0]!], more, ["subagents-open:parent"], [], {}, "folded"))).toMatchObject({ hiddenChildren: 10, subagents: { count: 14 } });
+  // A working subagent arrives ahead of started threads still behind the paging row, which stay that row's to show.
+  const paged = { ...parent, hiddenChildren: 5, hiddenSubagents: 0 };
+  const started = Array.from({ length: 5 }, (_, index): ThreadSummary => ({ ...mine, id: `mine-${index}` }));
+  const busy = [paged, ...started, agents[0]!];
+  expect(row(threadTreeRows([paged], busy, [], [], {}, "folded"))).toMatchObject({ hiddenChildren: 5, visibleChildren: 5, subagents: { count: 1 } });
+  expect(row(threadTreeRows([paged], busy, [], [], {}, "hidden"))).toMatchObject({ hiddenChildren: 5, visibleChildren: 5 });
   // The one that is open is always in the list, and one waiting on the person is too.
   expect(ids(threadTreeRows([parent], all, [], ["parent-2"], {}, "folded"))).toEqual(["parent", "mine", "parent-2"]);
   const waiting = all.map((thread): ThreadSummary => (thread.id === "parent-1" ? { ...thread, activity: "waiting" } : thread));

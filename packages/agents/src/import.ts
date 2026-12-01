@@ -135,10 +135,19 @@ async function claudeCwd(file: string): Promise<string | null> {
   return null;
 }
 
+/** The folder a history folder's sessions ran in: its first transcript that says, as one may hold a summary alone. */
+async function folderCwd(dir: string): Promise<string | null> {
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const cwd = name.endsWith(".jsonl") ? await claudeCwd(path.join(dir, name)) : null;
+    if (cwd) return cwd;
+  }
+  return null;
+}
+
 /**
  * Claude names a session's folder after the path it started in, so a project's sessions sit in one folder
  * per path it was ever worked from. The folders of the named paths are sure; any other is the project's
- * when the session it opens with ran there.
+ * when its sessions ran there.
  */
 async function claudeSessionDirs(folders: SessionFolders, home: string): Promise<string[]> {
   const store = path.join(home, ".claude", "projects");
@@ -150,8 +159,7 @@ async function claudeSessionDirs(folders: SessionFolders, home: string): Promise
       out.push(dir);
       continue;
     }
-    const first = (await readdir(dir).catch(() => [] as string[])).find((n) => n.endsWith(".jsonl"));
-    const cwd = first ? await claudeCwd(path.join(dir, first)) : null;
+    const cwd = await folderCwd(dir);
     if (cwd && (await folders.has(cwd))) out.push(dir);
   }
   return out;

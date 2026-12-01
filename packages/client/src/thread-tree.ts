@@ -146,9 +146,7 @@ function childPage(thread: ThreadSummary, siblings: readonly ThreadSummary[], pa
   const unread = thread.hiddenChildren ?? 0;
   const behind = unread + siblings.length - shown.length;
   if (subagents === "listed") return { shown, hiddenChildren: behind };
-  const agents = siblings.filter(isSubagentThread);
-  // Subagents come after the threads a person can talk to, so those unread are subagents once one has been read.
-  const count = agents.length ? agents.length + unread : 0;
+  const count = siblings.filter(isSubagentThread).length + (thread.hiddenSubagents ?? 0);
   const kept = count - shown.filter(isSubagentThread).length;
   const group = subagents === "folded" && count ? { count, open: page.open } : undefined;
   return { shown, hiddenChildren: group?.open ? behind : behind - kept, group };

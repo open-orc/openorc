@@ -181,6 +181,8 @@ describe("a project's folders", () => {
         { type: "ai-title", aiTitle: "Claude's name" },
         { type: "custom-title", customTitle: "My name" },
       ]);
+      // The old path's folder opens with a file that names no folder; its sessions are still the project's.
+      await write(claudeProjectDir(old, fixtureHome), "0000-summary.jsonl", [{ type: "summary", summary: "Earlier work" }]);
       await write(claudeProjectDir(tree, fixtureHome), "tree.jsonl", [row("tree", tree, "Started in a worktree")]);
       await write(claudeProjectDir(gone, fixtureHome), "gone.jsonl", [row("gone", gone, "Started in a worktree since removed")]);
       await write(claudeProjectDir("/elsewhere", fixtureHome), "other.jsonl", [row("other", "/elsewhere", "Another project")]);

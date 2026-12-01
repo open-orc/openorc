@@ -356,12 +356,9 @@ export interface TextMarks {
 /** The shells whose blocks can run, and the file each downloads as. */
 const shellFiles: Record<string, string> = { bash: "sh", sh: "sh", shell: "sh", zsh: "zsh" };
 
-/** A block as it is typed at a prompt: Return after each line, as a person would press it. */
-const shellLines = (code: string) => code.trim().replace(/\r?\n/g, "\r");
-
 /**
  * A shell block: the code block every language gets, and Run where the conversation has a terminal on this Mac. Run
- * opens that terminal, in the conversation's folder, and types the block into it.
+ * opens that terminal, in the conversation's folder, and hands the block to its shell as a script.
  */
 function ShellBlock({ code, language, isIncomplete }: CustomRendererProps) {
   const { fileScope, commits } = useContext(MediaContext);
@@ -370,7 +367,7 @@ function ShellBlock({ code, language, isIncomplete }: CustomRendererProps) {
   return (
     <CodeBlock code={code} language={language} isIncomplete={isIncomplete} lineNumbers={false}>
       {terminal ? (
-        <button type="button" className="p-1" data-tip="Run in terminal" aria-label="Run in terminal" disabled={isIncomplete} onClick={() => runInTerminal(terminal, shellLines(code))}>
+        <button type="button" className="p-1" data-tip="Run in terminal" aria-label="Run in terminal" disabled={isIncomplete} onClick={() => runInTerminal(terminal, code, "script")}>
           <Play size={14} />
         </button>
       ) : null}

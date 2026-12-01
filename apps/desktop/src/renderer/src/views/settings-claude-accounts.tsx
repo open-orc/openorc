@@ -181,16 +181,15 @@ function AccountColor({ account }: { account: ClaudeAccountConnection }) {
       <Popover.Portal>
         <CoversPreview />
         <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="z-40">
-          <Popover.Popup ref={floatingGround} className="floating-popover settings-account-colors" role="radiogroup" aria-label={`Logo color for ${account.name}`}>
-            <button type="button" role="radio" aria-checked={!account.color} aria-label="Claude’s own" data-tip="Claude’s own" className="settings-account-swatch" onClick={() => choose(null)}>
+          <Popover.Popup ref={floatingGround} className="floating-popover settings-account-colors" aria-label={`Logo color for ${account.name}`}>
+            <button type="button" aria-pressed={!account.color} aria-label="Claude’s own" data-tip="Claude’s own" className="settings-account-swatch" onClick={() => choose(null)}>
               <HarnessLogo id="claude" size={16} />
             </button>
             {CLAUDE_ACCOUNT_COLORS.map((color) => (
               <button
                 key={color.hex}
                 type="button"
-                role="radio"
-                aria-checked={account.color === color.hex}
+                aria-pressed={account.color === color.hex}
                 aria-label={color.name}
                 data-tip={color.name}
                 className="settings-account-swatch"
