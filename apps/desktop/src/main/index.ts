@@ -252,8 +252,9 @@ function createWindow(route?: string): BrowserWindow {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    // Linux ignores hiddenInset and would keep its own title bar and menu bar above our headers.
-    titleBarStyle: process.platform === "linux" ? "hidden" : "hiddenInset",
+    // hiddenInset is macOS's alone. Elsewhere only hidden enables the controls overlay below; without it Windows draws no
+    // window buttons and setTitleBarOverlay throws, and Linux keeps its own title bar and menu bar above our headers.
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     // Native macOS buttons are 14px tall and keep their size when the page zooms.
     trafficLightPosition: { x: 16, y: (TOPBAR_HEIGHT - TRAFFIC_LIGHT_DIAMETER) / 2 },
     // Windows and Linux keep their own controls, drawn over the header; the renderer leaves them room.
