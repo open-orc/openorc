@@ -21,8 +21,10 @@ const COMPACTED = "Claude compacted this conversation after this message, so it 
 export const MESSAGE_NOT_IN_SESSION = "OpenOrc can't find this message in Claude's session.";
 
 /**
- * The uuid Claude Code records an OpenOrc message under. It is derived from OpenOrc's own message id, so a rewind can
- * find the message in the session without OpenOrc storing Claude's ids. Formatted as the version 4 uuids Claude writes.
+ * The uuid OpenOrc sends a message to Claude Code under. Claude records a user turn's line under it, and a message sent
+ * while it works as an `attachment` line (type `queued_command`) of its own, which names it in `source_uuid`. It is
+ * derived from OpenOrc's own message id, so a rewind can find the message in the session without OpenOrc storing
+ * Claude's ids. Formatted as the version 4 uuids Claude writes.
  */
 export function claudeMessageUuid(messageId: string): string {
   const hex = createHash("sha256").update(messageId).digest("hex");

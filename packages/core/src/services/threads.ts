@@ -550,7 +550,7 @@ export class ThreadService {
     return thread;
   }
 
-  /** The runs a conversation is made of: those the parent showed when it was forked, then the thread's own. */
+  /** The runs a conversation is made of: those it carries from the conversation it was forked from (see `conversation`), then its own, less those its rewinds emptied. */
   conversationRuns(id: string): Run[] {
     if (retiredTeams.isHidden(this.db, id)) return [];
     this.thread(id);
