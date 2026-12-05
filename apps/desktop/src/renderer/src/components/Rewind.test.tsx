@@ -315,3 +315,24 @@ it("says in the dialog why a rewind failed while the dialog is open", async () =
 
   expect((await within(dialog).findByRole("alert")).textContent).toBe(reason);
 });
+
+it("says why a rewind failed after a turn closed its dialog, until it is dismissed", async () => {
+  let fail!: (error: Error) => void;
+  rewindReply = () => new Promise((_, reject) => (fail = reject));
+  const message = <UserMessage id="m2" runId="own-run" text="Second" />;
+  const view = show(claude, message);
+  fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+  const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
+  await within(dialog).findByText("src/notes.ts");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
+  await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
+
+  view.rerender(tree(running, message));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await act(async () => fail(new Error("Wait for Claude to finish before rewinding.")));
+
+  const failed = await screen.findByRole("dialog", { name: "Couldn't rewind" });
+  expect(within(failed).getByRole("alert").textContent).toBe("Wait for Claude to finish before rewinding.");
+  fireEvent.click(within(failed).getByRole("button", { name: "OK" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});

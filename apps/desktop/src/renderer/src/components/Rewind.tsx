@@ -9,6 +9,7 @@ import { RotateCcw } from "./icons";
 import { Button, Dialog, IconButton, Select, TextButton } from "./ui";
 
 type RewindRestore = RpcParams<"threads.rewind">["restore"];
+type RewindDraft = { text: string; attachments: string[] };
 type Marker = NonNullable<ThreadSummary["rewinds"]>[number];
 
 export const REWIND_WARNING =
@@ -48,14 +49,15 @@ const ConversationRewind = createContext<RewindScope | null>(null);
 
 /**
  * Rewind for a local Claude conversation, while Claude is idle and only to messages its session can still go back to.
- * Rewinding puts the message, and any still queued, into the composer. Other agents and cloud conversations provide
- * nothing, so their messages show no rewind.
+ * Rewinding puts the message, and any still queued, into the composer. A failure shows in the dialog, or once a turn
+ * has closed it, on its own. Other agents and cloud conversations provide nothing, so their messages show no rewind.
  */
 export function RewindProvider({ thread, composer, children }: { thread: ThreadSummary | null; composer: RefObject<ComposerHandle | null>; children: ReactNode }) {
   const enabled = Boolean(thread && !rewindUnavailable(thread.agent) && !placeOf(thread).elsewhere);
   const runs = useRpc("runs.listForThread", { threadId: thread?.id ?? "" }, { enabled });
   const blocked = useRpc("threads.rewindBlocked", { id: thread?.id ?? "" }, { enabled });
   const [target, setTarget] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const idle = thread?.activity === "idle";
   // A turn closes the dialog for good, so it never opens again by itself when Claude is idle once more.
   if (target && !idle) setTarget(null);
@@ -69,14 +71,20 @@ export function RewindProvider({ thread, composer, children }: { thread: ThreadS
         if (!idle) return REWIND_BUSY;
         return compacted.has(messageId) ? REWIND_COMPACTED : null;
       },
-      rewind: setTarget,
+      rewind: (messageId) => {
+        setFailure(null);
+        setTarget(messageId);
+      },
       markers: thread.rewinds ?? NO_MARKERS,
       idle,
       threadId: thread.id,
       commands: thread.backgroundCommands ?? [],
     };
   }, [enabled, thread, own, idle, compacted]);
-  const close = () => setTarget(null);
+  const close = () => {
+    setTarget(null);
+    setFailure(null);
+  };
   return (
     <ConversationRewind.Provider value={scope}>
       {children}
@@ -87,10 +95,12 @@ export function RewindProvider({ thread, composer, children }: { thread: ThreadS
           onCancel={close}
           onDone={(draft) => {
             if (draft) composer.current?.append(draft.text, draft.attachments);
-            setTarget(null);
+            close();
           }}
+          onFailed={setFailure}
         />
       ) : null}
+      {failure && !target ? <RewindFailed error={failure} onClose={() => setFailure(null)} /> : null}
     </ConversationRewind.Provider>
   );
 }
@@ -100,11 +110,13 @@ function RewindDialogLoader({
   messageId,
   onCancel,
   onDone,
+  onFailed,
 }: {
   threadId: string;
   messageId: string;
   onCancel: () => void;
-  onDone: (draft: { text: string; attachments: string[] } | null) => void;
+  onDone: (draft: RewindDraft | null) => void;
+  onFailed: (error: string) => void;
 }) {
   const preview = useRpc("threads.rewindPreview", { id: threadId, messageId }, { staleTime: 0 });
   const rewind = useRpcMutation("threads.rewind");
@@ -121,11 +133,11 @@ function RewindDialogLoader({
         if (sending.current) return;
         sending.current = true;
         // The promise answers though the dialog has gone by then, as `mutate`'s callbacks would not, so the draft still
-        // lands. A failure shows through `rewind.error`.
+        // lands and a failure still shows.
         rewind
           .mutateAsync({ id: threadId, messageId, restore })
           .then((result) => onDone(result.draft))
-          .catch(() => undefined)
+          .catch((error: unknown) => onFailed(error instanceof Error ? error.message : String(error)))
           .finally(() => (sending.current = false));
       }}
     />
@@ -185,6 +197,22 @@ export function RewindDialog({
         </Button>
         <Button variant="primary" disabled={pending || !preview} onClick={() => onRewind(restore)}>
           Rewind
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Why a rewind failed, once a turn closed its dialog before it answered. */
+function RewindFailed({ error, onClose }: { error: string; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()} title="Couldn't rewind" width={420}>
+      <p role="alert" className="text-sm text-bad mb-4 break-words">
+        {error}
+      </p>
+      <div className="flex justify-end">
+        <Button variant="primary" onClick={onClose}>
+          OK
         </Button>
       </div>
     </Dialog>
