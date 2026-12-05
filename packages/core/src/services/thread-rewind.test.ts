@@ -447,6 +447,33 @@ describe("rewinding a Claude conversation", () => {
     expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "fork-session", messageId: "m4", text: "Fourth" }));
   });
 
+  it("resumes a fork's Claude whole when its session can't be cut where the fork stops", async () => {
+    const { thread, run } = await conversation();
+    const fork = core.threads.fork(thread.id);
+    await core.runs.send(run.id, "Third", { messageId: "m3" });
+    await turn(thread, "three\n");
+    cutPoint.mockRejectedValueOnce(new Error("OpenOrc can't find this message in Claude's session."));
+
+    const spec = await nextMessage(fork, "From the fork", "f1");
+    expect(spec).toMatchObject({ resumeSessionId: "original-session", forkSession: true });
+    expect(spec.resumeSessionAt).toBeUndefined();
+  });
+
+  it("starts a fork's Claude afresh with a brief of what the fork shows, when its parent's session has nothing above where it stops", async () => {
+    const { thread, run } = await conversation();
+    const fork = core.threads.fork(thread.id);
+    await core.runs.send(run.id, "Third", { messageId: "m3" });
+    await turn(thread, "three\n");
+    cutPoint.mockResolvedValueOnce({ fresh: true });
+
+    const spec = await nextMessage(fork, "From the fork", "f1");
+    expect(spec.resumeSessionId).toBeUndefined();
+    expect(spec.systemPromptAppendix).toContain("- Second");
+    expect(spec.systemPromptAppendix).toContain("Wrote two");
+    expect(spec.systemPromptAppendix).not.toContain("Third");
+    expect(spec.systemPromptAppendix).not.toContain("Wrote three");
+  });
+
   it("keeps a fork made before forks kept their view on its parent's turns as they were, whatever the parent does next", async () => {
     const thread = threads.insert(core.db, { projectId: project.id, title: "Older", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
     const first = await nextMessage(thread, "ALPHA", "m1");
