@@ -9,6 +9,8 @@ import { transcriptPage } from "./transcript-page.js";
 
 const say = (runId: string, ts: number, role: "user" | "assistant", text: string): AgentEvent => ({ type: "message.completed", runId, ts, messageId: `${role}-${text}`, role, text });
 const turn = (runId: string, ts: number): AgentEvent => ({ type: "turn.completed", runId, ts, turnId: `turn-${ts}`, status: "success", durationMs: 1 });
+const notice = (runId: string, ts: number): AgentEvent => ({ type: "message.completed", runId, ts, messageId: `notice-${ts}`, role: "system", text: "Usage is high" });
+const started = (runId: string, ts: number): AgentEvent => ({ type: "turn.started", runId, ts, turnId: `turn-${ts}` });
 /** One exchange: the user's message, the reply and the end of the turn. */
 const exchange = (runId: string, ts: number, word: string) => [say(runId, ts, "user", word), say(runId, ts + 1, "assistant", `Noted ${word}`), turn(runId, ts + 2)];
 
@@ -26,12 +28,14 @@ function world() {
     for (const event of events) writer.push(event);
     writer.flush();
   };
-  /** A fork made now, as `threads.fork` makes one. */
-  const fork = (parentId: string) => {
+  /** A fork made now, as `threads.fork` makes one, while Claude works in the parent's run `working` when named. */
+  const fork = (parentId: string, working?: string) => {
     const id = thread("fork", { forkedFromId: parentId, forkedAtRunId: conversation(db, parentId).at(-1)?.run.id });
-    forkViews.record(db, id, parentId, null);
+    forkViews.record(db, id, parentId, null, working);
     return id;
   };
+  /** Everything `viewer` shows of a run, whoever said it. */
+  const said = (viewer: string, runId: string) => transcriptPage(db, runId, {}, runView(db, viewer, runId)).events.flatMap((event) => (event.type === "message.completed" ? [event.text] : []));
   /** What `viewer` shows of its conversation, read page by page as a window does, and by listEvents as a handoff does. */
   const shows = (viewer: string) => {
     const pages = conversation(db, viewer).flatMap(({ run }) =>
@@ -47,7 +51,7 @@ function world() {
     const target = rewinds.userMessage(db, threadId, `user-${word}`)!;
     return rewinds.rewind(db, { threadId, messageId: `user-${word}`, eventId: target.eventId, originalSession: "session", forkFromSession: "session", forkAt: "reply" });
   };
-  return { db, thread, run, fork, shows, rewindTo };
+  return { db, thread, run, fork, shows, said, rewindTo };
 }
 
 describe("a fork", () => {
@@ -101,6 +105,47 @@ describe("a fork", () => {
     expect(shows(forked)).toEqual(["First"]);
     expect(forkViews.firstUnshownMessage(db, forked, "session")).toEqual({ runId: "first", messageId: "user-Later", text: "Later" });
     expect(forkViews.firstUnshownMessage(db, parent, "session")).toBeNull();
+  });
+
+  it("made while Claude answers a message shows that turn only up to the message, even once it ends, and names it as where its Claude stops", () => {
+    const { db, thread, run, fork, said } = world();
+    const parent = thread("parent");
+    run("first", parent, [
+      ...exchange("first", 10, "First"),
+      notice("first", 19),
+      say("first", 20, "user", "Second"),
+      started("first", 21),
+      say("first", 22, "assistant", "Working"),
+      say("first", 23, "user", "Steer"),
+    ]);
+    const forked = fork(parent, "first");
+
+    run("first", parent, [say("first", 24, "assistant", "Done"), turn("first", 25), ...exchange("first", 30, "Later")]);
+
+    expect(said(forked, "first")).toEqual(["First", "Noted First", "Usage is high", "Second"]);
+    expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: { messageId: "user-Second", text: "Second" } });
+    expect(forkViews.openTurn(db, forked, "other-session")).toBeNull();
+  });
+
+  it("made while Claude works on a turn it took up on its own leaves that turn out", () => {
+    const { db, thread, run, fork, said } = world();
+    const parent = thread("parent");
+    run("first", parent, [...exchange("first", 10, "First"), started("first", 20), say("first", 21, "assistant", "A task finished")]);
+    const forked = fork(parent, "first");
+
+    expect(said(forked, "first")).toEqual(["First", "Noted First"]);
+    expect(transcriptPage(db, "first", {}, runView(db, forked, "first")).events.at(-1)?.type).toBe("turn.completed");
+    expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: null });
+  });
+
+  it("made while Claude's live run is between turns, as while a background task runs, shows all of it", () => {
+    const { db, thread, run, fork, said } = world();
+    const parent = thread("parent");
+    run("first", parent, exchange("first", 10, "First"));
+    const forked = fork(parent, "first");
+
+    expect(said(forked, "first")).toEqual(["First", "Noted First"]);
+    expect(forkViews.openTurn(db, forked, "session")).toBeNull();
   });
 
   it("counts only the turns it shows when a page asks for the newest few", () => {

@@ -1,4 +1,4 @@
-import { audit, checkpoints, conversation, forkViews, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
+import { audit, checkpoints, conversation, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
 import { diffStat, git, pinObject, switchFiles, treeHash, workspaceTransfer } from "@openorc/git";
 import {
   THREAD_EXISTS,
@@ -36,7 +36,7 @@ import { assertMutableThread } from "./thread-mutations.js";
 import { applyRequestedPolicy } from "./thread-policy-requests.js";
 import { ThreadRewinds, type ThreadRewindDependencies } from "./thread-rewind.js";
 import { treeChanges } from "./tree-changes.js";
-import { forkStart, ThreadSessions, switchedClaudeAccount, type ClaudeFolder } from "./thread-session.js";
+import { ThreadSessions, switchedClaudeAccount, type ClaudeFolder } from "./thread-session.js";
 import { summarizeThread } from "./thread-summary.js";
 import { ThreadTaskExecution } from "./thread-task-execution.js";
 import { directory, executionProject, worktreeShared } from "./workspace-home.js";
@@ -513,10 +513,10 @@ export class ThreadService {
   }
 
   /**
-   * A new thread with the same conversation, settings and workspace, kept as the parent shows it now, up to what was said
-   * last. Its first message resumes, as a fork, the session the parent's shown branch carries on in, cut above anything the
-   * parent said there after the fork. A rewound branch with no session of its own yet starts from the rewind's cut, or
-   * afresh with a brief of what still shows when there was nothing to cut.
+   * A new thread with the same conversation, settings and workspace, as the parent shows it now: up to what was said
+   * last, or, while Claude works, up to the message it is answering. Its first message resumes a fork of the session the
+   * parent's shown branch carries on in, cut right after that message or above what the parent said there since. A
+   * rewound branch with no session of its own yet starts from the rewind's cut, or afresh with a brief of what shows.
    */
   fork(id: string): Thread {
     this.runs.subagents.assertExecutable({ threadId: id });
@@ -541,7 +541,7 @@ export class ThreadService {
       forkedFromId: parent.id,
       forkedAtRunId: at?.id ?? null,
     });
-    forkViews.record(this.db, forked.id, parent.id, forkStart(this.db, parent));
+    this.sessions.recordFork(forked.id, parent);
     // A fork shares its parent's worktree: same branch, same files, two conversations.
     const thread = threads.update(this.db, forked.id, {
       workingDirectory: parent.workingDirectory ?? null,

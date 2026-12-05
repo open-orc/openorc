@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import type { RewindCut } from "@openorc/agents";
 import { claudeAccounts, conversation, forkViews, rewinds, runs, threads, type Db, type ForkStart, type ThreadRewind } from "@openorc/db";
 import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, type AgentKind, type Run, type Thread } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
@@ -63,6 +64,16 @@ export class ThreadSessions {
     return { resume: !restart, ...(restart ? {} : ((await this.forkSource(thread, agent)) ?? {})), ...(handoff ? { handoff } : {}) };
   }
 
+  /**
+   * Fixes what a fork made now shows of `parent`, and where its Claude carries on a rewound parent's branch. A turn
+   * Claude is still working on shows only up to the message that started it, as Claude's desktop app forks one.
+   */
+  recordFork(forkId: string, parent: Thread): void {
+    const { db, runs: service } = this.deps;
+    const working = service.threadActivity(parent.id) === "idle" ? undefined : service.liveRunForThread(parent.id)?.id;
+    forkViews.record(db, forkId, parent.id, forkStart(db, parent), working);
+  }
+
   private async closeIdle(thread: Thread): Promise<void> {
     const service = this.deps.runs;
     const previous = service.liveRunForThread(thread.id);
@@ -106,24 +117,33 @@ export class ThreadSessions {
   }
 
   /**
-   * A fork carries its parent's session on only as far as the fork shows it: when the parent went on in that session
-   * after the fork was made, the fork's copy is cut above the first message the fork doesn't show. One that can't be
-   * cut there goes on whole, as forks did before. A thread that follows its parent's conversation, as a task's does,
-   * takes the session whole.
+   * A fork carries its parent's session on only as far as the fork shows it. One made while Claude worked keeps the
+   * message Claude was answering and nothing after it. Otherwise, when the parent went on in that session after the fork
+   * was made, the fork's copy is cut above the first message the fork doesn't show. One that can't be cut there goes on
+   * whole, as forks did before. A thread that follows its parent's conversation, as a task's does, takes the session whole.
    */
   private async atForkPoint(thread: Thread, agent: AgentKind, from: ResumeFrom): Promise<ForkSource | null> {
-    const { db, claudeFolder } = this.deps;
+    const { db } = this.deps;
     if (from.at || !thread.forkedAtRunId) return { resumeFrom: from };
-    const unshown = forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
-    const run = unshown ? runs.get(db, unshown.runId) : null;
-    if (!unshown || !run || !claudeFolder || !isHarnessId(run.agent)) return { resumeFrom: from };
+    const open = forkViews.openTurn(db, thread.id, from.sessionId);
+    if (open && !open.prompt) this.deps.log.warn(`thread ${thread.id}: its Claude session goes on past the turn it was forked in, which Claude took up without a message to cut after`);
+    const end = open?.prompt ? { runId: open.runId, ...open.prompt, keep: true as const } : forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
+    const point = end ? await this.cutAt(thread, from.sessionId, end) : undefined;
+    if (!point) return { resumeFrom: from };
+    return "at" in point ? { resumeFrom: { ...from, at: point.at } } : this.freshFork(thread, agent);
+  }
+
+  /** Where a fork's copy of Claude session `sessionId` is cut at a message of run `runId`; undefined when it can't be. */
+  private async cutAt(thread: Thread, sessionId: string, end: { runId: string; messageId: string; text: string; keep?: true }): Promise<RewindCut | undefined> {
+    const { db, claudeFolder } = this.deps;
+    const { runId, ...message } = end;
+    const run = runs.get(db, runId);
+    if (!run || !claudeFolder || !isHarnessId(run.agent)) return undefined;
     const folder = claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
-    const point = await this.deps.runs.rewindCut(run.agent, { folder, sessionId: from.sessionId, messageId: unshown.messageId, text: unshown.text })?.catch((e: unknown) => {
+    return this.deps.runs.rewindCut(run.agent, { folder, sessionId, ...message })?.catch((e: unknown) => {
       this.deps.log.warn(`thread ${thread.id}: its Claude session goes on whole, past where it was forked: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     });
-    if (!point) return { resumeFrom: from };
-    return "at" in point ? { resumeFrom: { ...from, at: point.at } } : this.freshFork(thread, agent);
   }
 
   /** Where a rewound branch carries on, its session carried to the conversation's account; one that can't be carried starts afresh. */
@@ -177,7 +197,7 @@ type ForkSource = Pick<StartRunInput, "resumeFrom" | "handoff">;
  * Where a fork made now carries on the branch a rewound conversation shows: a fork of its session, or of where its cut
  * starts, or a fresh session. Null for a conversation never rewound, whose fork carries on its newest session.
  */
-export function forkStart(db: Db, parent: Thread): ForkStart | null {
+function forkStart(db: Db, parent: Thread): ForkStart | null {
   if (!rewinds.latest(db, parent.id)) return null;
   const session = shownBranchSession(db, parent);
   if (session) return { sessionId: session };

@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { SESSION_ID } from "@openorc/protocol";
 
-/** Where a rewind cuts the agent's conversation: continue a fork of the session from this line, or start a fresh session. */
+/** Where a rewind or a fork cuts the agent's conversation: continue a fork of the session from this line, or start a fresh session. */
 export type RewindCut = { at: string } | { fresh: true };
 
 export interface RewindCutInput {
@@ -14,6 +14,8 @@ export interface RewindCutInput {
   messageId: string;
   /** The message as the user wrote it, to find one OpenOrc sent before it named its messages to Claude. */
   text: string;
+  /** Keep the message and cut right after it, as a fork made while Claude answered it does, rather than above it. */
+  keep?: true;
 }
 
 const SESSION_GONE = "Claude's session for this conversation is gone, so it can't go back to this message.";
@@ -49,8 +51,8 @@ interface SessionLine {
  * `--resume-session-at` only finds lines on the chain from the session's newest line back, and keeps the line it is
  * given, so the cut is the nearest message above, whoever wrote it. That is the reply before a message, the tool's
  * result before one sent while Claude worked, and the end of a compaction's summary before the first message after it,
- * so Claude never resumes with a tool call that has lost its result. Throws an error the user can read when Claude
- * can't go back to the message.
+ * so Claude never resumes with a tool call that has lost its result. Kept, the message is the cut itself: what follows
+ * it is Claude's answer, which it drops. Throws an error the user can read when Claude can't go back to the message.
  */
 export async function claudeCutPoint(input: RewindCutInput): Promise<RewindCut> {
   const lines = await sessionLines(input.folder, input.sessionId);
@@ -58,6 +60,7 @@ export async function claudeCutPoint(input: RewindCutInput): Promise<RewindCut> 
   const chain = currentChain(lines);
   const target = targetIndex(lines, chain, input);
   if (target < 0) throw new Error(chain.some((line) => line.compactBoundary) ? COMPACTED : MESSAGE_NOT_IN_SESSION);
+  if (input.keep) return { at: chain[target]!.uuid };
   const above = chain.slice(target + 1).find((line) => line.message);
   return above ? { at: above.uuid } : { fresh: true };
 }

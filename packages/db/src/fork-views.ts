@@ -10,10 +10,22 @@ export type ForkStart = { fresh: true } | { sessionId: string; at?: string };
 /** What a fork shows of a run it carries from its parent, fixed when the fork was made: the run's events up to `through`, less those in `hidden`. */
 export interface RunView {
   runId: string;
-  /** The run's newest event when the fork was made. What the parent says in it later never joins the fork. */
+  /**
+   * The run's newest event when the fork was made, or, when Claude was still working in the run then, the message that
+   * started that turn, or the event before the turn when Claude took it up on its own. What the parent says in it later
+   * never joins the fork.
+   */
   through: number;
   /** The event ids the parent's rewinds had left out when the fork was made, as inclusive ranges. */
   hidden: [number, number][];
+  /** Set when Claude was still working in the run when the fork was made: the message that started that turn, null for none. */
+  openTurn?: { prompt: SentMessage | null };
+}
+
+/** A message the user sent Claude, by OpenOrc's id for it, and as they wrote it. */
+export interface SentMessage {
+  messageId: string;
+  text: string;
 }
 
 /** A run of a conversation, and how the conversation shows it: as a fork fixed it, or, when null, as the run's own thread shows it now. */
@@ -87,16 +99,40 @@ export function shownIn(view: RunView | null): { sql: string; params: number[] }
 
 const shows = (view: RunView, eventId: number) => eventId <= view.through && !view.hidden.some(([from, to]) => eventId >= from && eventId <= to);
 
+/**
+ * The turn Claude is still working on in a run: the event a fork made now shows the run up to, and the user's message
+ * that started the turn. One Claude took up on its own, as when a background task ended, has no message, and the fork
+ * stops before it. Null between turns.
+ */
+function openTurn(db: Db, runId: string): { through: number; prompt: SentMessage | null } | null {
+  const first = db
+    .stmt(
+      `SELECT e.id, json_extract(${BODY}, '$.role') AS role, json_extract(${BODY}, '$.messageId') AS messageId, json_extract(${BODY}, '$.text') AS text
+       FROM events e LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+       WHERE e.run_id = ? AND e.id > (SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND kind = 'turn.completed')
+         AND (e.kind = 'turn.started' OR (e.kind = 'message.completed' AND json_valid(${BODY}) AND json_extract(${BODY}, '$.role') IN ('user', 'assistant')))
+       ORDER BY e.id LIMIT 1`,
+    )
+    .get(runId, runId) as { id: number; role: string | null; messageId: string | null; text: string | null } | undefined;
+  if (!first) return null;
+  return first.role === "user" ? { through: first.id, prompt: { messageId: first.messageId ?? "", text: first.text ?? "" } } : { through: first.id - 1, prompt: null };
+}
+
 /** What a fork shows of the conversation it was made from, fixed when it was made so the parent's later rewinds and turns leave it be. */
 export const forkViews = {
-  /** Fixes what the fork shows: each run of the parent's conversation as the parent shows it now. */
-  record(db: Db, forkId: string, parentId: string, start: ForkStart | null): void {
+  /**
+   * Fixes what the fork shows: each run of the parent's conversation as the parent shows it now, except a turn Claude is
+   * still working on in its live run `working`, which it shows only up to the message that started it.
+   */
+  record(db: Db, forkId: string, parentId: string, start: ForkStart | null, working?: string): void {
     const newest = newestEvent(db);
+    const open = working ? openTurn(db, working) : null;
     const hidden = new Map<string, [number, number][]>();
     const hiddenIn = (threadId: string) => hidden.get(threadId) ?? hidden.set(threadId, rewinds.hiddenRanges(db, threadId)).get(threadId)!;
-    const shown = conversation(db, parentId).map(({ run, view }): RunView =>
-      view ? { ...view, through: Math.min(view.through, newest) } : { runId: run.id, through: newest, hidden: run.threadId ? hiddenIn(run.threadId) : [] },
-    );
+    const shown = conversation(db, parentId).map(({ run, view }): RunView => {
+      const now = view ? { ...view, through: Math.min(view.through, newest) } : { runId: run.id, through: newest, hidden: run.threadId ? hiddenIn(run.threadId) : [] };
+      return open && run.id === working ? { ...now, through: open.through, openTurn: { prompt: open.prompt } } : now;
+    });
     db.stmt("INSERT INTO thread_fork_views (thread_id, runs, start) VALUES (?, ?, ?)").run(forkId, JSON.stringify(shown), start ? JSON.stringify(start) : null);
   },
 
@@ -104,6 +140,15 @@ export const forkViews = {
   get(db: Db, threadId: string): { runs: RunView[]; start: ForkStart | null } | null {
     const row = db.stmt("SELECT runs, start FROM thread_fork_views WHERE thread_id = ?").get(threadId) as { runs: string; start: string | null } | undefined;
     return row ? { runs: JSON.parse(row.runs) as RunView[], start: row.start ? (JSON.parse(row.start) as ForkStart) : null } : null;
+  },
+
+  /**
+   * The turn Claude was still working on in session `sessionId` when the fork was made, which the fork's copy of the
+   * session ends in: its run, and the message that started it. Null when the fork was made between turns there.
+   */
+  openTurn(db: Db, threadId: string, sessionId: string): { runId: string; prompt: SentMessage | null } | null {
+    const open = conversation(db, threadId).find(({ run, view }) => view?.openTurn && run.externalSessionId === sessionId);
+    return open?.view?.openTurn ? { runId: open.run.id, prompt: open.view.openTurn.prompt } : null;
   },
 
   /**

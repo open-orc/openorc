@@ -198,6 +198,20 @@ describe("claudeCutPoint", () => {
     await expect(claudeCutPoint({ folder, sessionId: "s1", messageId: "m3", text: "Remember CHERRY" })).resolves.toEqual({ at: note });
   });
 
+  it("keeps a message Claude is still answering and cuts right after it, when asked to keep it", async () => {
+    const session = new Session();
+    session.user("Remember APPLE", claudeMessageUuid("m1"));
+    session.reply("OK");
+    const banana = session.user("Remember BANANA, then run a command", claudeMessageUuid("m2"));
+    session.tool("42");
+    session.midTurn("Also remember MIDNIGHT", claudeMessageUuid("m3"));
+    session.reply("42");
+    const folder = session.write("s1");
+
+    await expect(claudeCutPoint({ folder, sessionId: "s1", messageId: "m2", text: "Remember BANANA, then run a command", keep: true })).resolves.toEqual({ at: banana });
+    await expect(claudeCutPoint({ folder, sessionId: "s1", messageId: "m1", text: "Remember APPLE", keep: true })).resolves.toEqual({ at: claudeMessageUuid("m1") });
+  });
+
   it("refuses a message whose text appears more than once", async () => {
     const session = new Session();
     session.user("yes");
