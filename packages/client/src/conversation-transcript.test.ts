@@ -178,6 +178,16 @@ it("shows a run its fork carries as the fork fixed it, beside the parent showing
   expect(replies(fork.result.current.merged?.blocks)).toEqual(["reply 0", "reply 1"]);
 });
 
+it("keeps a task thread on its creator's runs as the creator shows them, live, under their own store keys", async () => {
+  serve();
+  const creatorRun = { ...run("newer"), threadId: "creator" };
+  const { result } = renderHook(() => client.useConversationTranscript({ runs: [creatorRun], threadId: "task", forkedAtRunId: null }), { wrapper });
+
+  await waitFor(() => expect(replies(result.current.merged?.blocks)).toEqual(["reply 2", "reply 3", "reply 4", "reply 5"]));
+  expect(pageRequests()).toEqual([{ runId: "newer", turns: 4 }]);
+  expect(result.current.liveTranscript?.runId).toBe("newer");
+});
+
 it("finds a call in the fork's copy of its parent's run, for a sheet opened from the fork", async () => {
   const shared = ledger("shared", 2, 1_000);
   call.mockImplementation(async (method, params) => (method === "threads.messages" ? [] : { events: shared.flat(), fromTurn: 0, live: false, params }));
