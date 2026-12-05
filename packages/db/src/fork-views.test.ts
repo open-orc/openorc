@@ -103,6 +103,23 @@ describe("a fork", () => {
     expect(forkViews.firstUnshownMessage(db, parent, "session")).toBeNull();
   });
 
+  it("counts only the turns it shows when a page asks for the newest few", () => {
+    const { db, thread, run, fork } = world();
+    const parent = thread("parent");
+    run("first", parent, [...exchange("first", 10, "First"), ...exchange("first", 20, "Second")]);
+    const forked = fork(parent);
+
+    run(
+      "first",
+      parent,
+      ["Third", "Fourth", "Fifth", "Sixth"].flatMap((word, i) => exchange("first", 30 + i * 10, word)),
+    );
+
+    const page = transcriptPage(db, "first", { turns: 4 }, runView(db, forked, "first"));
+    expect(page.fromTurn).toBe(0);
+    expect(page.events.flatMap((event) => (event.type === "message.completed" && event.role === "user" ? [event.text] : []))).toEqual(["First", "Second"]);
+  });
+
   it("of a fork keeps what that fork showed of the conversation before it, not what the run says since", () => {
     const { thread, run, fork, shows, rewindTo } = world();
     const parent = thread("parent");
