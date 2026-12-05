@@ -147,6 +147,19 @@ describe("claudeCutPoint", () => {
     await expect(claudeCutPoint({ folder, sessionId: "s1", messageId: "m3", text: "Also remember MIDNIGHT" })).resolves.toEqual({ at: result });
   });
 
+  it("finds a message sent while Claude worked by its uuid, though the user said the same words before", async () => {
+    const session = new Session();
+    session.user("Also remember MIDNIGHT", claudeMessageUuid("m1"));
+    session.reply("OK");
+    session.user("Remember BANANA, then run a command", claudeMessageUuid("m2"));
+    const result = session.tool("42");
+    session.midTurn("Also remember MIDNIGHT", claudeMessageUuid("m3"));
+    session.reply("42");
+    const folder = session.write("s1");
+
+    await expect(claudeCutPoint({ folder, sessionId: "s1", messageId: "m3", text: "Also remember MIDNIGHT" })).resolves.toEqual({ at: result });
+  });
+
   it("keeps the first of two messages sent during one tool call when going back to the second", async () => {
     const session = new Session();
     session.user("Remember APPLE", claudeMessageUuid("m1"));
