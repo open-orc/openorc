@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invalidateTags, queryClient } from "../lib/client";
+import { conversationDraftKey, readDraft } from "../lib/drafts";
 import { core } from "../lib/rpc";
 import type { ComposerHandle } from "./Composer";
 import { REWIND_CONFIRM, REWIND_WARNING, RewindDialog, RewindProvider, useRewindMarkers } from "./Rewind";
@@ -48,6 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -335,4 +337,28 @@ it("says why a rewind failed after a turn closed its dialog, until it is dismiss
   expect(within(failed).getByRole("alert").textContent).toBe("Wait for Claude to finish before rewinding.");
   fireEvent.click(within(failed).getByRole("button", { name: "OK" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("puts the message into the thread's saved draft when its conversation has gone by the time the rewind answers", async () => {
+  let answer!: (value: unknown) => void;
+  rewindReply = () => new Promise((resolve) => (answer = resolve));
+  const append = vi.fn();
+  const composer: { current: ComposerHandle | null } = { current: { append, tag: vi.fn(), note: vi.fn(), quote: vi.fn() } };
+  const view = show({ ...claude, draft: "Half typed" }, <UserMessage id="m2" runId="own-run" text="Second" />, composer);
+  fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+  const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
+  await within(dialog).findByText("src/notes.ts");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
+  await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
+
+  // Another thread opens: the conversation, its composer and the rewind's dialog all go.
+  composer.current = null;
+  view.unmount();
+  const shot = "/tmp/attachments/0f8fad5b-d9cb-469f-a165-70867728950e-shot.png";
+  await act(async () => answer({ draft: { text: "Second\n\nQueued", attachments: [shot] } }));
+
+  const key = conversationDraftKey(claude.id);
+  expect(readDraft(key, { text: "" }).text).toBe("Half typed\nSecond\n\nQueued");
+  expect(readDraft(`${key}.attachments`, { attachments: [] as unknown[] }).attachments).toEqual([{ path: shot, url: `openorc-asset://attachments/${shot.split("/").pop()}`, name: "shot.png" }]);
+  expect(append).not.toHaveBeenCalled();
 });
