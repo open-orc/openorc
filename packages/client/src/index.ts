@@ -49,6 +49,7 @@ export {
 export { patchStat } from "./diff-stat.js";
 export { editedPaths } from "./edited-paths.js";
 export { citationLinks } from "./file-citations.js";
+export { attachmentName } from "./attachment-name.js";
 export { quotedMessage, quoteRuns, type Quote } from "./quotes.js";
 export { alignBlocks, similarity, wordDiff, type BlockOp, type DiffBlock, type Segment } from "./refine-diff.js";
 export { buttonPendingLabel, refineChoice, showsOn, taskThreadRole, threadModelOptions } from "./task-work.js";

@@ -1,4 +1,4 @@
-import { foldsWords, noticeFrom, oneLine, quoteRuns, type NoticeFrom } from "@openorc/client";
+import { attachmentName, foldsWords, noticeFrom, oneLine, quoteRuns, type NoticeFrom } from "@openorc/client";
 import { hostedFileReference } from "@openorc/protocol";
 import { router } from "expo-router";
 import { memo, useMemo } from "react";
@@ -20,12 +20,6 @@ import type { ReplyProof } from "./reply-proof";
 import type { MessageBlock, PieceSource } from "./rows";
 import { TranscriptPressable } from "./TranscriptPressable";
 import { useOtherAuthor } from "./thread-authors";
-
-/** The name the person gave an attachment, after the id that keeps it unique. */
-function attachmentName(path: string): string {
-  const stored = path.split(/[\\/]/).pop() ?? path;
-  return /^[a-f0-9-]{36}-/.test(stored) ? stored.slice(37) : stored;
-}
 
 /** An image a person attached: one of the Mac's, or one a cloud thread's message carries, read from OpenOrc Cloud. */
 function AttachedImage({ path }: { path: string }) {

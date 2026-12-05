@@ -1,8 +1,7 @@
-import type { Block } from "@openorc/client";
+import { attachmentName, type Block } from "@openorc/client";
 import { placeOf, rewindUnavailable, type BackgroundCommand, type RewindPreview, type RpcParams, type ThreadSummary } from "@openorc/protocol";
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRpc, useRpcMutation } from "../lib/client";
-import { attachmentName } from "../lib/composer-attachments";
 import { cn } from "../lib/cn";
 import { Counts } from "./ChangeCard";
 import type { ComposerHandle } from "./Composer";

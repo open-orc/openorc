@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLoaded } from "../lib/use-loaded";
 import type { HostedFileDraft, HostedFileScope } from "@openorc/protocol";
-import { attachmentName, useComposerAttachments, restoreDraftAttachments, type Attachment } from "../lib/composer-attachments";
+import { attachmentName } from "@openorc/client";
+import { useComposerAttachments, restoreDraftAttachments, type Attachment } from "../lib/composer-attachments";
 import { useHostedAttachments, hostedDraftAttachment } from "../lib/use-hosted-attachments";
 import { hostedFileReasons } from "../lib/hosted-composer-files";
 import { readDraft, removeDraft, writeDraft } from "../lib/drafts";

@@ -1,4 +1,4 @@
-import { quoteRuns } from "@openorc/client";
+import { attachmentName, quoteRuns } from "@openorc/client";
 import { useContext, useRef, type ReactNode } from "react";
 import { isImagePath } from "../../../shared/image-paths";
 import { FileText, GitFork } from "./icons";
@@ -8,7 +8,6 @@ import { ThreadImage } from "./ThreadImages";
 import { IconButton } from "./ui";
 import { HostedMessageAttachments } from "./HostedMessageAttachments";
 import { useHostedConversation } from "./HostedConversationBoundary";
-import { attachmentName } from "../lib/composer-attachments";
 import { useMessageAuthor } from "../lib/thread-authors";
 import { PromptAuthor } from "./ThreadVoice";
 import { RewindButton } from "./Rewind";
