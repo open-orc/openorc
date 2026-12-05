@@ -5,6 +5,12 @@ import { inspect } from "node:util";
 /** The core's record of why it stopped, in the profile it runs with. Main adds what the core printed as it went. */
 export const coreLogPath = (dataDir: string) => join(dataDir, "logs", "core.log");
 
+/**
+ * What went wrong in a window, as main heard it: errors the page reported and its renderer stopping. Always in main's
+ * own profile folder, beside the core's log there, even when the core runs in WSL.
+ */
+export const rendererLogPath = (dataDir: string) => join(dataDir, "logs", "renderer.log");
+
 /** A log past this size moves to `.1`, replacing the one there, so the two files stay small. */
 const ROTATE_AT_BYTES = 1024 * 1024;
 

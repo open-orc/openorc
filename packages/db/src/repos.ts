@@ -9,7 +9,7 @@ import { VISIBLE } from "./thread-visible.js";
 import { taskActor, taskEvents } from "./task-events.js";
 import { leavingColumn, trackingMove } from "./task-place.js";
 import { jaccard, normalizeTitle, wordSet } from "./task-similarity.js";
-import { reopenThread, resolveThread } from "./thread-family.js";
+import { listedRoots, reopenThread, resolveThread, resolvingWith, subagentsUnder, threadTree } from "./thread-family.js";
 import { threadListLimit, threadListOrder } from "./thread-list-order.js";
 import { threadListStatement, threadRootCountSql } from "./thread-list-tree.js";
 
@@ -385,7 +385,7 @@ export interface ThreadInsert {
 export const threads = {
   /**
    * Active includes every unarchived conversation, including legacy done rows.
-   * Pinned first, then most recent activity, unless activity order is requested without pin priority.
+   * Pinned first, then most recent activity, unless activity or creation order is requested without pin priority.
    */
   list(
     db: Db,
@@ -394,7 +394,7 @@ export const threads = {
       projectIds?: string[];
       projectsOnly?: boolean;
       filter?: ThreadListFilter;
-      orderBy?: "activity";
+      orderBy?: "activity" | "created";
       pinnedOnly?: boolean;
       needsYou?: boolean;
       limit?: number;
@@ -542,7 +542,11 @@ export const threads = {
     db.stmt("UPDATE threads SET last_activity_at = ?, updated_at = ? WHERE id = ?").run(now(), now(), id);
   },
   resolve: resolveThread,
+  resolvingWith,
+  subagentsUnder,
+  listedRoots,
   reopen: reopenThread,
+  tree: threadTree,
   delete(db: Db, id: string): void {
     db.transaction(() => {
       const children = db.stmt("SELECT id FROM threads WHERE parent_thread_id = ? AND parent_relation = 'subagent'").all(id);

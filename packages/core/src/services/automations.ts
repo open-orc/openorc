@@ -37,7 +37,7 @@ type Occurrence = { key: string; title: string; detail: string; taskId: string |
 type PullTrigger = Extract<AutomationTrigger, { kind: "pull_request" }>;
 type Dependencies = {
   agents: Pick<TaskAgents, "threadOf" | "open" | "tell">;
-  threads: Pick<ThreadService, "start" | "queue">;
+  threads: Pick<ThreadService, "start" | "queueAutomatic">;
   board: Pick<BoardJobs, "put">;
   sources: AutomationSources;
   /** Where trigger programs are kept, and the values they read. */
@@ -368,7 +368,7 @@ export class AutomationService {
       return thread.id;
     }
     if (occurrence.threadId) {
-      this.deps.threads.queue(occurrence.threadId, told);
+      this.deps.threads.queueAutomatic(occurrence.threadId, told);
       return occurrence.threadId;
     }
     const settings = new AppSettingsService(this.db);

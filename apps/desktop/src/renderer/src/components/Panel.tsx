@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { ResizeHandle } from "./ResizeHandle";
 import { PANE_MS } from "../lib/motion";
 import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
@@ -32,6 +33,9 @@ function useMountedThroughClose(open: boolean): boolean {
 }
 
 type Workspace = ReturnType<typeof usePanelWorkspace>;
+
+/** A panel page's name in the renderer log: its tool's, or its kind. */
+const panelPageName = (page: Workspace["page"]) => (page.kind === "tool" ? page.tool : page.kind);
 
 function PanelBody({ context, workspace, open }: { context: PanelContext; workspace: Workspace; open: boolean }) {
   const { page, tab, scope, navigate } = workspace;
@@ -139,10 +143,13 @@ export function Panel({ context }: { context: PanelContext }) {
             data-file-workspace={workspace.page.kind === "file" || undefined}
             className="panel-content flex-1 min-h-0"
           >
+            {/* A tool that fails, or whose code fails to load, takes only its tab's page; another tab or page draws afresh. */}
             {mounted ? (
-              <Suspense fallback={null}>
-                <PanelBody context={context} workspace={workspace} open={open} />
-              </Suspense>
+              <ErrorBoundary where={`panel:${panelPageName(workspace.page)}`} title="Could not show this panel" resetKeys={[scope, tab.id, tab.index, workspace.page.kind]}>
+                <Suspense fallback={null}>
+                  <PanelBody context={context} workspace={workspace} open={open} />
+                </Suspense>
+              </ErrorBoundary>
             ) : null}
           </div>
         </div>

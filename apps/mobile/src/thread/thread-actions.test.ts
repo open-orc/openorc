@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixtureThreads } from "../home/test-fixtures/threads";
-import { threadMenu, type ThreadAction } from "./thread-actions";
+import { NO_PANELS, threadMenu, threadSwipes, type ThreadAction } from "./thread-actions";
 
 const thread = (id: string) => fixtureThreads.find((item) => item.id === id)!;
 const wednesday = new Date(2026, 9, 21, 14);
@@ -119,6 +119,22 @@ describe("a thread's menu on the phone", () => {
 
   it("leaves a team thread's snooze and resolving to the team on the Mac", () => {
     expect(outline(threadMenu({ ...thread("t-plan"), teamInstanceId: "team-1" }, "row", wednesday))).toEqual([["Pin", "Mark as Unread"], ["Rename…"]]);
+  });
+
+  it("offers Resolve on a thread quiet for days whose project resolves nothing by its age, in the menus and the swipe", () => {
+    const plan = thread("t-plan");
+    // Ten days after the fixtures' work, a thread is resolved by its age where its project lets age resolve it.
+    const later = new Date(Date.UTC(2026, 9, 23, 12) + 10 * 86_400_000);
+    const kept = { autoResolve: false };
+    for (const place of ["row", "header"] as const) {
+      expect(outline(threadMenu(plan, place, later)).at(-1)).toEqual(["Reopen"]);
+      expect(outline(threadMenu(plan, place, later, NO_PANELS, kept)).at(-1)).toEqual(["Resolve"]);
+      // One put in Resolved by the person comes back by Reopen either way.
+      expect(outline(threadMenu({ ...plan, archivedAt: 1 }, place, later, NO_PANELS, kept)).at(-1)).toEqual(["Reopen"]);
+    }
+    expect(threadSwipes(plan, later.getTime()).trailing).toEqual({ label: "Reopen", patch: { archived: false } });
+    expect(threadSwipes(plan, later.getTime(), kept).trailing).toEqual({ label: "Resolve", patch: { archived: true } });
+    expect(threadSwipes({ ...plan, archivedAt: 1 }, later.getTime(), kept).trailing).toEqual({ label: "Reopen", patch: { archived: false } });
   });
 
   it("saves each change as the patch the phone may send", () => {

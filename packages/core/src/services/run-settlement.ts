@@ -9,6 +9,7 @@ import type { McpAppService } from "./mcp-apps.js";
 import { noticeLine } from "./notice-text.js";
 import { projectGit } from "./project-git.js";
 import { capturedTurnOutcome, providerTurnStatus, type CompletedTurn, type LiveRun, type Notification, type RunHooks, type RunScope, type TurnSettledOutcome } from "./run-types.js";
+import { staysResolved } from "./thread-keep-resolved.js";
 
 /** The provider forgot the session: the words its CLIs use when a resume finds nothing. */
 export function isSessionLost(message: string | null): boolean {
@@ -56,6 +57,8 @@ interface RunSettlementDependencies {
   disarmIdle: (runId: string) => void;
   endDiffRefresh: (runId: string, ended?: { entry: LiveRun; project: Project }) => void;
   denyApprovals: (runId: string) => void;
+  /** Approvals and questions waiting on the person, which keep a quiet conversation out of Resolved. */
+  pending: () => readonly { threadId: string | null }[];
 }
 
 export class RunSettlement {
@@ -116,7 +119,13 @@ export class RunSettlement {
     // An unprompted turn that ended without a word, such as an Orcling with nothing to say, leaves the thread as it was.
     const quiet = entry.unprompted && !reply?.trim() && !entry.reply?.trim() && turn.status === "success";
     entry.unprompted = false;
-    if (!quiet) threads.touch(this.deps.db, thread.id);
+    if (!quiet) {
+      // A turn sent here made its thread active as it started, so one still quiet since before yesterday was not sent:
+      // the agent began it itself, as when its background work finished, or it ran past the day. Its end is the agent's
+      // work, which leaves the thread in Resolved where its project keeps resolved threads resolved.
+      staysResolved(this.deps.db, thread.id, { pending: this.deps.pending, invalidate: this.deps.invalidate });
+      threads.touch(this.deps.db, thread.id);
+    }
     // An agent may have set up git or made the first commit, which turns on more of the project.
     this.deps.invalidate([...this.deps.keysFor(entry.scope), `checkpoints:${thread.id}`, `threaddiff:${thread.id}`, `projectgit:${project.id}`]);
     // Still a turn's end, so a message the person queued meanwhile goes out; there is no exchange to name the thread from.

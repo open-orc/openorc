@@ -1,7 +1,22 @@
 import type { ThreadSummary } from "@openorc/protocol";
 import { describe, expect, it } from "vitest";
 import { projectGroups } from "./sidebar-groups.js";
-import { callsThePerson, edgeWords, inListOrder, listLayout, moreRows, nearestPast, pastEdges, pinOrder, projectRows, rootStatuses, scrollToBring, type ListLayout } from "./sidebar-list.js";
+import {
+  callsThePerson,
+  edgeWords,
+  inListOrder,
+  listLayout,
+  moreRows,
+  nearestPast,
+  orderRoots,
+  pastEdges,
+  pinOrder,
+  projectRows,
+  quietRoot,
+  rootStatuses,
+  scrollToBring,
+  type ListLayout,
+} from "./sidebar-list.js";
 import { threadTreeActivity } from "./thread-tree.js";
 
 const MIN = 60_000;
@@ -37,8 +52,7 @@ function day(threads: ThreadSummary[]) {
   const projects = [...new Set(threads.map((t) => t.projectId))].map((id) => ({ id, name: id }));
   const latestFirst = () => [...rows].sort((a, b) => threadTreeActivity(b, rows) - threadTreeActivity(a, rows) || b.id.localeCompare(a.id));
   const settle = (held = false, own: string[] = []) => {
-    const statuses = rootStatuses(rows, rows);
-    layout = listLayout(layout, { groups: projectGroups(projects, latestFirst(), rows), quiet: (root) => !statuses.get(root.id), now, held, own });
+    layout = listLayout(layout, { groups: projectGroups(projects, latestFirst(), rows), quiet: quietRoot(rows), now, held, own });
   };
   settle();
   return {
@@ -200,6 +214,19 @@ describe("the Workspaces list by last activity, through the scripted day", () =>
     expect(list.ids("openorc")).toEqual(Array.from({ length: 14 }, (_, index) => `t${index}`));
   });
 
+  it("Show N more under the pointer puts each row it opens in its place among the rows there, and moves none of those", () => {
+    const list = day(Array.from({ length: 16 }, (_, index) => thread(`t${index}`, "openorc", index, index === 9 ? running : {})));
+    expect(list.ids("openorc")).toEqual(["t0", "t1", "t2", "t3", "t9"]);
+    // Work under the pointer lifts t3 to the top of the project's order, but its row stays where it was.
+    list.touch("t3", 1);
+    list.settle(true);
+    expect(list.ids("openorc")).toEqual(["t0", "t1", "t2", "t3", "t9"]);
+    const more = moreRows(list.roots("openorc"), list.layout().rows.get("openorc")!);
+    expect(more).toEqual(["t4", "t5", "t6", "t7", "t8", "t10", "t11", "t12", "t13", "t14"]);
+    list.settle(true, more);
+    expect(list.ids("openorc")).toEqual(["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12", "t13", "t14"]);
+  });
+
   it("a fold by hand with a question behind it: the fold holds, shows only the open thread's tree, and its label counts the question", () => {
     const list = morning();
     list.change("i-first", waiting);
@@ -260,6 +287,40 @@ describe("the Workspaces list by last activity, through the scripted day", () =>
     expect(rows.filter((t) => callsThePerson(statuses.get(t.id))).map((t) => t.id)).toEqual(["q", "f", "u"]);
     expect(rows.filter((t) => statuses.get(t.id)).length).toBe(5);
   });
+
+  it("marks no root for a sub thread's failure or unread result, but holds its tree out of the quiet ones, never for a subagent's result", () => {
+    const under = (id: string, parent: string, values: Partial<ThreadSummary>) => thread(id, "p", 5, { parentThreadId: parent, parentRelation: "started", ...values });
+    const rows = [
+      thread("unread below", "p", 1),
+      under("u1", "unread below", { unread: true }),
+      under("u2", "u1", { unread: true }),
+      thread("failed below", "p", 1),
+      under("f1", "failed below", failed),
+      under("u3", "failed below", { unread: true }),
+      thread("asks", "p", 1, waiting),
+      under("u4", "asks", { unread: true }),
+      thread("helped", "p", 1),
+      under("done", "helped", { parentRelation: "subagent", unread: true }),
+    ];
+    const roots = rows.filter((t) => !t.parentThreadId);
+    // A root's row, and so the lines at the list's edges, say its own state or a question in its tree, nothing more.
+    const statuses = rootStatuses(roots, rows);
+    expect(roots.map((t) => statuses.get(t.id) ?? null)).toEqual([null, null, expect.objectContaining({ kind: "waiting" }), null]);
+    expect(roots.filter((t) => callsThePerson(statuses.get(t.id))).map((t) => t.id)).toEqual(["asks"]);
+    expect(roots.filter(quietRoot(rows)).map((t) => t.id)).toEqual(["helped"]);
+  });
+
+  it("keeps a quiet root's row past the four while a sub thread under it failed or is unread, though neither marks it nor counts on its project", () => {
+    const roots = [1, 2, 3, 4, 5, 6, 7].map((n) => thread(`t${n}`, "p", n));
+    const under = (id: string, parent: string, values: Partial<ThreadSummary>) => thread(id, "p", 900, { parentThreadId: parent, parentRelation: "started", ...values });
+    const rows = [...roots, under("unread", "t6", { unread: true }), under("failed", "t7", failed), under("helper", "t5", { parentRelation: "subagent", unread: true })];
+    const groups = projectGroups([{ id: "p", name: "p" }], roots, rows);
+    const layout = listLayout(null, { groups, quiet: quietRoot(rows), now: NINE, held: false, own: [] });
+    expect(layout.rows.get("p")).toEqual(["t1", "t2", "t3", "t4", "t6", "t7"]);
+    expect(groups[0]!.waiting).toBe(0);
+    expect([...rootStatuses(roots, rows).values()].every((status) => status === null)).toBe(true);
+  });
+
   it("projects keep the order the day found them in when work in one would list it first, and one added since leads", () => {
     const groups = (ids: string[]) => ids.map((id) => ({ project: { id }, roots: [] as ThreadSummary[] }));
     const quiet = () => true;
@@ -268,5 +329,46 @@ describe("the Workspaces list by last activity, through the scripted day", () =>
     expect(inListOrder(groups(["website", "openorc", "canvas"]), layout).map((g) => g.project.id)).toEqual(["openorc", "canvas", "website"]);
     layout = listLayout(layout, { groups: groups(["website", "atlas", "openorc", "canvas"]), quiet, now: NINE + 2 * MIN, held: false, own: [] });
     expect(inListOrder(groups(["website", "atlas", "openorc", "canvas"]), layout).map((g) => g.project.id)).toEqual(["atlas", "openorc", "canvas", "website"]);
+  });
+});
+
+describe("a project that lists its threads by when they started", () => {
+  /** Seven threads, s1 started last and s7 first, whose work ran the other way: s7 worked last. */
+  const started = Array.from({ length: 7 }, (_, index) => thread(`s${index + 1}`, "studio", 7 - index, { createdAt: NINE - (index + 1) * 60 * MIN }));
+  const byCreation = { id: "studio", name: "studio", prefs: { threadOrder: "created" as const } };
+  const latestFirst = (rows: ThreadSummary[]) => orderRoots(rows, rows);
+  const lay = (prev: ListLayout | null, rows: ThreadSummary[], project: { id: string; prefs?: { threadOrder?: "activity" | "created" } }, held = false) => {
+    const groups = projectGroups([{ name: "studio", ...project }], latestFirst(rows), rows);
+    return { groups, layout: listLayout(prev, { groups, quiet: quietRoot(rows), now: NINE, held, own: [] }) };
+  };
+
+  it("orders roots newest first by when they started, the higher id first on a tie, or by their latest work", () => {
+    const twins = [thread("t1", "p", 5, { createdAt: 1 }), thread("t2", "p", 9, { createdAt: 1 }), thread("t0", "p", 1, { createdAt: 0 })];
+    expect(orderRoots(twins, twins, "created").map((t) => t.id)).toEqual(["t2", "t1", "t0"]);
+    expect(orderRoots(twins, twins).map((t) => t.id)).toEqual(["t0", "t1", "t2"]);
+  });
+
+  it("shows its four newest by start and every one at work, and Show N more opens the next by start", () => {
+    const rows = started.map((t) => (t.id === "s6" ? { ...t, ...running } : t));
+    const { groups, layout } = lay(null, rows, byCreation);
+    const roots = groups[0]!.roots;
+    expect(roots.map((t) => t.id)).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7"]);
+    expect(projectRows(roots, { rows: layout.rows.get("studio")!, open: true, holdsActive: () => false }).rows.map((t) => t.id)).toEqual(["s1", "s2", "s3", "s4", "s6"]);
+    expect(moreRows(roots, layout.rows.get("studio")!)).toEqual(["s5", "s7"]);
+  });
+
+  it("lays its rows out afresh at once when the person changes its order, even with the pointer on the list", () => {
+    const first = lay(null, started, { id: "studio" }).layout;
+    expect(first.rows.get("studio")).toEqual(["s7", "s6", "s5", "s4"]);
+    // Work under the pointer moves nothing while the order stays as it was.
+    const touched = started.map((t) => (t.id === "s1" ? { ...t, lastActivityAt: NINE + MIN } : t));
+    expect(lay(first, touched, { id: "studio" }, true).layout.rows.get("studio")).toEqual(["s7", "s6", "s5", "s4"]);
+    const changed = lay(first, touched, byCreation, true).layout;
+    expect(changed.rows.get("studio")).toEqual(["s1", "s2", "s3", "s4"]);
+    // Once laid out by the new order, the held list keeps it.
+    expect(lay(changed, touched, byCreation, true).layout.rows.get("studio")).toEqual(["s1", "s2", "s3", "s4"]);
+    // A layout remembered before projects had an order keeps its rows while held.
+    const remembered: ListLayout = { day: first.day, projects: first.projects, rows: first.rows };
+    expect(lay(remembered, touched, { id: "studio" }, true).layout.rows.get("studio")).toEqual(["s7", "s6", "s5", "s4"]);
   });
 });

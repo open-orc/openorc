@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { CodexAdapter, RunHandle } from "@openorc/agents";
-import { listEvents, threads } from "@openorc/db";
+import { listEvents, projects, threads } from "@openorc/db";
 import { git, commitAll } from "@openorc/git";
-import { WORKSPACE_ID, type AgentEvent, type CorePush, type Project } from "@openorc/protocol";
+import { resolvedBefore, WORKSPACE_ID, type AgentEvent, type CorePush, type Project } from "@openorc/protocol";
 import { OpenOrc } from "../openorc.js";
 import { executionProject } from "./workspace-home.js";
 
@@ -203,4 +203,26 @@ it("stores a tool's base64 image as a file before the frame or the ledger sees t
   expect(frame!.fileExisted).toBe(true);
   expect(stored).toContain(imageUrl.exec(frame!.text)![0]);
   expect(stored).not.toContain(png);
+});
+
+it("leaves a quiet thread in Resolved when a turn its agent began by itself ends, in a project that keeps resolved threads resolved", async () => {
+  /** A turn the person asked for, then days of background work, then the turn the agent starts when that work ends. */
+  const afterBackgroundWork = async (keepResolved: boolean) => {
+    projects.updateSettings(core.db, project.id, { keepResolved });
+    const { emit, runId, thread } = await session();
+    emit({ type: "turn.completed", runId, ts: Date.now(), turnId: "asked", status: "success", durationMs: 1 });
+    await vi.waitFor(() => expect(core.runs.threadActivity(thread.id)).toBe("idle"));
+    const quiet = resolvedBefore(Date.now()) - 60_000;
+    core.db.stmt("UPDATE threads SET last_activity_at = ?, seen_at = ? WHERE id = ?").run(quiet, quiet, thread.id);
+    emit({ type: "turn.started", runId, ts: Date.now(), turnId: "by itself" });
+    emit({ type: "turn.completed", runId, ts: Date.now(), turnId: "by itself", status: "success", resultText: "The build finished.", durationMs: 1 });
+    await vi.waitFor(() => expect(threads.get(core.db, thread.id)!.lastActivityAt).toBeGreaterThan(quiet));
+    return threads.get(core.db, thread.id)!;
+  };
+  try {
+    expect((await afterBackgroundWork(true)).archivedAt).not.toBeNull();
+    expect((await afterBackgroundWork(false)).archivedAt).toBeNull();
+  } finally {
+    projects.updateSettings(core.db, project.id, { keepResolved: false });
+  }
 });

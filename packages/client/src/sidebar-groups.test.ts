@@ -1,9 +1,10 @@
 import type { ThreadSummary } from "@openorc/protocol";
 import { describe, expect, it } from "vitest";
-import { sidebarGroupsGrow, threadNeedsYou } from "./sidebar-days.js";
+import { sidebarGroupsGrow } from "./sidebar-days.js";
+import { threadNeedsYou } from "./sidebar-needs-you.js";
 import { projectMeta } from "./sidebar-thread-groups.js";
 import { callsThePerson, rootStatuses } from "./sidebar-list.js";
-import { cloudProjects, inShownWorkspaces, liveGroupedFold, liveHiddenWorkspaces, projectGroups, threadFilterLabel, toggleWorkspace, waitingRoots } from "./sidebar-groups.js";
+import { cloudProjects, inShownWorkspaces, liveGroupedFold, liveHiddenWorkspaces, projectGroups, threadFilterLabel, threadPrefsLookup, toggleWorkspace, waitingRoots } from "./sidebar-groups.js";
 
 function thread(id: string, projectId: string, values: Partial<ThreadSummary> = {}): ThreadSummary {
   return {
@@ -55,6 +56,26 @@ describe("sidebar project groups", () => {
     ]);
   });
 
+  it("orders a group by when its threads started when its project asks, and keeps the list's order otherwise", () => {
+    const roots = [thread("worked", "site", { createdAt: 1 }), thread("started", "site", { createdAt: 3 }), thread("between", "site", { createdAt: 2 })];
+    const order = (prefs?: { threadOrder?: "activity" | "created" }) => projectGroups([{ id: "site", name: "website", prefs }], roots, roots)[0]!.roots.map((root) => root.id);
+    expect(order()).toEqual(["worked", "started", "between"]);
+    expect(order({ threadOrder: "activity" })).toEqual(["worked", "started", "between"]);
+    expect(order({ threadOrder: "created" })).toEqual(["started", "between", "worked"]);
+  });
+
+  it("looks up a project's thread preferences by its id, the defaults for one the host does not list or that chose nothing", () => {
+    const prefsOf = threadPrefsLookup([
+      { id: "keeps", settings: { autoResolve: false, threadOrder: "created", keepResolved: true } },
+      { id: "plain", settings: {} },
+    ]);
+    const defaults = { autoResolve: true, threadOrder: "activity", keepResolved: false };
+    expect(prefsOf("keeps")).toEqual({ autoResolve: false, threadOrder: "created", keepResolved: true });
+    expect(prefsOf("plain")).toEqual(defaults);
+    expect(prefsOf("openorc-cloud:web")).toEqual(defaults);
+    expect(threadPrefsLookup(undefined)("anything")).toEqual(defaults);
+  });
+
   it("counts a question and a failure as waiting, never an unread result or work under way, and a parent once for its sub threads", () => {
     const roots = [
       thread("ask", "openorc", { activity: "waiting" }),
@@ -68,6 +89,10 @@ describe("sidebar project groups", () => {
     expect(projectGroups(projects, roots, roots)[0]!.waiting).toBe(2);
     const onlyUnreadBelow = [thread("child", "openorc", { parentThreadId: "parent", unread: true })];
     expect(waitingRoots([roots[4]!], [roots[4]!, ...onlyUnreadBelow])).toBe(0);
+    // A sub thread that failed says so on its own row alone, even weeks on, so its project counts nothing for it.
+    const failedBelow = [thread("child", "openorc", { parentThreadId: "parent", parentRelation: "started", session: { status: "error", message: null } })];
+    expect(waitingRoots([roots[4]!], [roots[4]!, ...failedBelow])).toBe(0);
+    expect(projectGroups(projects, [roots[4]!], [roots[4]!, ...failedBelow])[0]!.waiting).toBe(0);
   });
 
   it("reads on until the loaded threads reach Resolved, then waits to be asked", () => {

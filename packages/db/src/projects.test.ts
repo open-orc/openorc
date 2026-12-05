@@ -47,6 +47,24 @@ it("leaves a project's place in the list when only its Claude accounts change, a
   expect(order()).toEqual(["First", "Second"]);
 });
 
+it("keeps how a project's threads are kept without moving it in the list, and leaves the keys out until they are chosen", () => {
+  const db = fixture();
+  const project = projects.insert(db, { name: "Threads", rootPath: "/tmp/threads-project", gitRemote: null, defaultBranch: "main", settings: {} });
+  db.stmt("UPDATE projects SET updated_at = ? WHERE id = ?").run(1, project.id);
+  // Absent keys read as the defaults through projectThreadPrefs, so a fresh project stores none of them.
+  expect(projects.get(db, project.id)?.settings).not.toHaveProperty("autoResolve");
+  expect(projects.get(db, project.id)?.settings).not.toHaveProperty("threadOrder");
+  expect(projects.get(db, project.id)?.settings).not.toHaveProperty("keepResolved");
+  expect(projects.updateSettings(db, project.id, { autoResolve: false }).updatedAt).toBe(1);
+  expect(projects.updateSettings(db, project.id, { threadOrder: "created" }).updatedAt).toBe(1);
+  const saved = projects.updateSettings(db, project.id, { keepResolved: true });
+  expect(saved.updatedAt).toBe(1);
+  expect(saved.settings).toMatchObject({ autoResolve: false, threadOrder: "created", keepResolved: true, branchPrefix: "openorc" });
+  // Another setting saved alongside them still moves the project up.
+  expect(projects.updateSettings(db, project.id, { autoResolve: true, branchPrefix: "feature" }).updatedAt).toBeGreaterThan(1);
+  expect(projects.get(db, project.id)?.settings).toMatchObject({ autoResolve: true, threadOrder: "created", keepResolved: true, branchPrefix: "feature" });
+});
+
 it("orders projects by their threads' last activity, and puts projects without threads after them", () => {
   const db = fixture();
   const insert = (name: string) => projects.insert(db, { name, rootPath: `/tmp/${name}-project`, gitRemote: null, defaultBranch: "main", settings: {} });

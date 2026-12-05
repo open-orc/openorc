@@ -4,8 +4,10 @@ import { isSubagentThread, type RpcParams, type ThreadSummary } from "@openorc/p
 import { toggleDictation } from "./dictation/dictation";
 import { openFilesTool } from "./files-tool";
 import { useLayout } from "./layout";
+import { leaveResolved } from "./leave-resolved";
 import { core } from "./rpc";
 import { newThread, openThread, useRouter } from "./router";
+import { readProjectThreadPrefs } from "./thread-prefs";
 import { useUi } from "./ui";
 
 interface ShortcutContext {
@@ -48,15 +50,19 @@ const numbered =
     return true;
   };
 
+type Patch = RpcParams<"threads.update">["patch"];
+
 const onFocusedThread =
-  (patch: (thread: ThreadSummary) => RpcParams<"threads.update">["patch"]): Shortcut =>
+  (patch: (thread: ThreadSummary) => Patch | Promise<Patch>): Shortcut =>
   ({ focusedThreadId }) => {
     if (!focusedThreadId) return false;
-    void core.call("threads.get", { id: focusedThreadId }).then((thread) => {
+    void core.call("threads.get", { id: focusedThreadId }).then(async (thread) => {
       if (!thread) return;
-      const update = patch(thread);
+      const update = await patch(thread);
       if (isSubagentThread(thread) && Object.keys(update).some((key) => key !== "seen")) return;
-      return core.call("threads.update", { id: focusedThreadId, patch: update });
+      const updated = await core.call("threads.update", { id: focusedThreadId, patch: update });
+      // Resolved, it leaves the window as it does from the thread menu, so it leaves the list.
+      if (update.archived) await leaveResolved(updated);
     });
     return true;
   };
@@ -77,7 +83,8 @@ export const shortcuts: ReadonlyMap<string, Shortcut> = new Map([
   ["⇧f", ({ focusedThreadId }) => openFilesTool(focusedThreadId)],
   ["⇧d", toggleDictation],
   ["⇧p", onFocusedThread((thread) => ({ pinned: !thread.pinnedAt }))],
-  ["⇧a", onFocusedThread((thread) => ({ archived: !threadResolved(thread, Date.now()) }))],
+  // Resolved by its project's own rule: where quiet threads stay in the rows, an old one is resolved, not "reopened".
+  ["⇧a", onFocusedThread(async (thread) => ({ archived: !threadResolved(thread, Date.now(), await readProjectThreadPrefs(thread.projectId)) }))],
   ["⇧u", onFocusedThread((thread) => ({ seen: thread.unread }))],
 ]);
 

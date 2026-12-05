@@ -81,6 +81,7 @@ import { type CommentAttempt, CommentRecipient, type TaskComment, type TaskDiscu
 import { taskRefineRpcParams, type TaskRefineRpcResults } from "./task-refine.js";
 import { taskThreadRpcParams, type TaskThreadRpcResults } from "./task-threads.js";
 import { ThreadListParams } from "./thread-list.js";
+import { ResolveAllParams, ResolveAllPreviewParams, type ResolveAllPreview, type ResolveAllResult } from "./thread-resolve-all.js";
 import { ThreadStartParams } from "./thread-start.js";
 import { threadSendRpcParams } from "./thread-send.js";
 import { BranchLoss, type ChangePreview, type CommitChanges, type FileDiff, type RemovalImpact, workspaceChangeRpcParams, type WorkspaceChanges } from "./workspace-changes.js";
@@ -196,6 +197,10 @@ export const rpcParams = {
    * whose tree last worked before `quietBefore`, which the asker's clock sets.
    */
   "threads.resolvedCount": z.object({ spaceId: SpaceId.optional(), ownership: z.enum(["mine", "everyone"]).optional(), projectIds: z.array(z.string()), quietBefore: z.number() }).strict(),
+  /** Which threads a project's Resolve all threads would take, and how many it would leave because they are working or wait on the person. */
+  "threads.resolveAllPreview": ResolveAllPreviewParams,
+  /** Resolves those of the previewed roots that still may go, each with the threads under it, as one Resolve takes them. */
+  "threads.resolveAll": ResolveAllParams,
   "threads.get": z.object({ id: z.string() }),
   "threads.messages": z.object({ id: z.string() }),
   /** The newest thing the person or an agent said in the conversation, its text clipped for a preview. */
@@ -603,6 +608,8 @@ export interface RpcResults
   "providers.codex.reset": import("./provider-usage.js").ResetResult;
   "threads.list": ThreadSummary[];
   "threads.resolvedCount": number;
+  "threads.resolveAllPreview": ResolveAllPreview;
+  "threads.resolveAll": ResolveAllResult;
   "threads.get": ThreadSummary | null;
   "threads.messages": ThreadMessage[];
   "threads.lastMessage": ThreadMessage | null;

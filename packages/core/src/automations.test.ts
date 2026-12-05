@@ -35,7 +35,7 @@ let clock = Date.now();
 const look = () => core.taskAutomation.rules.tick((clock += 5 * 60_000));
 
 let opened: MockInstance<OpenOrc["threads"]["runTaskButton"]>;
-let told: MockInstance<OpenOrc["threads"]["queue"]>;
+let told: MockInstance<OpenOrc["threads"]["queueAutomatic"]>;
 let started: MockInstance<OpenOrc["threads"]["start"]>;
 
 const newThread = (title: string) => threads.insert(core.db, { projectId: project.id, title, agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
@@ -77,7 +77,7 @@ beforeEach(() => {
     taskThreads.link(core.db, { taskId, threadId: thread.id, label: button.label });
     return { threadId: thread.id };
   });
-  told = vi.spyOn(core.threads, "queue").mockReturnValue([]);
+  told = vi.spyOn(core.threads, "queueAutomatic").mockReturnValue([]);
   started = vi.spyOn(core.threads, "start").mockImplementation(async (input) => ({ thread: newThread(input.title ?? "Thread"), run: null }));
 });
 

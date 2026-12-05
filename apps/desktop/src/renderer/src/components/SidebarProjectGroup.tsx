@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Menu } from "@base-ui/react/menu";
 import type { GroupProject, ProjectActivity } from "@openorc/client";
-import { WORKSPACE_ID } from "@openorc/protocol";
+import { WORKSPACE_ID, type ProjectThreadOrder } from "@openorc/protocol";
 import { CoversPreview } from "../lib/browser-preview";
 import { dismissCompactNavigation } from "../lib/compact-navigation";
 import { cn } from "../lib/cn";
@@ -10,8 +10,9 @@ import { newThread, openProject } from "../lib/router";
 import { useUi } from "../lib/ui";
 import { useProjectAccess } from "../lib/project-access";
 import { useProjectEnvironment } from "../lib/project-environment";
+import { useThreadPrefsSave, type ThreadPrefsSave } from "../lib/thread-prefs";
 import { floatingGround } from "../lib/use-anchor-ground";
-import { ChevronRight, Image as ImageIcon, MoreHorizontal, PenSquare, People, Plus, Settings, SlidersHorizontal, X } from "./icons";
+import { ArrowDownUp, Check, ChevronRight, CircleCheck, Image as ImageIcon, MoreHorizontal, PenSquare, People, Plus, Settings, SlidersHorizontal, X } from "./icons";
 import { menuItem, menuItemDanger, menuPopup, menuSeparator } from "./menu";
 import { ProjectIconChooser, ProjectLogo } from "./ProjectIconPicker";
 import { RemoveProjectDialog } from "./ProjectMenu";
@@ -81,7 +82,7 @@ export function SidebarProjectGroup({
         </ProjectActions>
         {project.cloud && !actions.organization ? null : (
           <div className="sidebar-project-tools">
-            {project.id !== WORKSPACE_ID ? <ProjectMoreMenu project={project} actions={actions} /> : null}
+            <ProjectMoreMenu project={project} actions={actions} />
             <Tooltip label="New thread">
               <button type="button" aria-label={`New thread in ${project.name}`} className="sidebar-project-tool no-drag" onClick={() => startThread(project.id)}>
                 <PenSquare size={14} />
@@ -106,15 +107,21 @@ export function SidebarProjectGroup({
 
 type ProjectDialogs = ReturnType<typeof useProjectDialogs>;
 
-/** The dialogs a project's actions open, shared by its label's right click and the More button at its end. */
+/**
+ * The dialogs a project's actions open, shared by its label's right click and the More button at its end, and the save
+ * of how it lists its threads, held here rather than in a menu so a refusal that comes once the menu has closed still
+ * puts the choice back and keeps its words for the next time the menu opens.
+ */
 function useProjectDialogs(project: GroupProject, anchor: RefObject<HTMLButtonElement | null>) {
   const access = useProjectAccess(project.id);
   const environment = useProjectEnvironment(project.id);
+  const threads = useThreadPrefsSave(project.id, project.prefs);
   const [choosing, setChoosing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const own = project.id !== WORKSPACE_ID;
   return {
     organization: access.organization,
+    threads,
     access: access.open,
     environment: environment.open,
     choose: () => setChoosing(true),
@@ -130,7 +137,11 @@ function useProjectDialogs(project: GroupProject, anchor: RefObject<HTMLButtonEl
   };
 }
 
-/** Every action a project has, as menu items: a new thread or task there, its icon, its settings and its removal. */
+/**
+ * Every action a project has, as menu items: a new thread or task there, its icon, how it lists its threads, resolving
+ * them all, its settings and its removal. No project, the Workspace's, has only a new thread there, how it lists its
+ * threads and resolving them all. A project only OpenOrc Cloud has keeps its threads there, out of this Mac's reach.
+ */
 function ProjectMenuItems({ project, parts: M, actions }: { project: GroupProject; parts: MenuParts; actions: ProjectDialogs }) {
   const own = project.id !== WORKSPACE_ID;
   return (
@@ -157,6 +168,8 @@ function ProjectMenuItems({ project, parts: M, actions }: { project: GroupProjec
           <M.Item className={menuItem} disabled={!project.rootPath} onClick={actions.choose}>
             <ImageIcon size={13} /> Choose icon…
           </M.Item>
+          <ThreadsItem threads={actions.threads} parts={M} />
+          <ResolveAllItem project={project} parts={M} />
           <M.Item className={menuItem} onClick={() => openProject(project.id)}>
             <Settings size={13} /> Project settings
           </M.Item>
@@ -166,7 +179,73 @@ function ProjectMenuItems({ project, parts: M, actions }: { project: GroupProjec
           </M.Item>
         </>
       ) : null}
+      {own ? null : (
+        <>
+          <M.Separator className={menuSeparator} />
+          <ThreadsItem threads={actions.threads} parts={M} />
+          <ResolveAllItem project={project} parts={M} />
+        </>
+      )}
     </>
+  );
+}
+
+/** Resolve all threads, which asks first in a dialog the app draws, so the menu closing does not close it. */
+function ResolveAllItem({ project, parts: M }: { project: GroupProject; parts: MenuParts }) {
+  return (
+    <M.Item className={menuItem} onClick={() => useUi.getState().setResolveAll({ projectId: project.id, name: project.name })}>
+      <CircleCheck size={13} /> Resolve all threads…
+    </M.Item>
+  );
+}
+
+const THREAD_ORDERS: readonly { order: ProjectThreadOrder; label: string }[] = [
+  { order: "activity", label: "Sort by latest activity" },
+  { order: "created", label: "Sort by date created" },
+];
+
+/**
+ * How the project lists its threads, each choice saved at once with the menu kept open on it: their order, whether
+ * quiet ones go to Resolved by their age, and whether resolved ones stay there through work the person did not write.
+ */
+function ThreadsItem({ threads: { prefs, save, pending, error }, parts: M }: { threads: ThreadPrefsSave; parts: MenuParts }) {
+  const tick = (on: boolean) => <Check size={13} className={on ? "text-accent-ink" : "text-transparent"} />;
+  const sortBy = (threadOrder: ProjectThreadOrder) => {
+    if (threadOrder !== prefs.threadOrder) save({ threadOrder });
+  };
+  return (
+    <M.SubmenuRoot>
+      <M.SubmenuTrigger className={menuItem}>
+        <ArrowDownUp size={13} /> Threads
+        <ChevronRight size={14} className="ml-auto" />
+      </M.SubmenuTrigger>
+      <M.Portal>
+        <CoversPreview />
+        <M.Positioner sideOffset={4} alignOffset={-6} collisionPadding={8}>
+          <M.Popup ref={floatingGround} className={menuPopup}>
+            <M.RadioGroup aria-label="Sort threads" value={prefs.threadOrder} onValueChange={sortBy}>
+              {THREAD_ORDERS.map(({ order, label }) => (
+                <M.RadioItem key={order} value={order} className={menuItem} disabled={pending}>
+                  {tick(prefs.threadOrder === order)} {label}
+                </M.RadioItem>
+              ))}
+            </M.RadioGroup>
+            <M.Separator className={menuSeparator} />
+            <M.CheckboxItem className={menuItem} checked={prefs.autoResolve} disabled={pending} onCheckedChange={(autoResolve) => save({ autoResolve })}>
+              {tick(prefs.autoResolve)} Resolve quiet threads
+            </M.CheckboxItem>
+            <M.CheckboxItem className={menuItem} checked={prefs.keepResolved} disabled={pending} onCheckedChange={(keepResolved) => save({ keepResolved })}>
+              {tick(prefs.keepResolved)} Keep resolved threads resolved
+            </M.CheckboxItem>
+            {error ? (
+              <p role="alert" className="max-w-64 px-2 py-1 text-xs text-bad break-words">
+                {error.message}
+              </p>
+            ) : null}
+          </M.Popup>
+        </M.Positioner>
+      </M.Portal>
+    </M.SubmenuRoot>
   );
 }
 

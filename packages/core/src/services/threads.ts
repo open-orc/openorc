@@ -281,7 +281,7 @@ export class ThreadService {
     const plan = plans.list(this.db, id)[0];
     if (!plan || plan.id !== planId || plan.state !== "ready" || !plan.text.trim()) throw new Error("The plan changed or is unfinished. Review the latest completed revision first.");
     if (this.runs.threadActivity(id) !== "idle") throw new Error("Wait for this turn to finish before implementing the plan.");
-    if (thread.archivedAt) threads.reopen(this.db, id);
+    if (thread.archivedAt) this.messageQueue.reopen(id);
     // Reserve before any await. An uncertain launch never silently replays an implementation.
     settings.set(this.db, receipt, JSON.stringify({ permissionMode }));
     const run = await this.continueThread(id, {
@@ -447,7 +447,7 @@ export class ThreadService {
 
   /** Brings a thread back from Resolved, as activity that keeps its read state. */
   private reopened(id: string): Thread {
-    threads.reopen(this.db, id);
+    this.messageQueue.reopen(id);
     return this.thread(id);
   }
 
@@ -630,6 +630,15 @@ export class ThreadService {
   }
   queue(...args: Parameters<ThreadMessageQueue["queue"]>) {
     return this.messageQueue.queue(...args);
+  }
+  queueAutomatic(...args: Parameters<ThreadMessageQueue["queueAutomatic"]>) {
+    return this.messageQueue.queueAutomatic(...args);
+  }
+  staysResolved(...args: Parameters<ThreadMessageQueue["staysResolved"]>) {
+    return this.messageQueue.staysResolved(...args);
+  }
+  reopenForMessage(...args: Parameters<ThreadMessageQueue["reopenForMessage"]>) {
+    return this.messageQueue.reopenForMessage(...args);
   }
   recoverQueue(...args: Parameters<ThreadMessageQueue["recoverQueue"]>) {
     return this.messageQueue.recoverQueue(...args);

@@ -57,6 +57,7 @@ describe("calls over the link", () => {
           "task-work",
           "look-backdrop",
           "board-columns",
+          "thread-prefs",
         ],
       },
     });

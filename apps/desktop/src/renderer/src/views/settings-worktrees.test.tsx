@@ -45,8 +45,8 @@ const rows: WorktreeEntry[] = [
   entry("e", "Other project", { projectId: "p2", projectName: "second-project", prState: "closed", bytes: GB / 4 }),
 ];
 
-function show(removal: WorktreeRemoval) {
-  const answers: Record<string, unknown> = { "worktrees.list": { worktrees: rows }, "worktrees.remove": removal };
+function show(removal: WorktreeRemoval, worktrees = rows, projects: unknown = null) {
+  const answers: Record<string, unknown> = { "worktrees.list": { worktrees }, "worktrees.remove": removal, "projects.list": projects };
   vi.mocked(core.call).mockImplementation(async (method: string) => (answers[method] ?? null) as never);
   render(
     <QueryClientProvider client={queryClient}>
@@ -64,7 +64,7 @@ it("counts the worktrees and their size, and opens a list that suggests resolved
   await screen.findByText("Old footer work");
   expect(screen.getByText("example-project")).toBeTruthy();
   expect(screen.getByText("second-project")).toBeTruthy();
-  expect(box("Old footer work").checked).toBe(true);
+  await waitFor(() => expect(box("Old footer work").checked).toBe(true));
   expect(box("Merged rename").checked).toBe(true);
   expect(box("Other project").checked).toBe(true);
   expect(box("Current work").checked).toBe(false);
@@ -76,7 +76,7 @@ it("removes the chosen worktrees and lists any that stayed, with why", async () 
   show({ removed: [{ kind: "thread", id: "a" }], failed: [{ owner: { kind: "thread", id: "b" }, message: "Git has no user name or email set." }] });
   await screen.findByText("5 worktrees · 3.75 GB");
   fireEvent.click(screen.getByRole("button", { name: "Clean up…" }));
-  await screen.findByText("Old footer work");
+  await waitFor(() => expect(box("Other project").checked).toBe(true));
   fireEvent.click(box("Other project"));
   fireEvent.click(screen.getByRole("button", { name: "Remove 2 worktrees · 1.50 GB" }));
   await waitFor(() =>
@@ -89,6 +89,15 @@ it("removes the chosen worktrees and lists any that stayed, with why", async () 
   );
   expect(await screen.findByText("Merged rename: Git has no user name or email set.")).toBeTruthy();
   expect(screen.getByText("Removed 1 worktree. These stayed:")).toBeTruthy();
+});
+
+it("suggests an old quiet thread's worktree only where its project resolves threads by age", async () => {
+  const old = now - 5 * DAY;
+  const quiet = [entry("kept", "Kept in the rows", { lastActivityAt: old }), entry("aged", "Resolved by age", { projectId: "p2", projectName: "second-project", lastActivityAt: old })];
+  show({ removed: [], failed: [] }, quiet, [{ id: "p1", name: "example-project", settings: { autoResolve: false } }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Clean up…" }));
+  await waitFor(() => expect(box("Resolved by age").checked).toBe(true));
+  expect(box("Kept in the rows").checked).toBe(false);
 });
 
 it("shows nothing while there are no worktrees", async () => {

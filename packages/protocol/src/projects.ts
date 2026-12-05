@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_TASK_BUTTONS, ProjectClaudeAccounts, TaskButton, type Project, type ProjectGit } from "./domain.js";
+import { MAX_TASK_BUTTONS, ProjectClaudeAccounts, ProjectThreadOrder, TaskButton, type Project, type ProjectGit } from "./domain.js";
 
 export const projectRpcParams = {
   "workspace.get": z.object({}),
@@ -25,6 +25,9 @@ export const projectRpcParams = {
         .max(MAX_TASK_BUTTONS)
         .refine((buttons) => new Set(buttons.map((button) => button.id)).size === buttons.length, "Each task button needs its own id.")
         .optional(),
+      autoResolve: z.boolean().optional(),
+      threadOrder: ProjectThreadOrder.optional(),
+      keepResolved: z.boolean().optional(),
     }),
   }),
 };

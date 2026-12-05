@@ -1,36 +1,5 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { App } from "./App";
-import { StartupNotice } from "./components/StartupNotice";
-import { TipLayer } from "./components/TipLayer";
-import { core } from "./lib/rpc";
-import { queryClient } from "./lib/client";
-import { installAutorun } from "./lib/autorun";
-import { installDiffRefresh } from "./lib/diff-refresh";
-import { installEditHistory } from "./lib/edit-history";
-import { installNotifications } from "./lib/notifications";
-import { installWindowState } from "./lib/window";
-import "./lib/theme";
-import "./lib/app-font";
-import "./lib/text-size";
-import "./lib/code-font";
+import { startApp } from "./lib/renderer-errors";
 
-import "./app.css";
-
-installAutorun();
-installDiffRefresh();
-installEditHistory();
-installNotifications();
-installWindowState();
-core.connect();
-
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-      <TipLayer />
-      <StartupNotice />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+// The window's first code. It imports only the reporter, which imports nothing of the app's: the app comes in through
+// start.tsx once the window hears errors, so even a module that fails while loading is reported and shown.
+void startApp(() => import("./start"));

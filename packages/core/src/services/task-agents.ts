@@ -15,14 +15,17 @@ export class TaskAgents {
   constructor(
     private readonly db: Db,
     private readonly dataDir: string,
-    private readonly threads: Pick<ThreadService, "runTaskButton" | "queue">,
+    private readonly threads: Pick<ThreadService, "runTaskButton" | "queueAutomatic" | "staysResolved">,
   ) {}
 
-  /** The thread already working on the task under this name, while it is there to continue. */
+  /**
+   * The thread already working on the task under this name, while it is there to continue: not one that is resolved,
+   * nor one its project keeps resolved by its age, as the work is not the person's.
+   */
   threadOf(taskId: string, name: string): Thread | null {
     const link = taskThreads.list(this.db, taskId).find((each) => each.label === name);
     const thread = link ? threadRows.get(this.db, link.threadId) : null;
-    return thread && !thread.archivedAt ? thread : null;
+    return thread && !thread.archivedAt && !this.threads.staysResolved(thread.id) ? thread : null;
   }
 
   /** A new thread for the agent, sent what it is told with the task. */
@@ -35,6 +38,6 @@ export class TaskAgents {
 
   /** More for an agent already at work, as the next message of its thread. */
   tell(threadId: string, text: string): void {
-    this.threads.queue(threadId, text);
+    this.threads.queueAutomatic(threadId, text);
   }
 }

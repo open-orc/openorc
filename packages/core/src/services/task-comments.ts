@@ -276,6 +276,7 @@ export class TaskCommentService {
           text: `Follow up on task "${task.title}" (${task.id}).\n\n${comment.context}`,
           attachments: images,
           requestKey: `task-comment:${item.commentId}`,
+          origin: "person",
         });
         taskComments.update(this.db, item.id, {
           state: "success",

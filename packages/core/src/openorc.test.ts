@@ -228,7 +228,9 @@ describe("core", () => {
       agents.set(button.label, { thread: thread.id, run: `run-${thread.id}` });
       return { threadId: thread.id };
     });
-    const told = vi.spyOn(core.threads, "queue").mockReturnValue([]);
+    // A column's agent is told with OpenOrc's own message; the person's answer goes as theirs. Both are counted in order.
+    const told = vi.fn((_threadId: string, _text: string) => []);
+    const queued = [vi.spyOn(core.threads, "queueAutomatic").mockImplementation(told), vi.spyOn(core.threads, "queue").mockImplementation(told)];
     try {
       const task = await call("tasks.create", { projectId: p.id, title: "A card", useWorktree: false });
       await call("tasks.update", { id: task.id, patch: { columnId: build!.id } });
@@ -284,7 +286,7 @@ describe("core", () => {
       expect(await call("tasks.update", { id: task.id, patch: { status: "review" } })).toMatchObject({ status: "review", columnId: null });
     } finally {
       opened.mockRestore();
-      told.mockRestore();
+      for (const spy of queued) spy.mockRestore();
     }
   });
 

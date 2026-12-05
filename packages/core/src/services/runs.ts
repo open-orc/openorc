@@ -58,7 +58,6 @@ import { workspaceWriters, type WorkspaceWriters } from "./workspace-writers.js"
 export type { ContinueSettings, Notification, PendingApproval, RunAdapterRegistry, RunHooks, RunScope, SendOptions, StartRunInput, ThreadPermissionState, TurnSettledOutcome } from "./run-types.js";
 
 export { isSessionLost } from "./run-settlement.js";
-
 export { versionAtLeast } from "./run-catalog.js";
 
 /**
@@ -216,6 +215,7 @@ export class RunService {
       emit: (event) => this.emit(event),
       tool: this.approvals.scopeTool.bind(this.approvals),
       invalidate,
+      pending: () => this.approvals.pending(),
       handle: (runId) => {
         const entry = this.live.get(runId);
         return entry && !entry.exiting && !entry.closingRequested ? entry.handle : undefined;
@@ -297,6 +297,7 @@ export class RunService {
       disarmIdle: (runId) => this.liveView.disarmIdle(runId),
       endDiffRefresh: (runId, ended) => this.liveView.endDiffRefresh(runId, ended),
       denyApprovals: (runId) => this.approvals.denyApprovals(runId),
+      pending: () => this.approvals.pending(),
     });
   }
 
@@ -435,10 +436,9 @@ export class RunService {
   }
 
   /**
-   * When the agent on this run last produced an event, epoch ms, for detecting
-   * a run that has gone quiet. Falls back to the run's start until the first
-   * event arrives, so a provider that hung before saying anything still ages.
-   * Null when the run is not live: a run nobody is attached to cannot stall.
+   * When the agent on this run last produced an event, epoch ms, for detecting a run that has gone quiet. Falls back to
+   * the run's start until the first event arrives, so a provider that hung before saying anything still ages. Null when
+   * the run is not live: a run nobody is attached to cannot stall.
    */
   lastAgentEventAt(runId: string): number | null {
     const entry = this.live.get(runId);

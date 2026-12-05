@@ -1,17 +1,32 @@
-import type { ThreadSummary } from "@openorc/protocol";
+import { startOfLocalDay, type ProjectThreadOrder, type ProjectThreadPrefs, type ThreadSummary } from "@openorc/protocol";
 import { threadStatus, threadTreeStatus, type ThreadStatus } from "./thread-row.js";
-import { subthreadStatuses } from "./thread-tree.js";
+import { subthreadCalls, subthreadStatuses, threadTreeActivity } from "./thread-tree.js";
 
-/** How many of its most recently active threads a project shows besides those that are not quiet, before "Show N more". */
+/** How many of its first threads, in its order, a project shows besides those that are not quiet, before "Show N more". */
 export const GROUP_PAGE = 4;
 
 /** How many more each "Show N more" adds. */
 export const GROUP_STEP = 10;
 
-/** What a root's row says for its whole tree, or null when the thread is quiet. */
+/**
+ * What a root's row says for its whole tree: its own status, or its sub threads' work or question when that is more
+ * pressing; null when it says nothing. A sub thread's failure or unread result stays on that sub thread's own row, so
+ * it marks neither the root's row nor its project's count, and the list's edges do not name the root for it.
+ */
 export function rootStatuses(roots: readonly ThreadSummary[], all: readonly ThreadSummary[]): Map<string, ThreadStatus | null> {
   const below = subthreadStatuses(all);
   return new Map(roots.map((root) => [root.id, threadTreeStatus(threadStatus(root), below.get(root.id) ?? null)]));
+}
+
+/**
+ * Whether a root of `all` is quiet, for whether its row shows past "Show N more": its row says nothing (`rootStatuses`)
+ * and no sub thread under it failed or holds a result not read yet. Such a sub thread does not mark the root, but its
+ * tree keeps its row, so it is never buried behind a quiet parent past the page: it shows there, folded under it.
+ */
+export function quietRoot(all: readonly ThreadSummary[]): (root: ThreadSummary) => boolean {
+  const below = subthreadStatuses(all);
+  const calls = subthreadCalls(all);
+  return (root) => !threadTreeStatus(threadStatus(root), below.get(root.id) ?? null) && !calls.has(root.id);
 }
 
 const CALLS: ReadonlySet<ThreadStatus["kind"]> = new Set(["waiting", "failed", "unread"]);
@@ -21,6 +36,29 @@ export function callsThePerson(status: ThreadStatus | null | undefined): boolean
   return Boolean(status && CALLS.has(status.kind));
 }
 
+/**
+ * How two of a project's roots compare in its order: by the latest work anywhere in each tree, or newest first by when
+ * each started, as the host reads them, the higher id first on a tie.
+ */
+export function rootOrder(order: ProjectThreadOrder, all: readonly ThreadSummary[]): (a: ThreadSummary, b: ThreadSummary) => number {
+  if (order === "created") return (a, b) => b.createdAt - a.createdAt || Number(a.id < b.id) - Number(a.id > b.id);
+  // Each tree's latest work is read once per sort, not once per comparison.
+  const latest = new Map<ThreadSummary, number>();
+  const at = (root: ThreadSummary) => {
+    const known = latest.get(root);
+    if (known !== undefined) return known;
+    const found = threadTreeActivity(root, all);
+    latest.set(root, found);
+    return found;
+  };
+  return (a, b) => at(b) - at(a) || b.id.localeCompare(a.id);
+}
+
+/** A project's roots in its order: the most recently active first, or the newest first by when they started. */
+export function orderRoots(roots: readonly ThreadSummary[], all: readonly ThreadSummary[], order: ProjectThreadOrder = "activity"): ThreadSummary[] {
+  return [...roots].sort(rootOrder(order, all));
+}
+
 /** Pinned threads in the order they were pinned, so a pin never moves for its work. */
 export function pinOrder(pins: readonly ThreadSummary[]): ThreadSummary[] {
   return [...pins].sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0) || a.id.localeCompare(b.id));
@@ -28,14 +66,21 @@ export function pinOrder(pins: readonly ThreadSummary[]): ThreadSummary[] {
 
 /**
  * The rows each project shows, in their order, and the projects' order as the day found it, a project added since on
- * top, so work in one never moves it past another. While the list is held the rows keep their places.
+ * top, so work in one never moves it past another. While the list is held the rows keep their places. `ways` is how
+ * each project listed its rows then: its order and whether it resolves quiet threads by their age.
  */
-export type ListLayout = { day: number; projects: readonly string[]; rows: ReadonlyMap<string, readonly string[]> };
+export type ListLayout = { day: number; projects: readonly string[]; rows: ReadonlyMap<string, readonly string[]>; ways?: ReadonlyMap<string, string> };
+
+/** A project as the layout knows it: its id, and its own choices of how it lists its threads, the defaults when missing. */
+type LayoutProject = { id: string; prefs?: Partial<ProjectThreadPrefs> };
 
 type LayoutInput = {
-  /** Each project's roots, the most recently active first, as the day's list orders them. */
-  groups: readonly { project: { id: string }; roots: readonly ThreadSummary[] }[];
-  /** Whether a root is quiet: nothing under way, nothing to answer or read, no command left running. */
+  /** Each project's roots in the project's order, the most recently active first unless it lists them by when they started. */
+  groups: readonly { project: LayoutProject; roots: readonly ThreadSummary[] }[];
+  /**
+   * Whether a root is quiet: nothing under way, nothing to answer or read, no command left running, and no sub thread
+   * that failed or holds a result not read yet (`quietRoot`).
+   */
   quiet: (root: ThreadSummary) => boolean;
   now: number;
   /** The pointer or the keyboard is in the list: no row arrives, leaves or moves but by the person's hand. */
@@ -44,31 +89,46 @@ type LayoutInput = {
   own: readonly string[];
 };
 
-function startOfDay(now: number): number {
-  return new Date(now).setHours(0, 0, 0, 0);
-}
-
-/** A project's rows as its work stands: its four most recently active roots, every root that is not quiet, and those the person reached for. */
+/** A project's rows as its work stands: its first four roots in its order, every root that is not quiet, and those the person reached for. */
 function liveRows(roots: readonly ThreadSummary[], quiet: (root: ThreadSummary) => boolean, own: ReadonlySet<string>): string[] {
   return roots.filter((root, index) => index < GROUP_PAGE || !quiet(root) || own.has(root.id)).map((root) => root.id);
 }
 
-/** The rows a held list keeps: where they were, less a thread gone from the project, then what the person reached for. */
+/**
+ * The rows a held list keeps: where they were, less a thread gone from the project, and what the person reached for,
+ * each in its place in the project's order: before the first row already there that comes after it. The rows that
+ * were there keep their order among themselves.
+ */
 function heldRows(kept: readonly string[], roots: readonly ThreadSummary[], own: ReadonlySet<string>): string[] {
-  const present = new Set(roots.map((root) => root.id));
-  const stay = kept.filter((id) => present.has(id));
-  return [...stay, ...roots.filter((root) => own.has(root.id) && !stay.includes(root.id)).map((root) => root.id)];
+  const place = new Map(roots.map((root, index) => [root.id, index]));
+  const rows = kept.filter((id) => place.has(id));
+  const staying = new Set(rows);
+  for (const root of roots) {
+    if (!own.has(root.id) || staying.has(root.id)) continue;
+    const at = place.get(root.id)!;
+    const next = rows.findIndex((id) => place.get(id)! > at);
+    rows.splice(next < 0 ? rows.length : next, 0, root.id);
+  }
+  return rows;
 }
 
-/** The list's layout after its threads changed. `prev` is null before the first settled read. */
+/** How a project lists its rows, as a layout remembers it. */
+const wayOf = (project: LayoutProject | undefined) => `${project?.prefs?.threadOrder ?? "activity"}:${project?.prefs?.autoResolve ?? true}`;
+
+/**
+ * The list's layout after its threads changed. `prev` is null before the first settled read. A held project whose way
+ * of listing changed lays its rows out afresh, since the person just asked for that change.
+ */
 export function listLayout(prev: ListLayout | null, { groups, quiet, now, held, own }: LayoutInput): ListLayout {
   const reached = new Set(own);
-  const rows = new Map(groups.map(({ project, roots }) => [project.id, prev && held ? heldRows(prev.rows.get(project.id) ?? [], roots, reached) : liveRows(roots, quiet, reached)]));
-  if (prev && held) return { ...prev, rows };
-  const day = startOfDay(now);
+  const ways = new Map(groups.map(({ project }) => [project.id, wayOf(project)]));
+  const keeps = (id: string) => Boolean(prev && held) && (prev?.ways?.get(id) ?? wayOf(undefined)) === ways.get(id);
+  const rows = new Map(groups.map(({ project, roots }) => [project.id, keeps(project.id) ? heldRows(prev?.rows.get(project.id) ?? [], roots, reached) : liveRows(roots, quiet, reached)]));
+  if (prev && held) return { ...prev, rows, ways };
+  const day = startOfLocalDay(now);
   const known = prev?.day === day ? prev.projects : null;
   const added = groups.map((group) => group.project.id).filter((id) => !known?.includes(id));
-  return { day, rows, projects: [...added, ...(known ?? [])] };
+  return { day, rows, ways, projects: [...added, ...(known ?? [])] };
 }
 
 /** The groups in the order the day keeps; one the day has not seen yet leads. */
@@ -88,7 +148,7 @@ export function projectRows(roots: readonly ThreadSummary[], { rows, open, holds
   return { rows: shown, hidden: roots.length - shown.length };
 }
 
-/** The roots one press on "Show N more" adds: the most recently active of those without a row. */
+/** The roots one press on "Show N more" adds: the first, in the project's order, of those without a row. */
 export function moreRows(roots: readonly ThreadSummary[], rows: readonly string[]): string[] {
   return roots
     .filter((root) => !rows.includes(root.id))

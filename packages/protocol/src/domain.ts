@@ -82,6 +82,10 @@ export function buttonExecutionMode(button: Pick<TaskButton, "mode">): Execution
 }
 export const MAX_TASK_BUTTONS = 12;
 
+/** How a project's threads are ordered in the sidebar: by their latest work anywhere in the tree, or newest first by when they started. */
+export const ProjectThreadOrder = z.enum(["activity", "created"]);
+export type ProjectThreadOrder = z.infer<typeof ProjectThreadOrder>;
+
 export const ProjectSettings = z.object({
   /** Shell script run in a new worktree before the agent starts. */
   setupScript: z.string().nullable(),
@@ -93,8 +97,29 @@ export const ProjectSettings = z.object({
   /** The project's own Claude accounts. Missing or null, as on rows saved before it existed, follows the app's. */
   claudeAccounts: ProjectClaudeAccounts.nullable().optional(),
   taskButtons: z.array(TaskButton).max(MAX_TASK_BUTTONS).optional(),
+  /** Whether threads quiet since before yesterday move to Resolved by their age. Missing, as on rows saved before it existed, means they do. */
+  autoResolve: z.boolean().optional(),
+  /** The order of the project's threads in the sidebar. Missing means by latest activity. */
+  threadOrder: ProjectThreadOrder.optional(),
+  /** Whether resolved threads stay resolved through work the person did not write, such as an agent's or an automation's. Missing means they come back. */
+  keepResolved: z.boolean().optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
+
+/** A project's thread preferences, with nothing left out. */
+export interface ProjectThreadPrefs {
+  autoResolve: boolean;
+  threadOrder: ProjectThreadOrder;
+  keepResolved: boolean;
+}
+
+/**
+ * A project's thread preferences with the defaults filled in. Older hosts, cloud-only projects, the Workspace and rows
+ * saved before the keys existed leave them out, and a missing key keeps the behaviour from before it.
+ */
+export function projectThreadPrefs(settings?: Partial<Pick<ProjectSettings, "autoResolve" | "threadOrder" | "keepResolved">> | null): ProjectThreadPrefs {
+  return { autoResolve: settings?.autoResolve ?? true, threadOrder: settings?.threadOrder ?? "activity", keepResolved: settings?.keepResolved ?? false };
+}
 
 /**
  * A task's thread as its page lists it: the one Open thread goes to is current; others are earlier work or a button's.

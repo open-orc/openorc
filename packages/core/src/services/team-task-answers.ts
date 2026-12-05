@@ -6,7 +6,7 @@ import type { ThreadService } from "./threads.js";
 type Dependencies = {
   db: Db;
   account: () => Pick<Hosted, "taskAnswers"> | null;
-  threads: Pick<ThreadService, "queue">;
+  threads: Pick<ThreadService, "queueAutomatic" | "staysResolved">;
   log: Logger;
 };
 
@@ -51,8 +51,10 @@ export class TeamTaskAnswers {
     if (!account) return;
     for (const answer of await account.taskAnswers.waiting(spaceId)) {
       const thread = threads.get(this.deps.db, answer.threadId);
-      // A thread deleted here has nobody to tell; the answer is delivered all the same, so it is not asked again.
-      if (thread && !thread.archivedAt) this.deps.threads.queue(thread.id, answer.reply);
+      // A thread deleted here has nobody to tell; the answer is delivered all the same, so it is not asked again. A
+      // resolved one takes it only in a project that keeps resolved threads resolved, where it waits for the person to
+      // reopen the thread, as an earlier answer here may have just put it there.
+      if (thread && (!thread.archivedAt || this.deps.threads.staysResolved(thread.id))) this.deps.threads.queueAutomatic(thread.id, answer.reply);
       await account.taskAnswers.delivered(spaceId, answer.reportId);
     }
   }

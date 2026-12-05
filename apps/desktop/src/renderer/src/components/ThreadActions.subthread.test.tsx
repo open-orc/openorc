@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../lib/client", async (original) => ({
   ...(await original<object>()),
-  useRpc: (method: string) => (method === "threads.get" ? { isSuccess: true, isPending: false, data: deleting } : { isSuccess: true, data: { offered: false, brain: null } }),
+  useRpc: (method: string) => {
+    if (method === "threads.get") return { isSuccess: true, isPending: false, data: deleting };
+    return { isSuccess: true, data: method === "projects.list" ? [] : { offered: false, brain: null } };
+  },
   useRpcMutation: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }));
 vi.mock("../lib/rpc", () => ({ core: { call: vi.fn(), onPush: () => () => {} } }));

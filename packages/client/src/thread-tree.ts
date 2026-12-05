@@ -1,7 +1,26 @@
 import { isSubagentThread, THREAD_CHILD_PAGE, type ThreadSummary } from "@openorc/protocol";
 import { threadWaitsOnYou, type ThreadStatus } from "./thread-row.js";
 
-/** Started threads own their archive, pin and snooze settings; native children inherit them. */
+/** The part of the list a thread's own settings put it in: snoozed until its time comes, pinned, or the rest. */
+export function threadPart(thread: Pick<ThreadSummary, "snoozedUntil" | "pinnedAt">, now: number): "snoozed" | "pinned" | "rest" {
+  if (thread.snoozedUntil && thread.snoozedUntil > now) return "snoozed";
+  return thread.pinnedAt ? "pinned" : "rest";
+}
+
+/**
+ * Whether a started thread's part lets the list draw it under its parent: both sit in one part, or it sits in the rest
+ * under a pinned parent, which shows its whole tree in Pinned. One pinned or snoozed itself stands in that part, and one
+ * under a snoozed parent stands in the rest, so what it calls the person with is not hidden in a folded Snoozed.
+ */
+export function sharesParentPart(thread: Pick<ThreadSummary, "snoozedUntil" | "pinnedAt">, parent: Pick<ThreadSummary, "snoozedUntil" | "pinnedAt">, now: number): boolean {
+  const [own, theirs] = [threadPart(thread, now), threadPart(parent, now)];
+  return own === theirs || (own === "rest" && theirs === "pinned");
+}
+
+/**
+ * Started threads own their archive, pin and snooze settings; native children inherit them. A started thread stands as
+ * a root of its own where its parent is hidden or put away, or where its part keeps it from its parent's.
+ */
 export function visibleThreadForest(all: readonly ThreadSummary[], archived: boolean, now: number, hidden?: ReadonlySet<string>): ThreadSummary[] {
   const byId = new Map(all.map((thread) => [thread.id, thread]));
   const visibility = new Map<string, boolean>();
@@ -14,13 +33,9 @@ export function visibleThreadForest(all: readonly ThreadSummary[], archived: boo
     visibility.set(thread.id, show);
     return show;
   };
-  const section = (thread: ThreadSummary) => {
-    if (thread.snoozedUntil && thread.snoozedUntil > now) return "snoozed";
-    return thread.pinnedAt ? "pinned" : "rest";
-  };
   return all.filter(visible).map((thread) => {
     const parent = thread.parentThreadId ? byId.get(thread.parentThreadId) : undefined;
-    if (!isSubagentThread(thread) && thread.parentThreadId && (!parent || !visible(parent) || (!archived && section(thread) !== section(parent)))) return { ...thread, parentThreadId: null };
+    if (!isSubagentThread(thread) && thread.parentThreadId && (!parent || !visible(parent) || (!archived && !sharesParentPart(thread, parent, now)))) return { ...thread, parentThreadId: null };
     return thread;
   });
 }
@@ -56,6 +71,19 @@ export function threadChildren(all: readonly ThreadSummary[]): Map<string, Threa
   return children;
 }
 
+/**
+ * Whether a resting sub thread calls the person from its own row: it failed, or holds a result not read yet. A
+ * subagent's result is its parent's to read, so it calls no one.
+ */
+function callsFromRow(thread: ThreadSummary): boolean {
+  if (isSubagentThread(thread) || thread.activity !== "idle") return false;
+  return thread.session?.status === "error" || thread.session?.status === "lost" || thread.unread;
+}
+
+/**
+ * A parent opens by itself only while a sub thread under it works or waits on you. One that failed or holds a result
+ * not read yet opens nothing: it calls from its own row once the person opens the parent.
+ */
 export function threadTreeOpen(
   thread: ThreadSummary,
   children: ReadonlyMap<string, readonly ThreadSummary[]>,
@@ -127,6 +155,25 @@ export function subthreadStatuses(all: readonly ThreadSummary[]): Map<string, Th
 }
 
 /**
+ * The parents with a resting sub thread under them, at any depth, that calls the person from its own row: one that
+ * failed, or one holding a result not read yet. That call stays on the sub thread's row: it marks neither the parent's
+ * row nor its project's count, and opens nothing, but the parent's tree is not quiet for it.
+ */
+export function subthreadCalls(all: readonly ThreadSummary[]): Set<string> {
+  const byId = new Map(all.map((thread) => [thread.id, thread]));
+  const parents = new Set<string>();
+  for (const thread of all) {
+    if (!callsFromRow(thread)) continue;
+    const seen = new Set([thread.id]);
+    for (let parent = byId.get(thread.parentThreadId ?? ""); parent && !seen.has(parent.id); parent = byId.get(parent.parentThreadId ?? "")) {
+      seen.add(parent.id);
+      parents.add(parent.id);
+    }
+  }
+  return parents;
+}
+
+/**
  * What a list does with a parent's subagents, which run in the background and take no messages: `listed` with its
  * other sub threads; `folded` under a label of their own, which starts folded and the person opens; or `hidden`,
  * left out. Folded or hidden, one working does not hold its row open, since the parent's mark says so.
@@ -163,7 +210,9 @@ export function threadTreeRows(
   const children = threadChildren(all);
   const forced = threadAncestors(all, reveal);
   const calls = (thread: ThreadSummary) => thread.activity !== "idle" && (subagents === "listed" || !isSubagentThread(thread) || (subagents === "folded" && thread.activity === "waiting"));
-  const attention = all.filter(calls).map((thread) => thread.id);
+  // A sub thread that calls the person from its own row keeps its place under its parent, never behind the paging row,
+  // though it opens no parent: it shows once the person opens it.
+  const attention = all.filter((thread) => calls(thread) || callsFromRow(thread)).map((thread) => thread.id);
   const required = new Set([...reveal, ...forced, ...attention, ...threadAncestors(all, attention)]);
   const rows: ThreadTreeRow[] = [];
   const visited = new Set<string>();

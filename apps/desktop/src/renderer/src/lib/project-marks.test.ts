@@ -72,6 +72,14 @@ describe("projectMarks", () => {
     expect(marks.has("c")).toBe(false);
   });
 
+  it("still marks a project with an old thread it keeps in its rows, as it resolves nothing by age", () => {
+    const old = now - 5 * 86_400_000;
+    const rows = [thread("kept", "keeps", { unread: true, lastActivityAt: old }), thread("aged", "ages", { unread: true, lastActivityAt: old })];
+    const marks = projectMarks(rows, now, undefined, (projectId) => ({ autoResolve: projectId !== "keeps" }));
+    expect(marks.get("keeps")).toEqual({ kind: "unread", counts: { unread: 1 } });
+    expect(marks.has("ages")).toBe(false);
+  });
+
   it("reads nothing into a list that has not arrived", () => {
     expect(projectMarks(undefined, now).size).toBe(0);
   });

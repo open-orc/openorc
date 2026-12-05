@@ -66,6 +66,17 @@
   color: var(--ink-3);
   font-size: var(--text-xs);
 }
+/* Logs sits under the data folder's well, and under Worktrees when there are any, a hairline above it as above them. */
+.settings-logs {
+  margin-top: 16px;
+  border-top: var(--hairline) solid var(--line);
+}
+.settings-worktrees + .settings-logs {
+  margin-top: 0;
+}
+.settings-logs > .settings-field {
+  border-bottom: 0;
+}
 .settings-data-note + .settings-data-note {
   border-top: var(--hairline) solid var(--line);
   margin-top: 16px;
@@ -795,10 +806,11 @@
   filter: blur(var(--arrive-blur));
 }
 
-/* A project's own Claude accounts and its task buttons, under its worktree card on the tile: plane
-   cards with the settings rows, outside Settings, so they set Settings' measures themselves. */
+/* A project's own Claude accounts, its task buttons and its threads, under its worktree card on the tile:
+   plane cards with the settings rows, outside Settings, so they set Settings' measures themselves. */
 .project-accounts,
-.project-task-buttons {
+.project-task-buttons,
+.project-threads {
   --settings-card-fill: var(--well);
   --settings-control-width: 240px;
   margin-top: 32px;

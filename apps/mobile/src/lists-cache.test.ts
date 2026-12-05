@@ -22,6 +22,21 @@ it("keeps a host's task list for the next launch, as old as the phone heard it",
   expect(after.getQueryState(["tasks.board"])?.dataUpdatedAt).toBe(1_000_000);
 });
 
+it("keeps the Workspace as the host last read it, so Home lists its threads as its settings say on a cold start while that host is away", () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  const saved = new Map<string, string>();
+  const storage = { getString: (key: string) => saved.get(key), set: (key: string, value: string) => void saved.set(key, value), remove: (key: string) => void saved.delete(key) };
+  const before = new QueryClient();
+  const stop = keepLists(before, storage, () => "studio");
+  const workspace = { id: "openorc-workspace", name: "Workspace", settings: { autoResolve: false, threadOrder: "created" } };
+  before.setQueryData(["projects.get", { id: "openorc-workspace" }], workspace);
+  vi.advanceTimersByTime(1_000);
+  stop();
+  const after = new QueryClient();
+  expect(restoreLists(after, storage, "studio")).toBe(true);
+  expect(after.getQueryData(["projects.get", { id: "openorc-workspace" }])).toEqual(workspace);
+});
+
 it("keeps the last usage a host reported, so Settings has it on a cold start while that host is away", () => {
   vi.useFakeTimers({ now: 1_000_000 });
   const saved = new Map<string, string>();

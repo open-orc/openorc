@@ -1,5 +1,5 @@
 import { fileCount, panelToolLabels, snoozePresets, threadResolved } from "@openorc/client";
-import { isSubagentThread, placeOf, type RpcParams, type ThreadSummary } from "@openorc/protocol";
+import { isSubagentThread, placeOf, type ProjectThreadPrefs, type RpcParams, type ThreadSummary } from "@openorc/protocol";
 import type { Link } from "expo-router";
 import type { ComponentProps } from "react";
 
@@ -59,7 +59,13 @@ export interface ThreadPanels {
   files?: boolean;
 }
 
-const NO_PANELS: ThreadPanels = { uncommitted: null, preview: null };
+export const NO_PANELS: ThreadPanels = { uncommitted: null, preview: null };
+
+/**
+ * The thread's project's choice of whether quiet threads resolve by their age. One that turned it off resolves only what
+ * the person put there, so an old quiet thread still offers Resolve. Missing, as for a cloud project, they do.
+ */
+export type ResolvePrefs = Partial<Pick<ProjectThreadPrefs, "autoResolve">>;
 
 /** Preview, with the page the Mac shows beneath it when there is one. */
 function preview(page: string | null): ThreadAction {
@@ -81,9 +87,9 @@ function changes(files: number, cloud: boolean): ThreadAction {
  * Subthread, the header's keeps it with the thread's family; pin, snooze, read state; rename and
  * the pull request; archive. A team thread's lifecycle (snooze, archive) stays with the team
  * on the Mac. Deleting, forking and moving within the Mac stay there. The header leads with the thread's panels, Changes then Preview: every thread
- * action lives in the More menu, so the title keeps the header's center.
+ * action lives in the More menu, so the title keeps the header's center. `prefs` are the thread's project's.
  */
-export function threadMenu(thread: ThreadSummary, place: MenuPlace, now: Date, panels: ThreadPanels = NO_PANELS): ThreadAction[][] {
+export function threadMenu(thread: ThreadSummary, place: MenuPlace, now: Date, panels: ThreadPanels = NO_PANELS, prefs: ResolvePrefs = {}): ThreadAction[][] {
   if (isSubagentThread(thread)) return thread.parentThreadId ? [[{ kind: "parent", label: "Open parent", icon: "arrow.turn.up.left", threadId: thread.parentThreadId }]] : [];
   const team = Boolean(thread.teamInstanceId);
   const rename: ThreadAction = { kind: "rename", label: "Rename…", icon: "pencil" };
@@ -101,7 +107,7 @@ export function threadMenu(thread: ThreadSummary, place: MenuPlace, now: Date, p
   const resolve: ThreadAction[] = team
     ? []
     : [
-        threadResolved(thread, now.getTime())
+        threadResolved(thread, now.getTime(), prefs)
           ? { kind: "patch", label: "Reopen", icon: "arrow.uturn.backward.circle", patch: { archived: false } }
           : { kind: "patch", label: "Resolve", icon: "checkmark.circle", patch: { archived: true } },
       ];
@@ -136,9 +142,12 @@ function family(thread: ThreadSummary, panels: ThreadPanels): ThreadAction[] {
 
 type Swipe = { label: string; patch: OrganizePatch };
 
-/** A Home row's two swipes, as Mail's: leading marks read or unread, trailing resolves or reopens (not a team's thread). */
-export function threadSwipes(thread: ThreadSummary, now = Date.now()): { leading: Swipe; trailing: Swipe | null } {
+/**
+ * A Home row's two swipes, as Mail's: leading marks read or unread, trailing resolves or reopens (not a team's thread).
+ * `prefs` are the thread's project's.
+ */
+export function threadSwipes(thread: ThreadSummary, now = Date.now(), prefs: ResolvePrefs = {}): { leading: Swipe; trailing: Swipe | null } {
   const leading: Swipe = thread.unread ? { label: "Read", patch: { seen: true } } : { label: "Unread", patch: { seen: false } };
   if (thread.teamInstanceId || isSubagentThread(thread)) return { leading, trailing: null };
-  return { leading, trailing: threadResolved(thread, now) ? { label: "Reopen", patch: { archived: false } } : { label: "Resolve", patch: { archived: true } } };
+  return { leading, trailing: threadResolved(thread, now, prefs) ? { label: "Reopen", patch: { archived: false } } : { label: "Resolve", patch: { archived: true } } };
 }

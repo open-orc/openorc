@@ -1,8 +1,8 @@
-import type { ThreadSummary } from "@openorc/protocol";
+import { projectThreadPrefs, type ProjectSettings, type ProjectThreadPrefs, type ThreadSummary } from "@openorc/protocol";
 import { SIDEBAR_LIST } from "./sidebar-days.js";
+import { orderRoots, rootStatuses } from "./sidebar-list.js";
 import { sidebarFoldKey } from "./sidebar-thread-groups.js";
-import { threadStatus, threadTreeStatus, type ThreadStatus } from "./thread-row.js";
-import { subthreadStatuses } from "./thread-tree.js";
+import type { ThreadStatus } from "./thread-row.js";
 
 const GROUPED_FOLDS: ReadonlySet<string> = new Set([sidebarFoldKey.pinned(SIDEBAR_LIST), sidebarFoldKey.snoozed(SIDEBAR_LIST), sidebarFoldKey.resolved(SIDEBAR_LIST)]);
 
@@ -16,9 +16,21 @@ export function liveGroupedFold(key: string): boolean {
 
 /**
  * A project as its group heads the list: its id, its name, and its folder for the icon its menu chooses. `cloud`: a
- * project of OpenOrc Cloud's that no project on this Mac stands for, which has no folder and no actions here.
+ * project of OpenOrc Cloud's that no project on this Mac stands for, which has no folder and no actions here. `prefs`:
+ * how the project lists its threads, from its settings; missing, as for a cloud project, means the defaults.
  */
-export type GroupProject = { id: string; name: string; rootPath?: string; cloud?: true };
+export type GroupProject = { id: string; name: string; rootPath?: string; cloud?: true; prefs?: Partial<ProjectThreadPrefs> };
+
+/**
+ * Each project's thread preferences by its id, from the projects as the host lists them. One not listed, such as a
+ * project only OpenOrc Cloud has or one not read yet, gets the defaults, so it lists its threads as before they existed.
+ */
+export function threadPrefsLookup(
+  projects: readonly { id: string; settings?: Partial<Pick<ProjectSettings, "autoResolve" | "threadOrder" | "keepResolved">> | null }[] | undefined,
+): (projectId: string) => ProjectThreadPrefs {
+  const byId = new Map((projects ?? []).map((project) => [project.id, projectThreadPrefs(project.settings)]));
+  return (projectId) => byId.get(projectId) ?? projectThreadPrefs();
+}
 
 /** The projects only OpenOrc Cloud has, named by the rows that live in them, by name, so their order never follows work. */
 export function cloudProjects(rows: readonly ThreadSummary[]): GroupProject[] {
@@ -38,21 +50,26 @@ export function waitsOnYou(status: ThreadStatus | null): boolean {
   return status?.kind === "waiting" || status?.kind === "failed";
 }
 
-/** How many of these roots wait on the person, each counted once with its sub threads. */
+/**
+ * How many of these roots wait on the person, each counted once with its sub threads: a question anywhere in its tree,
+ * or its own failure. A sub thread's failure stays on that sub thread's row and is counted nowhere.
+ */
 export function waitingRoots(roots: readonly ThreadSummary[], all: readonly ThreadSummary[]): number {
-  const below = subthreadStatuses(all);
-  return roots.filter((root) => waitsOnYou(threadTreeStatus(threadStatus(root), below.get(root.id) ?? null))).length;
+  const statuses = rootStatuses(roots, all);
+  return roots.filter((root) => waitsOnYou(statuses.get(root.id) ?? null)).length;
 }
 
 /**
- * The roots in their projects' groups, in the order the projects come, each keeping the list's order inside it. Every
- * project has its group, an empty one too; a root of a project not named here is left out.
+ * The roots in their projects' groups, in the order the projects come, each keeping the list's order inside it, or,
+ * for a project that lists its threads by when they started, the newest first by that. Every project has its group,
+ * an empty one too; a root of a project not named here is left out.
  */
 export function projectGroups(projects: readonly GroupProject[], roots: readonly ThreadSummary[], all: readonly ThreadSummary[]): ProjectGroup[] {
   const byProject = new Map<string, ThreadSummary[]>(projects.map((project) => [project.id, []]));
   for (const root of roots) byProject.get(root.projectId)?.push(root);
   return projects.map((project) => {
-    const own = byProject.get(project.id) ?? [];
+    const listed = byProject.get(project.id) ?? [];
+    const own = project.prefs?.threadOrder === "created" ? orderRoots(listed, all, "created") : listed;
     return { project, roots: own, waiting: waitingRoots(own, all) };
   });
 }

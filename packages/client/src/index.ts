@@ -97,7 +97,6 @@ export type { RpcQueryOptions } from "./query.js";
 export type { LoadRequest, RunStore } from "./run-store.js";
 export {
   THREAD_PAGE,
-  needingAlone,
   projectMeta,
   sidebarFoldKey,
   sidebarSectionOpen,
@@ -122,12 +121,13 @@ export {
   sidebarDayOpen,
   sidebarDaySections,
   projectDaySections,
+  projectPageGrows,
+  quietBeforeFor,
   sidebarListGrows,
   sidebarGroupsGrow,
   resolvedBefore,
   resolvedRows,
   sidebarPlace,
-  threadNeedsYou,
   threadResolved,
   type SidebarDay,
   type SidebarDayList,
@@ -135,7 +135,9 @@ export {
   type SidebarPlace,
   type ProjectDay,
   type ProjectDaySection,
+  type ProjectPage,
 } from "./sidebar-days.js";
+export { familiesToRead, needsYouBeyond, threadNeedsYou, type NeedsYouFamilies } from "./sidebar-needs-you.js";
 export { useSidebarNow } from "./sidebar-clock.js";
 export {
   callsThePerson,
@@ -144,9 +146,12 @@ export {
   listLayout,
   moreRows,
   nearestPast,
+  orderRoots,
   pastEdges,
   pinOrder,
   projectRows,
+  quietRoot,
+  rootOrder,
   rootStatuses,
   scrollToBring,
   type EdgeTarget,
@@ -160,6 +165,7 @@ export {
   liveHiddenWorkspaces,
   projectGroups,
   threadFilterLabel,
+  threadPrefsLookup,
   toggleWorkspace,
   waitingRoots,
   waitsOnYou,
@@ -199,6 +205,7 @@ export {
 } from "./thread-row.js";
 export {
   subthreadStatuses,
+  threadPart,
   threadAncestors,
   threadBranchPath,
   threadPageBranchPath,

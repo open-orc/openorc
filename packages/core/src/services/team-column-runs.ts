@@ -8,7 +8,7 @@ import type { ThreadService } from "./threads.js";
 type Dependencies = {
   db: Db;
   account: () => Pick<Hosted, "taskRuns" | "spaces"> | null;
-  threads: Pick<ThreadService, "start" | "queue">;
+  threads: Pick<ThreadService, "start" | "queueAutomatic" | "staysResolved">;
   log: Logger;
 };
 
@@ -110,9 +110,10 @@ export class TeamColumnRuns {
     const told = brief(item);
     const earlier = teamTaskThreads.get(db, spaceId, item.task.id, item.column.name);
     const thread = earlier ? threadRows.get(db, earlier) : null;
-    if (thread && !thread.archivedAt) {
+    // The column's work is not the person's, so a thread its project keeps resolved, by its age too, is left as a resolved one is.
+    if (thread && !thread.archivedAt && !this.deps.threads.staysResolved(thread.id)) {
       teamTaskThreads.working(db, thread.id, item.run.id);
-      return void this.deps.threads.queue(thread.id, `This task is back in the "${item.column.name}" column.\n\n${told}`);
+      return void this.deps.threads.queueAutomatic(thread.id, `This task is back in the "${item.column.name}" column.\n\n${told}`);
     }
     const settings = new AppSettingsService(db);
     const { defaultPermissionMode: permissionMode, defaultWorkspaceMode: workspaceMode } = settings.get();

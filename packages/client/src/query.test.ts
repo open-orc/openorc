@@ -16,7 +16,7 @@ const contract: Array<[RpcMethod, RpcMethod[]]> = [
   ["tasks.delete", ["tasks.list", "inbox.list"]],
   ["projects.import", ["projects.list"]],
   ["projects.remove", ["projects.list", "projects.get"]],
-  ["projects.updateSettings", ["projects.list", "projects.get"]],
+  ["projects.updateSettings", ["projects.list", "projects.get", "threads.list", "threads.resolvedCount", "tasks.list"]],
   ["runs.start", ["runs.listForTask", "tasks.get", "inbox.list"]],
   // Diffs are not polled: every write to a checkout refreshes each view of it.
   ["review.commit", ["review.diff", "git.log", "review.snapshots", "review.threadDiff", "review.projectDiff"]],
@@ -28,6 +28,7 @@ const contract: Array<[RpcMethod, RpcMethod[]]> = [
   ["threads.start", ["threads.list"]],
   ["threads.update", ["threads.list", "threads.get", "runs.listForThread"]],
   ["threads.delete", ["threads.list", "tasks.list", "inbox.list"]],
+  ["threads.resolveAll", ["threads.list", "threads.get", "threads.resolvedCount", "threads.resolveAllPreview"]],
   ["tasks.start", ["tasks.get", "threads.list", "inbox.list"]],
   ["tasks.newThread", ["tasks.threads", "tasks.get", "threads.list"]],
   ["tasks.runButton", ["tasks.threads", "tasks.get", "threads.list"]],
@@ -88,7 +89,7 @@ const contract: Array<[RpcMethod, RpcMethod[]]> = [
   ["skills.remove", ["skills.list", "skills.files"]],
 ];
 
-const params = { id: "t1", taskId: "t1", threadId: "t1", projectId: "p1", scope: { kind: "thread" as const, id: "t1" }, path: "README.md", query: "", skill: "/skills/notes/SKILL.md" };
+const params = { id: "t1", ids: ["t1"], taskId: "t1", threadId: "t1", projectId: "p1", scope: { kind: "thread" as const, id: "t1" }, path: "README.md", query: "", skill: "/skills/notes/SKILL.md" };
 
 describe("query cache tags", () => {
   it("every write refreshes the reads it affects", () => {
@@ -133,6 +134,7 @@ describe("query cache tags", () => {
       "threads.search",
       "threads.checkpoints",
       "threads.importable",
+      "threads.resolveAllPreview",
       "review.threadDiff",
       "git.threadLog",
       "git.threadPushState",
@@ -170,6 +172,11 @@ describe("query cache tags", () => {
 
   it("rereads a thread's Preview when the Mac opens, closes or switches its page, or the thread changes", () => {
     expect(tagsFor("preview.state", { threadId: "t1" }).sort()).toEqual(["preview", "preview:t1", "thread:t1"]);
+  });
+
+  it("refreshes every list and each resolved root's own reads once a project's threads are resolved at once", () => {
+    expect(invalidatesFor("threads.resolveAll", { projectId: "p1", ids: ["a", "b"] })).toEqual(["threads", "thread:a", "thread:b"]);
+    expect(tagsFor("threads.resolveAllPreview", { projectId: "p1" })).toEqual(["threads"]);
   });
 
   it("rereads a phone's plan limits when usage, accounts or CLIs change, but not for a palette changed on the Mac", () => {

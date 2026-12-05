@@ -5,9 +5,11 @@ import { isSubagentThread, forkUnavailable, placeOf, PLACES } from "@openorc/pro
 import { useRef, useState } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { useRpc, useRpcMutation } from "../lib/client";
+import { leaveResolved } from "../lib/leave-resolved";
 import { afterOrclingChatDeleted, orclingHome, useOrclingGroups, useOrclings } from "../lib/orclings";
 import { MAX_THREAD_PANES, newSubthread, openThread, useRouter } from "../lib/router";
 import { useThreadMutationPending } from "../lib/thread-mutations";
+import { useProjectThreadPrefs } from "../lib/thread-prefs";
 import { useThreadTabs } from "../lib/thread-tabs";
 import { useUi } from "../lib/ui";
 import { floatingGround } from "../lib/use-anchor-ground";
@@ -19,7 +21,7 @@ import { useHostedCapabilities } from "../hooks/useHostedCapabilities";
 import { Button, Dialog } from "./ui";
 
 /** The parts a dropdown and a context menu share, so one item list serves both. */
-export type MenuParts = Pick<typeof Menu, "Item" | "Separator" | "SubmenuRoot" | "SubmenuTrigger" | "Portal" | "Positioner" | "Popup">;
+export type MenuParts = Pick<typeof Menu, "Item" | "CheckboxItem" | "RadioGroup" | "RadioItem" | "Separator" | "SubmenuRoot" | "SubmenuTrigger" | "Portal" | "Positioner" | "Popup">;
 
 /**
  * Where the menu opens. The header's thread is open right there, so opening it again, its parent (the header shows
@@ -89,6 +91,9 @@ function OpenItems({ thread, parts: M }: { thread: ThreadSummary; parts: MenuPar
 function ThreadMenuContent({ thread, parts: M, header, onRename, close }: ItemsProps) {
   const update = useRpcMutation("threads.update");
   const patch = (p: Parameters<typeof update.mutate>[0]["patch"]) => update.mutate({ id: thread.id, patch: p });
+  // Resolve closes the menu, which can unmount before the core answers, so the window leaves the thread from the call's
+  // own promise. A refusal shows as the menu's error, as every other change's does.
+  const resolve = () => void update.mutateAsync({ id: thread.id, patch: { archived: true } }).then(leaveResolved, () => undefined);
   // Mutations can outlive a closed menu. Reopening it must not enable sibling writes. A thread out of reach takes none.
   const away = placeUnreachable(thread);
   const mutating = useThreadMutationPending(thread.id) || away !== null;
@@ -123,7 +128,7 @@ function ThreadMenuContent({ thread, parts: M, header, onRename, close }: ItemsP
       <ThreadForkActions thread={thread} parts={M} header={header} />
       {header ? <OpenWindowItem thread={thread} parts={M} /> : null}
       <M.Separator className={menuSeparator} />
-      <LifecycleItems thread={thread} parts={M} disabled={mutating} tip={tip} patch={patch} />
+      <LifecycleItems thread={thread} parts={M} disabled={mutating} tip={tip} patch={patch} resolve={resolve} />
     </>
   );
 }
@@ -169,12 +174,19 @@ function SnoozeItem({ thread, parts: M, disabled, patch }: { thread: ThreadSumma
   );
 }
 
-function LifecycleItems({ thread, parts: M, disabled, tip, patch }: { thread: ThreadSummary; parts: MenuParts; disabled: boolean; tip: string | undefined; patch: Patch }) {
-  const resolved = threadResolved(thread, Date.now());
+type LifecycleProps = { thread: ThreadSummary; parts: MenuParts; disabled: boolean; tip: string | undefined; patch: Patch; resolve: () => void };
+
+/**
+ * Resolve or Reopen, by the thread's project's own rule of what is resolved, held until that rule is known, then
+ * Delete. Resolving takes the window off the thread, so it leaves the list.
+ */
+function LifecycleItems({ thread, parts: M, disabled, tip, patch, resolve }: LifecycleProps) {
+  const prefs = useProjectThreadPrefs(thread.projectId);
+  const resolved = threadResolved(thread, Date.now(), prefs);
   const team = Boolean(thread.teamInstanceId);
   return (
     <>
-      <M.Item className={menuItem} disabled={disabled} data-tip={tip} closeOnClick onClick={() => patch({ archived: !resolved })}>
+      <M.Item className={menuItem} disabled={disabled || !prefs} data-tip={tip} closeOnClick onClick={() => (resolved ? patch({ archived: false }) : resolve())}>
         {resolved ? <RotateCcw size={13} /> : <CircleCheck size={13} />} {resolved ? "Reopen" : "Resolve"}
       </M.Item>
       <M.Separator className={menuSeparator} />

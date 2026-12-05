@@ -1,27 +1,27 @@
 import type { ThreadSummary } from "@openorc/protocol";
 import { describe, expect, it } from "vitest";
-import { needingAlone, openSidebarSection, projectMeta, sidebarSectionOpen, sidebarThreadPage, threadListParams, toggleSidebarFold, visibleSidebarThreadIds } from "./sidebar-thread-groups.js";
+import { openSidebarSection, projectMeta, sidebarSectionOpen, sidebarThreadPage, threadListParams, toggleSidebarFold, visibleSidebarThreadIds } from "./sidebar-thread-groups.js";
 import { threadTreeRows, toggleThreadTree } from "./thread-tree.js";
 
 function thread(id: string, values: Partial<ThreadSummary> = {}): ThreadSummary {
   return { id, projectId: "project", archivedAt: null, pinnedAt: null, snoozedUntil: null, ...values } as ThreadSummary;
 }
 
-describe("threads that need the person", () => {
+describe("sub threads a read stands as roots", () => {
   const parent = thread("parent");
   const unread = thread("unread", { parentThreadId: parent.id, parentRelation: "started" });
   const native = thread("native", { parentThreadId: unread.id, parentRelation: "subagent" });
-  it("leaves a sub thread under the parent the list already holds, with what hangs below it", () => {
-    expect(needingAlone([unread, native, thread("other")], [parent])?.map((t) => t.id)).toEqual(["other"]);
+  const page = (fetched: ThreadSummary[]) => sidebarThreadPage({ projectId: "project", fetched, selected: null, filter: "active", limit: 12, now: 100 });
+  it("names the parent the read left out, so the list can put the thread back under it", () => {
+    const read = page([unread, native, thread("other")]);
+    expect(read.rest.map((t) => t.id)).toEqual(["unread", "other"]);
+    expect([...(read.parents ?? [])]).toEqual([["unread", "parent"]]);
   });
-  it("keeps a sub thread whose parent needs the person too, and one whose parent the list does not hold", () => {
-    expect(needingAlone([parent, unread, native], [parent])?.map((t) => t.id)).toEqual(["parent", "unread", "native"]);
-    expect(needingAlone([unread, native], [])?.map((t) => t.id)).toEqual(["unread", "native"]);
-  });
-  it("draws no row of its own for an unread sub thread once its parent has been read", () => {
-    const page = sidebarThreadPage({ projectId: "project", fetched: needingAlone([unread], [parent]), selected: null, filter: "active", limit: 12, now: 100 });
-    expect(page.rest).toEqual([]);
-    expect(needingAlone(undefined, [parent])).toBeUndefined();
+  it("names no parent the read holds, even one it draws apart", () => {
+    expect([...(page([parent, unread, native]).parents ?? [])]).toEqual([]);
+    const archived = page([thread("parent", { archivedAt: 1 }), unread]);
+    expect(archived.rest.map((t) => t.id)).toEqual(["unread"]);
+    expect([...(archived.parents ?? [])]).toEqual([]);
   });
 });
 
@@ -42,6 +42,17 @@ describe("sidebar thread page", () => {
     expect(page([{ ...parent, archivedAt: null }, child, nested], new Set(["parent"])).list.map((t) => t.id)).toEqual(["child", "nested"]);
     expect(page([{ ...parent, archivedAt: null }, child, nested]).pinned.map((t) => t.id)).toEqual(["child"]);
     expect(page([{ ...parent, archivedAt: null }, { ...child, pinnedAt: null, snoozedUntil: 200 }, nested]).snoozed.map((t) => t.id)).toEqual(["child"]);
+  });
+  it("keeps a started child under its pinned parent in Pinned, but not under a snoozed one, where its call would hide", () => {
+    const child = thread("child", { parentThreadId: "parent", parentRelation: "started", unread: true });
+    const page = (parent: ThreadSummary) => sidebarThreadPage({ projectId: "project", fetched: [parent, child], selected: null, filter: "active", limit: 12, now: 100 });
+    const pinned = page(thread("parent", { pinnedAt: 2 }));
+    expect(pinned.pinned.map((t) => t.id)).toEqual(["parent"]);
+    expect(pinned.rest).toEqual([]);
+    expect(pinned.list.find((t) => t.id === "child")?.parentThreadId).toBe("parent");
+    const snoozed = page(thread("parent", { snoozedUntil: 200 }));
+    expect(snoozed.snoozed.map((t) => t.id)).toEqual(["parent"]);
+    expect(snoozed.rest.map((t) => t.id)).toEqual(["child"]);
   });
   it("omits retired conversations from cached pages and selected rows", () => {
     const retired = thread("retired", { teamInstanceId: "saved" });
@@ -77,6 +88,19 @@ describe("sidebar thread page", () => {
     expect(visibleSidebarThreadIds(section, ["snoozed-open:project"])).toEqual(["pinned", "regular", "both", "snoozed"]);
     expect(visibleSidebarThreadIds(section, ["pinned:project", "snoozed-open:project"])).toEqual(["regular", "both", "snoozed"]);
     expect(visibleSidebarThreadIds(section, ["project:project"])).toEqual([]);
+  });
+
+  it("keeps a read by when threads started in that order, pins and busy families included, so the page ends where the host's did", () => {
+    const fetched = [
+      thread("pinned", { createdAt: 10, lastActivityAt: 70, pinnedAt: 1 }),
+      thread("busy", { createdAt: 20, lastActivityAt: 50 }),
+      thread("busy child", { parentThreadId: "busy", parentRelation: "subagent", createdAt: 21, lastActivityAt: 60 }),
+      thread("newest", { createdAt: 30, lastActivityAt: 30 }),
+    ];
+    const page = (order?: "activity" | "created") => sidebarThreadPage({ projectId: "project", fetched, selected: null, filter: "active", limit: 2, now: 100, order });
+    expect([page().pinned, page().rest].map((roots) => roots.map((row) => row.id))).toEqual([["pinned"], ["busy"]]);
+    expect([page("created").pinned, page("created").rest].map((roots) => roots.map((row) => row.id))).toEqual([[], ["newest", "busy"]]);
+    expect(page("created").hasMore).toBe(true);
   });
 
   it("leaves archived threads in fetched order without active-only groups", () => {
