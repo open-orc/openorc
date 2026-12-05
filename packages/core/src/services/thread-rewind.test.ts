@@ -618,7 +618,10 @@ describe("rewinding a Claude conversation", () => {
     let refused: string[] = [];
     cutPoint.mockImplementationOnce(async () => {
       refused = await Promise.all([
-        rpc("runs.send", { runId: run.id, text: "Arrived meanwhile", messageId: "late" }).catch((error: Error) => error.message),
+        rpc("runs.send", { runId: run.id, text: "Arrived meanwhile", messageId: "late" }).then(
+          () => "sent",
+          (error: Error) => error.message,
+        ),
         core.threads.send(thread.id, "From another conversation", null).then(
           () => "sent",
           (error: Error) => error.message,
