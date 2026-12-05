@@ -1,153 +1,16 @@
-import { ClaudeAdapter, claudeConfigDir, RunHandle, type RewindCut } from "@openorc/agents";
+import { claudeConfigDir } from "@openorc/agents";
 import { listEvents, rewinds, runs, threadQueue, threads } from "@openorc/db";
-import { commitAll, git } from "@openorc/git";
-import { COMPACTING_CONTEXT, defaultOrclingLook, type Project, type RpcResults, type RunSpec, type Thread } from "@openorc/protocol";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { COMPACTING_CONTEXT, defaultOrclingLook } from "@openorc/protocol";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { OpenOrc } from "../openorc.js";
-import type { Broadcast } from "../transport.js";
+import { describe, expect, it, vi } from "vitest";
+import { claudeThreads, conversation, core, cutPoint, live, nextMessage, notes, page, project, pushes, root, rpc, said, transcript, turn, waiting } from "./test-fixtures/claude-threads.js";
 import { WorkspaceInUseError } from "./workspace-writers.js";
 
-let root: string;
-let dataDir: string;
-let core: OpenOrc;
-let project: Project;
-/** What each Claude process was started with, and its handle, newest last. */
-let started: { spec: RunSpec; handle: RunHandle }[];
-let cutPoint: MockInstance<ClaudeAdapter["cutPoint"]>;
-/** What the core told open windows and phones. */
-const pushes: Broadcast[] = [];
-
-beforeAll(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), "openorc-rewind-repo-"));
-  dataDir = await mkdtemp(path.join(os.tmpdir(), "openorc-rewind-data-"));
-  await git(root, ["init", "-q", "-b", "main"]);
-  await git(root, ["config", "user.email", "test@example.com"]);
-  await git(root, ["config", "user.name", "Test"]);
-  await writeFile(path.join(root, "notes.txt"), "start\n");
-  await commitAll(root, "init");
-  core = await OpenOrc.create({ dataDir, ephemeral: true, transport: { push: (push) => pushes.push(push) } });
-  project = await core.projects.import(root);
-});
-
-afterAll(async () => {
-  await core.close();
-  await rm(root, { recursive: true, force: true });
-  await rm(dataDir, { recursive: true, force: true });
-});
-
-beforeEach(() => {
-  started = [];
-  pushes.length = 0;
-  vi.spyOn(ClaudeAdapter.prototype, "start").mockImplementation((spec) => {
-    let finish!: (code: number) => void;
-    const done = new Promise<number>((resolve) => {
-      finish = resolve;
-    });
-    const handle: RunHandle = new RunHandle(spec.runId, {
-      send: async () => {},
-      stopCommand: async () => {},
-      interrupt() {},
-      close() {
-        handle.emit("exit", 0);
-        finish(0);
-      },
-      done,
-    });
-    started.push({ spec, handle });
-    return handle;
-  });
-  cutPoint = vi.spyOn(ClaudeAdapter.prototype, "cutPoint").mockImplementation(async (): Promise<RewindCut> => ({ at: "reply-to-first" }));
-});
-
-afterEach(async () => {
-  for (const thread of threads.list(core.db, { projectId: project.id, filter: "all" })) {
-    const live = core.runs.liveRunForThread(thread.id);
-    if (live) await core.runs.closeAndWait(live.id);
-  }
-  vi.restoreAllMocks();
-});
-
-const notes = () => readFile(path.join(root, "notes.txt"), "utf8");
-const live = () => started.at(-1)!;
-
-/** The agent's turn: it writes the notes as it goes, then the turn ends and its checkpoint is saved. */
-async function turn(thread: Thread, writes: string, session = "original-session") {
-  const { spec, handle } = live();
-  handle.emit("event", { type: "session.started", runId: spec.runId, ts: Date.now(), agent: "claude", externalSessionId: session, model: "fixture" });
-  await writeFile(path.join(root, "notes.txt"), writes);
-  handle.emit("event", { type: "message.completed", runId: spec.runId, ts: Date.now(), messageId: `reply-${writes}`, role: "assistant", text: `Wrote ${writes}` });
-  handle.emit("event", { type: "turn.completed", runId: spec.runId, ts: Date.now(), turnId: writes, status: "success", durationMs: 1 });
-  await vi.waitFor(() => expect(core.runs.threadActivity(thread.id)).toBe("idle"), { timeout: 10_000 });
-}
-
-/** A Claude conversation of two exchanges, each writing the notes. */
-async function conversation() {
-  const thread = threads.insert(core.db, { projectId: project.id, title: "Notes", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
-  const run = await core.threads.continueThread(thread.id, {
-    agent: "claude",
-    model: undefined,
-    effort: undefined,
-    attachments: undefined,
-    mode: "act",
-    permissionMode: "trusted",
-    prompt: "First",
-    promptMessageId: "m1",
-  });
-  await turn(thread, "one\n");
-  await core.runs.send(run.id, "Second", { messageId: "m2" });
-  await turn(thread, "two\n");
-  return { thread, run };
-}
-
-/** Starts the next run of the conversation, as the composer's next message does. */
-async function nextMessage(thread: Thread, prompt: string, messageId: string) {
-  await core.threads.continueThread(thread.id, {
-    agent: "claude",
-    model: undefined,
-    effort: undefined,
-    attachments: undefined,
-    mode: "act",
-    permissionMode: "trusted",
-    prompt,
-    promptMessageId: messageId,
-  });
-  return live().spec;
-}
-
-/** A message still queued when the rewind starts, as one that has not gone out yet. */
-const waiting = (threadId: string, text: string, attachments: string[] = []) => threadQueue.enqueue(core.db, { threadId, text, attachments, requestKey: text });
-
-const said = (runId: string) => {
-  core.ledger.flush();
-  return listEvents(core.db, runId, { kinds: ["message.completed"] }).flatMap((event) => (event.type === "message.completed" ? [event.text] : []));
-};
-
-/** What a run's page says, as a window or phone asks for it: as `threadId` shows it, or, from an older phone, as its own thread does. */
-async function page(runId: string, threadId?: string) {
-  const reply = await core.handle({ type: "rpc", id: 1, method: "events.page", params: { runId, ...(threadId ? { threadId } : {}) } });
-  if (reply.type === "rpc.error") throw new Error(reply.message);
-  return (reply.result as RpcResults["events.page"]).events.flatMap((event) => (event.type === "message.completed" ? [event.text] : []));
-}
+claudeThreads();
 
 /** What the refusal of a message sent while a rewind changes the conversation says. */
 const SENDING_BUSY = "Wait for the rewind to finish before sending.";
-
-/** Calls the core as a window or phone does, so a refusal comes back as the error it shows. */
-async function rpc<M extends keyof RpcResults>(method: M, params: unknown): Promise<RpcResults[M]> {
-  const reply = await core.handle({ type: "rpc", id: 1, method, params } as never);
-  if (reply.type === "rpc.error") throw new Error(reply.message);
-  return (reply as { result: RpcResults[M] }).result;
-}
-
-/** What a conversation's transcript shows: the pages of each of its runs, asked for as this conversation. */
-async function transcript(threadId: string) {
-  core.ledger.flush();
-  const pages = await Promise.all(core.threads.conversationRuns(threadId).map((run) => page(run.id, threadId)));
-  return pages.flat();
-}
 
 describe("rewinding a Claude conversation", () => {
   it("puts the files back, cuts the conversation, and returns the message and the queue as one draft", async () => {
