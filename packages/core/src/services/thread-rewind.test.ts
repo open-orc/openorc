@@ -1,5 +1,5 @@
 import { ClaudeAdapter, claudeConfigDir, RunHandle, type RewindCut } from "@openorc/agents";
-import { listEvents, rewinds, threadQueue, threads } from "@openorc/db";
+import { listEvents, rewinds, runs, threadQueue, threads } from "@openorc/db";
 import { commitAll, git } from "@openorc/git";
 import { COMPACTING_CONTEXT, defaultOrclingLook, type Project, type RpcResults, type RunSpec, type Thread } from "@openorc/protocol";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -649,6 +649,18 @@ describe("rewinding a Claude conversation", () => {
     const [asked] = listEvents(core.db, ask.id, { kinds: ["message.completed"] }).flatMap((event) => (event.type === "message.completed" && event.role === "user" ? [event.messageId] : []));
 
     await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: asked!, restore: "conversation" })).rejects.toThrow("Only messages to this conversation's own Claude can be rewound.");
+    expect(rewinds.list(core.db, thread.id)).toEqual([]);
+  });
+
+  it("refuses a message to the agent the conversation had before Claude", async () => {
+    const thread = threads.insert(core.db, { projectId: project.id, title: "Was Codex", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+    const codex = runs.insert(core.db, { id: `codex-${thread.id}`, taskId: null, threadId: thread.id, agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
+    core.ledger.push({ type: "message.completed", runId: codex.id, ts: Date.now(), messageId: "c1", role: "user", text: "Asked Codex" });
+    core.ledger.flush();
+    await nextMessage(thread, "Asked Claude", "m1");
+    await turn(thread, "claude\n");
+
+    await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: "c1", restore: "conversation" })).rejects.toThrow("Only messages to this conversation's own Claude can be rewound.");
     expect(rewinds.list(core.db, thread.id)).toEqual([]);
   });
 
