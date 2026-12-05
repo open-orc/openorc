@@ -301,3 +301,17 @@ it("puts the message back in the composer when the rewind answers after its dial
   await waitFor(() => expect(append).toHaveBeenCalledWith("Second\n\nQueued", []));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it("says in the dialog why a rewind failed while the dialog is open", async () => {
+  const reason = "Another conversation is working in this folder. Rewind once it finishes, or rewind the conversation only.";
+  rewindReply = async () => {
+    throw new Error(reason);
+  };
+  show(claude, <UserMessage id="m2" runId="own-run" text="Second" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+  const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
+  await within(dialog).findByText("src/notes.ts");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(reason);
+});
