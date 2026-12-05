@@ -419,6 +419,34 @@ describe("rewinding a Claude conversation", () => {
     expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "original-session", messageId: "m3", text: "Third" }));
   });
 
+  it("cuts a fork's Claude above what its parent says in a new run of the same session", async () => {
+    const { thread } = await conversation();
+    const fork = core.threads.fork(thread.id);
+
+    await nextMessage(thread, "Third", "m3");
+    await turn(thread, "three\n");
+
+    expect(await transcript(fork.id)).toEqual(["First", "Wrote one\n", "Second", "Wrote two\n"]);
+    cutPoint.mockClear();
+    expect(await nextMessage(fork, "From the fork", "f1")).toMatchObject({ resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-to-first" });
+    expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "original-session", messageId: "m3", text: "Third" }));
+  });
+
+  it("cuts a fork of a rewound parent above what the parent says next in its branch's session", async () => {
+    const { thread } = await conversation();
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" });
+    await nextMessage(thread, "On the rewound branch", "m3");
+    await turn(thread, "three\n", "fork-session");
+    const fork = core.threads.fork(thread.id);
+
+    await nextMessage(thread, "Fourth", "m4");
+    await turn(thread, "four\n", "fork-session");
+
+    cutPoint.mockClear();
+    expect(await nextMessage(fork, "From the fork", "f1")).toMatchObject({ resumeSessionId: "fork-session", forkSession: true, resumeSessionAt: "reply-to-first" });
+    expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "fork-session", messageId: "m4", text: "Fourth" }));
+  });
+
   it("keeps a fork made before forks kept their view on its parent's turns as they were, whatever the parent does next", async () => {
     const thread = threads.insert(core.db, { projectId: project.id, title: "Older", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
     const first = await nextMessage(thread, "ALPHA", "m1");
