@@ -73,7 +73,7 @@ export class ThreadService {
     private readonly writers: WorkspaceWriters = workspaceWriters,
     private readonly onDeleted?: (threadId: string) => void,
     claudeFolder?: ClaudeFolder,
-    private readonly rewind: Pick<ThreadRewindDependencies, "flush" | "reload"> = { flush: () => {}, reload: () => {} },
+    private readonly ledger: Pick<ThreadRewindDependencies, "flush" | "reload"> = { flush: () => {}, reload: () => {} },
   ) {
     this.messageQueue = new ThreadMessageQueue(
       db,
@@ -107,7 +107,7 @@ export class ThreadService {
       db,
       runs,
       invalidate,
-      ...rewind,
+      ...ledger,
       claudeFolder,
       thread: (id) => this.thread(id),
       rejectRetiredThread: (id) => this.rejectRetiredThread(id),
@@ -519,7 +519,7 @@ export class ThreadService {
     const unavailable = forkUnavailable(parent.agent);
     if (unavailable) throw new Error(unavailable);
     // What the parent said a moment ago can still be waiting for the ledger's next write.
-    this.rewind.flush();
+    this.ledger.flush();
     const at = this.conversationRuns(id).at(-1);
     const forked = threads.insert(this.db, {
       projectId: parent.projectId,
