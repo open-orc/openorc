@@ -474,6 +474,16 @@ describe("rewinding a Claude conversation", () => {
     expect(spec.systemPromptAppendix).not.toContain("Wrote three");
   });
 
+  it("keeps in a fork what its parent said a moment before, still on its way to the ledger", async () => {
+    const { thread } = await conversation();
+    const { spec, handle } = live();
+    handle.emit("event", { type: "message.completed", runId: spec.runId, ts: Date.now(), messageId: "aside", role: "assistant", text: "One more thing" });
+
+    const fork = core.threads.fork(thread.id);
+
+    expect(await transcript(fork.id)).toEqual(["First", "Wrote one\n", "Second", "Wrote two\n", "One more thing"]);
+  });
+
   it("keeps a fork made before forks kept their view on its parent's turns as they were, whatever the parent does next", async () => {
     const thread = threads.insert(core.db, { projectId: project.id, title: "Older", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
     const first = await nextMessage(thread, "ALPHA", "m1");
