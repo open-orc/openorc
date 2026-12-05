@@ -211,7 +211,7 @@ export const useRpc = <M extends PhoneMethod>(method: M, params: RpcParams<M>, o
 export const useRpcs = <M extends PhoneMethod>(method: M, paramsList: readonly RpcParams<M>[], options?: RpcQueryOptions<M>): UseQueryResult<RpcResults[M]>[] =>
   client.useRpcs(method, paramsList, options);
 export const useRpcMutation = <M extends PhoneMethod>(method: M): UseMutationResult<RpcResults[M], Error, RpcParams<M>> => client.useRpcMutation(method);
-export const { queryClient, useRun, useRunHolding } = client;
+export const { queryClient, useRunHolding } = client;
 
 /** The shown Mac's projects with their remotes, as its list last answered, for matching the cloud's projects to them. */
 function macProjects() {
