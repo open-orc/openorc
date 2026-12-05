@@ -426,9 +426,10 @@ describe("rewinding a Claude conversation", () => {
     const second = await nextMessage(thread, "BRAVO", "m2");
     await turn(thread, "bravo\n");
     const fork = core.threads.fork(thread.id);
-    // As a fork made before this change: no view of its own, made a moment before the parent went on.
+    // As a fork made before this change: no view of its own, made as the parent's last reply came in, before it went on.
     core.db.stmt("DELETE FROM thread_fork_views WHERE thread_id = ?").run(fork.id);
-    core.db.stmt("UPDATE threads SET created_at = created_at - 1 WHERE id = ?").run(fork.id);
+    const [reply] = listEvents(core.db, second.runId, { kinds: ["message.completed"], newest: true, limit: 1 });
+    core.db.stmt("UPDATE threads SET created_at = ? WHERE id = ?").run(reply!.ts, fork.id);
 
     await core.runs.send(second.runId, "CHARLIE", { messageId: "m3" });
     await turn(thread, "charlie\n");
