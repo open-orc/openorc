@@ -232,6 +232,17 @@ export function rewindUnavailable(agent: string): string | null {
   return isHarnessId(agent) && harnessCatalog[agent].rewind ? null : `${harnessName(agent)} conversations can't be rewound yet.`;
 }
 
+/**
+ * Shared by the transcript and the write boundary: a run of the conversation's own agent, whose messages a rewind can go
+ * back to. Not a run of the conversation it was forked from, of an @-mentioned Orcling, or of an agent it had before.
+ */
+export function rewindableRun(
+  thread: { id: string; agent: string; orclingId?: string | null | undefined },
+  run: { threadId?: string | null | undefined; agent: string; orclingId?: string | null | undefined },
+): boolean {
+  return run.threadId === thread.id && run.agent === thread.agent && (run.orclingId ?? null) === (thread.orclingId ?? null);
+}
+
 /** "Codex or Claude Code", for messages that name several harnesses; every harness unless told which. */
 export const harnessNameList = (ids: readonly HarnessId[] = harnessIds): string => ids.map((id) => harnessCatalog[id].name).join(" or ");
 

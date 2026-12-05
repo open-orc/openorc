@@ -1,5 +1,5 @@
 import { attachmentName, type Block } from "@openorc/client";
-import { placeOf, rewindUnavailable, type BackgroundCommand, type RewindPreview, type RpcParams, type ThreadSummary } from "@openorc/protocol";
+import { placeOf, rewindableRun, rewindUnavailable, type BackgroundCommand, type RewindPreview, type RpcParams, type ThreadSummary } from "@openorc/protocol";
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRpc, useRpcMutation } from "../lib/client";
 import { cn } from "../lib/cn";
@@ -59,10 +59,7 @@ export function RewindProvider({ thread, composer, children }: { thread: ThreadS
   const idle = thread?.activity === "idle";
   // A turn closes the dialog for good, so it never opens again by itself when Claude is idle once more.
   if (target && !idle) setTarget(null);
-  const own = useMemo(
-    () => new Set((runs.data ?? []).filter((run) => run.threadId === thread?.id && run.agent === thread?.agent && (run.orclingId ?? null) === (thread?.orclingId ?? null)).map((run) => run.id)),
-    [runs.data, thread?.id, thread?.agent, thread?.orclingId],
-  );
+  const own = useMemo(() => new Set(thread ? (runs.data ?? []).filter((run) => rewindableRun(thread, run)).map((run) => run.id) : []), [runs.data, thread]);
   const compacted = useMemo(() => new Set(blocked.data?.messageIds ?? []), [blocked.data]);
   const scope = useMemo((): RewindScope | null => {
     if (!enabled || !thread) return null;

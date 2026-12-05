@@ -1,6 +1,6 @@
 import { MESSAGE_NOT_IN_SESSION } from "@openorc/agents";
 import { checkpoints, listEvents, rewinds, runs as runRepo, threadQueue, type Db } from "@openorc/db";
-import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindUnavailable, type RewindPreview, type RpcParams, type RpcResults, type Thread, type ThreadCheckpoint } from "@openorc/protocol";
+import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, rewindUnavailable, type RewindPreview, type RpcParams, type RpcResults, type Thread, type ThreadCheckpoint } from "@openorc/protocol";
 import type { RunService } from "./runs.js";
 import { shownBranchSession, type ClaudeFolder } from "./thread-session.js";
 import { WorkspaceInUseError } from "./workspace-writers.js";
@@ -190,7 +190,7 @@ export class ThreadRewinds {
     const message = rewinds.userMessage(this.deps.db, thread.id, messageId);
     if (!message) throw new Error("This message is no longer in the conversation.");
     const run = runRepo.get(this.deps.db, message.runId);
-    if (run?.agent !== thread.agent || (run.orclingId ?? null) !== (thread.orclingId ?? null)) throw new Error(NOT_OWN);
+    if (!run || !rewindableRun(thread, run)) throw new Error(NOT_OWN);
     return message;
   }
 
