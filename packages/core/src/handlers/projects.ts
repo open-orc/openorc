@@ -51,10 +51,12 @@ export function createProjectsHandlers({
       return p;
     },
     "projects.folderMissing": ({ rootPath }) => folderMissing(rootPath),
+    // A project's thread preferences change which threads its list and Resolved hold, so thread reads refresh too.
+    // The Workspace answers with its folder, as projects.get does.
     "projects.updateSettings": ({ id, settings }) => {
       const p = projectService.updateSettings(id, settings);
-      invalidate(["projects", `project:${id}`]);
-      return p;
+      invalidate(["projects", `project:${id}`, "threads"]);
+      return id === WORKSPACE_ID ? workspaceHome(db) : p;
     },
     "projects.remove": ({ id }) => {
       projectService.remove(id);

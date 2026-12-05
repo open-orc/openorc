@@ -9,6 +9,8 @@ import type { KeyValue } from "./scratch-store";
  */
 const KEPT: ReadonlySet<string> = new Set<RpcMethod | DeviceMethod>([
   "projects.list",
+  // A project read alone, the Workspace among them, which the list leaves out: its settings say how Home lists its threads.
+  "projects.get",
   "threads.list",
   "app.settings.get",
   "tasks.board",

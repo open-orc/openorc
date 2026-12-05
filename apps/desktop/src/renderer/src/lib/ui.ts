@@ -2,6 +2,9 @@ import type { FileScope } from "@openorc/protocol";
 import { create } from "zustand";
 import { useRouter } from "./router";
 
+/** A project's group in the sidebar: its id, the Workspace's for No project, and the name its label shows. */
+export type ResolveAllTarget = { projectId: string; name: string };
+
 interface UiState {
   importProject: boolean;
   importSessions: { open: boolean; projectId?: string };
@@ -12,6 +15,8 @@ interface UiState {
   threadOrder: string[];
   /** The thread a delete was asked for; one confirm dialog serves every menu. */
   deleteThreadId: string | null;
+  /** The project whose threads Resolve all threads is confirming, with the name its group shows. */
+  resolveAll: ResolveAllTarget | null;
   /** The conversation whose move to or from a worktree is being confirmed. */
   moveThreadId: string | null;
   /** The thread whose move between this computer and OpenOrc Cloud is being confirmed, and why starting it failed, if it did. */
@@ -26,6 +31,7 @@ interface UiState {
   setPalette: (open: boolean, mode?: "all" | "messages") => void;
   setThreadOrder: (ids: string[]) => void;
   setDeleteThread: (id: string | null) => void;
+  setResolveAll: (target: ResolveAllTarget | null) => void;
   setMoveThread: (id: string | null) => void;
   setCloudMove: (id: string | null, error?: string) => void;
   setRemoveWorktree: (id: string | null) => void;
@@ -40,11 +46,13 @@ export const useUi = create<UiState>((set, get) => ({
   paletteMode: "all",
   threadOrder: [],
   deleteThreadId: null,
+  resolveAll: null,
   moveThreadId: null,
   cloudMove: null,
   removeWorktreeThreadId: null,
   newFile: null,
   setDeleteThread: (deleteThreadId) => set({ deleteThreadId }),
+  setResolveAll: (resolveAll) => set({ resolveAll }),
   setMoveThread: (moveThreadId) => set({ moveThreadId }),
   setCloudMove: (threadId, error) => set({ cloudMove: threadId ? { threadId, error: error ?? null } : null }),
   setRemoveWorktree: (removeWorktreeThreadId) => set({ removeWorktreeThreadId }),

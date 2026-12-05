@@ -10,6 +10,7 @@ import { openProject } from "../lib/router";
 import { useUi } from "../lib/ui";
 import { floatingGround } from "../lib/use-anchor-ground";
 import { useScrollEdges } from "../lib/use-scroll-edges";
+import { useThreadPrefsLookup } from "../lib/thread-prefs";
 import { cn } from "../lib/cn";
 import { markThread, projectMarks, projectMarkSummary, type ProjectMark } from "../lib/project-marks";
 import { Check, FolderPlus, Folders, Plus, Settings, X } from "./icons";
@@ -26,12 +27,13 @@ import { ThreadStatusIndicator } from "./ThreadStatusIndicator";
 export function useProjectMarks(projectIds: readonly string[], enabled: boolean): Map<string, ProjectMark> {
   const homes = useOrclingChatIds();
   const now = useSidebarNow();
+  const prefsOf = useThreadPrefsLookup();
   const needsYou = useRpc(
     "threads.list",
     { projectIds: [...projectIds], filter: "active", orderBy: "activity", includeChildren: true, needsYou: true, limit: NEEDS_YOU_PAGE },
     { enabled, refetchInterval: 60_000 },
   );
-  return projectMarks(needsYou.data, now, homes);
+  return projectMarks(needsYou.data, now, homes, prefsOf);
 }
 
 const ALL_PROJECTS = "All projects";

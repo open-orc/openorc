@@ -4,11 +4,12 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Db, projects, runs, schedules, tasks, threads } from "@openorc/db";
+import { Db, projects, runs, schedules, settings, tasks, threads } from "@openorc/db";
 import { commitAll, git } from "@openorc/git";
-import { WORKSPACE_ID } from "@openorc/protocol";
+import { WORKSPACE_ID, projectThreadPrefs } from "@openorc/protocol";
 import { createProjectsHandlers } from "../handlers/projects.js";
 import { ProjectService } from "./projects.js";
+import { ensureWorkspaceHome } from "./workspace-home.js";
 
 let dir: string;
 let root: string;
@@ -171,6 +172,28 @@ it("fills in the remote and default branch once a folder added without git gains
   await git(folder, ["update-ref", "refs/remotes/origin/main", "main"]);
   expect(await service.git(project.id)).toEqual({ state: "ready", changed: true });
   expect(service.get(project.id)?.defaultBranch).toBe("main");
+});
+
+it("saves how a project's threads are kept, and refreshes thread lists and Resolved counts with it", async () => {
+  const project = await service.import(root);
+  const invalidate = vi.fn();
+  const handlers = createProjectsHandlers({ db, projectService: service, invalidate, transport: { push() {} } });
+  expect(projectThreadPrefs(project.settings)).toEqual({ autoResolve: true, threadOrder: "activity", keepResolved: false });
+  const saved = await handlers["projects.updateSettings"]({ id: project.id, settings: { autoResolve: false, threadOrder: "created", keepResolved: true } });
+  expect(projectThreadPrefs(saved.settings)).toEqual({ autoResolve: false, threadOrder: "created", keepResolved: true });
+  expect(invalidate).toHaveBeenCalledWith(["projects", `project:${project.id}`, "threads"]);
+  expect(service.get(project.id)).toMatchObject({ updatedAt: project.updatedAt, settings: saved.settings });
+});
+
+it("saves the Workspace's thread preferences and answers with its folder, as reading it does", async () => {
+  await ensureWorkspaceHome(db, dir);
+  const entrypoint = path.join(dir, "chosen");
+  await mkdir(entrypoint);
+  settings.set(db, "workspace.entrypoint", entrypoint);
+  const handlers = createProjectsHandlers({ db, projectService: service, invalidate: vi.fn(), transport: { push() {} } });
+  const saved = await handlers["projects.updateSettings"]({ id: WORKSPACE_ID, settings: { threadOrder: "created" } });
+  expect(saved).toMatchObject({ id: WORKSPACE_ID, rootPath: entrypoint, settings: { threadOrder: "created" } });
+  expect(await handlers["projects.get"]({ id: WORKSPACE_ID })).toEqual(saved);
 });
 
 it("rejects Workspace and unknown IDs without changing the visible list", async () => {

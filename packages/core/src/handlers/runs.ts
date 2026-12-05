@@ -6,7 +6,7 @@ import { ThreadService } from "../services/threads.js";
 import { taskAndProject } from "./context.js";
 import type { Handlers } from "./types.js";
 type Dependencies = {
-  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "queue">;
+  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "queue" | "reopenForMessage">;
   runService: Pick<RunService, "send" | "interrupt" | "close" | "subagents" | "resolveApproval">;
   db: Db;
   dataDir: string;
@@ -18,14 +18,17 @@ export function createRunsHandlers({
   db,
   dataDir,
 }: Dependencies): Pick<Handlers, "runs.start" | "runs.send" | "runs.interrupt" | "runs.close" | "runs.listForTask" | "runs.listForThread" | "subagents.stop" | "approvals.resolve"> {
-  /** A message from the person into a run: into the running turn when it can take one, else queued for the thread. */
+  /**
+   * A message from the person into a run: into the running turn when it can take one, else queued for the thread. Either
+   * way it brings a resolved thread back, as a queued one does.
+   */
   const deliver = async (runId: string, text: string, attachments?: string[], messageId?: string) => {
+    const threadId = runs.get(db, runId)?.threadId;
+    if (threadId) threadService.reopenForMessage(threadId);
     try {
       await runService.send(runId, text, { attachments, messageId });
     } catch (error) {
-      if (!(error instanceof LiveInputUnavailable)) throw error;
-      const threadId = runs.get(db, runId)?.threadId;
-      if (!threadId) throw error;
+      if (!(error instanceof LiveInputUnavailable) || !threadId) throw error;
       threadService.queue(threadId, text, attachments ?? []);
     }
   };
@@ -35,7 +38,9 @@ export function createRunsHandlers({
       return null;
     },
     "runs.start": async ({ taskId, threadId, workspaceMode, agent, model, effort, fastMode, attachments, mode, permissionMode, prompt, resume, claudeAccountId, messageId }) => {
-      if (threadId)
+      if (threadId) {
+        // The person writes in the thread, so a resolved one comes back, as it does for a queued message.
+        threadService.reopenForMessage(threadId);
         return threadService.continueThread(threadId, {
           agent,
           model,
@@ -49,6 +54,7 @@ export function createRunsHandlers({
           claudeAccountId,
           promptMessageId: messageId,
         });
+      }
       if (!taskId) throw new Error("runs.start needs a taskId or a threadId");
       if (claudeAccountId) throw new Error("A task goes on with the Claude account it ran on.");
       const { task } = taskAndProject(db, taskId);

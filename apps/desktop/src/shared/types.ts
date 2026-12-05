@@ -153,6 +153,21 @@ export interface WindowAppearanceResult {
   reducedTransparency: boolean;
 }
 
+/** How an error reached the window's reporter: a boundary caught it, nothing did, or it escaped React altogether. */
+export type RendererErrorKind = "caught" | "uncaught" | "window" | "rejection" | "recoverable" | "startup";
+
+/** An error in the window, for main to write to the renderer log. Main reads every field as untrusted text. */
+export interface RendererErrorReport {
+  kind: RendererErrorKind;
+  /** The part of the app that failed, as "thread" or "settings:data". */
+  where: string;
+  message: string;
+  stack?: string;
+  componentStack?: string;
+  /** The route spec on screen when it failed. */
+  route?: string;
+}
+
 export interface OpenOrcApi {
   projectIcons: import("./project-icons").ProjectIconsApi;
   mcpApps: {
@@ -163,6 +178,10 @@ export interface OpenOrcApi {
   metrics(): Promise<AppMetrics>;
   /** Hand a measurement to the main process log (and quit when autorun asks). */
   report(payload: unknown): void;
+  /** Writes an error of the window's to the renderer log. The design preview and tests have no such method, so callers check. */
+  reportError(report: RendererErrorReport): void;
+  /** Shows the renderer log in the file manager. Main knows where it is; the window never names a path. */
+  revealLog(): void;
   /**
    * Native folder picker. Resolves null when cancelled. A folder picked to become a project says so: one that lives
    * where OpenOrc does not run, such as inside a WSL distribution, then offers to switch there, and is added there.

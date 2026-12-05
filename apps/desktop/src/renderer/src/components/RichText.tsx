@@ -1,9 +1,10 @@
-import { Component, memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
 import { defaultTranslations, Streamdown, type CustomRenderer, type DiagramPlugin, type IconMap, type StreamdownProps } from "streamdown";
 import { createCodePlugin } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { Check, Copy, Download, ExternalLink, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from "./icons";
 import { WorkingMark } from "./StateMark";
+import { reportRendererError } from "../lib/renderer-errors";
 import { useTheme } from "../lib/theme";
 
 const icons = {
@@ -54,12 +55,16 @@ function exitFullScreenOnEscape(event: KeyboardEvent) {
 }
 if (typeof window !== "undefined") window.addEventListener("keydown", exitFullScreenOnEscape, true);
 
-/** A missing lazy formatter must never take the conversation and composer with it. */
+/** A missing lazy formatter must never take the conversation and composer with it. Why it failed goes to the renderer log. */
 class FormattingBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    reportRendererError({ kind: "caught", where: "formatting", error, componentStack: info.componentStack });
   }
 
   override render() {

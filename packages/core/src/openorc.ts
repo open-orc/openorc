@@ -762,7 +762,7 @@ export class OpenOrc {
       createPullRequestHandlers({ pullRequests: this.pullRequests }),
       createReviewerAppHandlers({ reviewerApp: this.reviewerApp }),
       createThreadQueriesHandlers({ threadService: this.threads, db: this.db, ledger: this.ledger, imports: this.imports }),
-      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports }),
+      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports, resolving: { db: this.db, runs: this.runs, invalidate } }),
       createThreadWorkspaceHandlers({ db: this.db, threadService: this.threads, upkeep: this.upkeep, teamTasks: this.taskAutomation.here }),
       createThreadMessagesHandlers({ db: this.db, threadService: this.threads }),
       createTaskHandlers(this, { dataDir: this.options.dataDir, upkeep: this.upkeep, log: this.log, invalidate }),

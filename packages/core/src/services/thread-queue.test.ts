@@ -44,7 +44,7 @@ it("retains a busy conversation's queued message across restart and uses its cur
     const project = await core.projects.import(root);
     const thread = threads.insert(core.db, { projectId: project.id, title: "Review", agent: "codex", model: "fixture", effort: "high", mode: "act", permissionMode: "review" });
     const busy = vi.spyOn(core.runs, "threadActivity").mockReturnValue("running");
-    const input = { threadId: thread.id, text: "Fix these review comments", requestKey: "review:one,two" };
+    const input = { threadId: thread.id, text: "Fix these review comments", requestKey: "review:one,two", origin: "person" as const };
     const receipt = core.threads.queueFollowUp(input);
     expect(core.threads.queueFollowUp(input)).toEqual(receipt);
     expect(core.threads.get(thread.id)?.queued).toHaveLength(1);
@@ -90,7 +90,7 @@ it.skipIf(process.platform === "win32")("cancels queued workspace preparation be
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
     projects.updateSettings(core.db, project.id, { setupScript: `exec ${quote(process.execPath)} ${quote(script)}` });
     const thread = threads.insert(core.db, { projectId: project.id, title: "Setup", agent: "codex", model: "fixture", mode: "act", permissionMode: "review", workspaceMode: "worktree" });
-    core.threads.queueFollowUp({ threadId: thread.id, text: "Continue after setup", requestKey: "setup" });
+    core.threads.queueFollowUp({ threadId: thread.id, text: "Continue after setup", requestKey: "setup", origin: "person" });
     await vi.waitFor(() => access(marker), { timeout: 5000 });
     await core.close();
     core = undefined;

@@ -2,6 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { distillationHarnessIds, harnessCatalog, isHarnessId, type AppSettings, type ExtractionProviderChoice, type RpcResults } from "@openorc/protocol";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Check, ChevronDown, RefreshCw } from "../components/icons";
 import { MemoryControl } from "../components/MemoryControl";
 import { menuItem, menuPopup } from "../components/menu";
@@ -26,7 +27,7 @@ import { GitHubSettings } from "./settings-github";
 import { PhoneSettings } from "./settings-phone";
 import { idleTimeoutLabel, learningStatus, memoryModelAgent } from "./settings-presentation";
 import { SectionActionsSlot } from "./settings-actions-context";
-import { Field, LoadError, SaveStatus, Section, Toggle, usePreference } from "./settings-shared";
+import { Field, LoadError, SaveStatus, Section, SettingRow, Toggle, usePreference } from "./settings-shared";
 import { SkillsSettings } from "./settings-skills";
 import { SlackSettings } from "./settings-slack";
 import { TextGenerationSettings } from "./settings-text-generation";
@@ -61,7 +62,10 @@ export function Settings({ route }: { route: SettingsRoute }) {
             {current.description && current.id !== "connectors" ? <p className="settings-page-lead">{current.description}</p> : null}
             {settingsSections.map(({ id, label, description }) => (
               <section key={id} id={`settings-${id}`} aria-label={label} hidden={id !== current.id}>
-                <SectionSettings id={id} active={id === current.id} info={info} description={description} />
+                {/* Every section stays mounted, so one that fails must not take the others with it. */}
+                <ErrorBoundary where={`settings:${id}`} title="Could not show these settings">
+                  <SectionSettings id={id} active={id === current.id} info={info} description={description} />
+                </ErrorBoundary>
               </section>
             ))}
           </div>
@@ -353,6 +357,7 @@ function DataSettings({ dataDir, error, retry }: { dataDir?: string; error: bool
         <span className="settings-storage-label">Data folder</span>
         {error ? <LoadError retry={retry} /> : <code className="settings-path">{dataDir ?? "Loading data location…"}</code>}
         <WorktreesRow />
+        <LogsRow />
       </Section>
       <Section title="How your data is used">
         <div className="settings-data-note">
@@ -369,5 +374,19 @@ function DataSettings({ dataDir, error, retry }: { dataDir?: string; error: bool
         </div>
       </Section>
     </>
+  );
+}
+
+/** The logs folder, where main writes what went wrong in a window and in the core. Shown only where main can open it. */
+export function LogsRow() {
+  if (typeof window.openorc?.revealLog !== "function") return null;
+  return (
+    <div className="settings-logs">
+      <SettingRow label="Logs" hint="Errors the window and the core wrote down.">
+        <Button size="sm" onClick={() => window.openorc.revealLog()}>
+          Show log
+        </Button>
+      </SettingRow>
+    </div>
   );
 }

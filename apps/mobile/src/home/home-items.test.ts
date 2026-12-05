@@ -1,7 +1,7 @@
-import { sidebarDayList, sidebarThreadPage, THREAD_PAGE, type ListLayout, type SidebarFilter } from "@openorc/client";
+import { moreRows, sidebarDayList, sidebarThreadPage, THREAD_PAGE, type ListLayout, type SidebarFilter } from "@openorc/client";
 import { WORKSPACE_ID, type ThreadSummary } from "@openorc/protocol";
 import { describe, expect, it } from "vitest";
-import { homeCalls, homeItems, homeLayout, type HomeItem, type HomeList, type HomeOptions, type HomeProject, type ProjectResolved } from "./home-items";
+import { groupRoots, hiddenInGroup, homeCalls, homeItems, homeLayout, type HomeItem, type HomeList, type HomeOptions, type HomeProject, type ProjectResolved } from "./home-items";
 import { fixtureProjects, fixtureThreads } from "./test-fixtures/threads";
 
 const outline = (items: HomeItem[]) =>
@@ -35,7 +35,10 @@ const projects: HomeProject[] = [...fixtureProjects.map(({ id, name }) => ({ id,
 /** Nothing folded or opened by the reader: every project open, every Resolved folded. */
 const allOpen: string[] = [];
 
-/** What a host's lists give Home: one page across projects, newest work first, and every pin from its own read. */
+/**
+ * What a host's lists give Home: one page across projects, newest work first, and every pin from its own read. A group
+ * whose project resolves nothing by its age keeps its quiet threads, and its Resolved reads only what was put there.
+ */
 function list(
   threads: readonly ThreadSummary[] = fixtureThreads,
   more: { pinnedOnly?: boolean; limit?: number; failed?: boolean; activeId?: string; at?: number; groups?: HomeProject[]; resolvedOpen?: string[]; counted?: boolean } = {},
@@ -50,11 +53,13 @@ function list(
         sorted.filter((thread) => thread.pinnedAt),
         Number.MAX_SAFE_INTEGER,
       );
-  const days = sidebarDayList({ pages: [page("active", sorted, limit)], pins, pinnedOnly, activeId, now: at });
+  const ages = (projectId: string) => shown.find(({ id }) => id === projectId)?.prefs?.autoResolve ?? true;
+  const days = sidebarDayList({ pages: [page("active", sorted, limit)], pins, pinnedOnly, activeId, now: at, autoResolves: ages });
   // Each project's Resolved as Home reads it: none where the host counts none (`counted`), an opened one from the project's own read.
   const resolved = (projectId: string): ProjectResolved | null => {
     const own = sorted.filter((thread) => thread.projectId === projectId);
-    const read = sidebarDayList({ pages: [page("active", own, limit)], resolved: page("archived", own, limit), pinnedOnly: false, activeId, now: at });
+    const pages = ages(projectId) ? [page("active", own, limit)] : [];
+    const read = sidebarDayList({ pages, resolved: page("archived", own, limit), pinnedOnly: false, activeId, now: at });
     if (counted && !read.resolved.roots.length) return null;
     if (resolvedOpen.includes(projectId)) return { open: true, roots: read.resolved.roots, all: read.all, hasMore: read.resolved.hasMore, pending: false };
     return { open: false, roots: days.shown(days.resolved.roots, false).filter((root) => root.projectId === projectId), all: days.all, hasMore: false, pending: false };
@@ -94,6 +99,19 @@ describe("homeCalls", () => {
     expect(calls(allOpen)).toEqual(["t-pairing waiting @ t-pairing", "t-ledger failed @ t-ledger", "t-docs waiting @ t-docs", "t-phone failed @ t-phone", "t-slack unread @ t-slack"]);
     // Pinned's own unread row is not one of them; folded, a project's calls stand on its label.
     expect(calls([...allOpen, "project:website"]).slice(2, 4)).toEqual(["t-docs waiting @ project:website", "t-phone failed @ project:website"]);
+  });
+
+  it("names no parent for a sub thread's failure or unread result, nor counts it, but keeps the parent's row past Show N more, folded", () => {
+    const roots = Array.from({ length: 5 }, (_, index) => quiet(`q-${index}`, "website", 10 + index));
+    const below = (id: string, values: Partial<ThreadSummary>): ThreadSummary => ({ ...quiet(id, "website", 120), parentThreadId: "parent", parentRelation: "started", ...values });
+    const threads = [...roots, quiet("parent", "website", 100), below("failed", { session: { status: "error", message: null } }), below("unread", { unread: true })];
+    const listed = list(threads, { groups: [{ id: "website", name: "website" }] });
+    const shown = items(listed);
+    expect(groups(shown)).toEqual(["# website", "q-0", "q-1", "q-2", "q-3", "parent", "show 1 more"]);
+    expect(shown.find((item) => item.kind === "thread" && item.thread.id === "parent")).toMatchObject({ tree: { expanded: false, hasChildren: true } });
+    expect(homeCalls(shown, listed)).toEqual([]);
+    // Opened by the reader, each calls from its own row.
+    expect(groups(items(listed, { collapsed: ["thread-open:parent"] })).slice(5, 8)).toEqual(["parent", "failed", "unread"]);
   });
 });
 
@@ -263,6 +281,54 @@ describe("homeItems", () => {
     const stale: HomeList = { ...listed, resolved: (projectId) => (projectId === "immaculate" ? { open: true, roots: [tokens], all: listed.days.all, hasMore: false, pending: false } : null) };
     const keys = homeItems(stale, options(stale)).map((item) => item.key);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("a project's own way of listing its threads", () => {
+  /** Local noon, so a day back is yesterday wherever the tests run. */
+  const noon = new Date(2026, 9, 23, 12).getTime();
+  /** A quiet thread in `projectId` that last worked and started some minutes before noon. */
+  const started = (id: string, projectId: string, workedAgo: number, startedAgo: number): ThreadSummary => ({
+    ...quiet(id, projectId, 0),
+    lastActivityAt: noon - workedAgo * 60_000,
+    createdAt: noon - startedAgo * 60_000,
+  });
+  const website = (prefs?: HomeProject["prefs"]): HomeProject[] => [{ id: "website", name: "website", ...(prefs ? { prefs } : {}) }];
+  const shown = (threads: ThreadSummary[], prefs?: HomeProject["prefs"]) => items(list(threads, { at: noon, groups: website(prefs) }), { now: noon });
+
+  it("lists the newest started first, under the day each started, for a project that asks for that", () => {
+    const threads = [started("a", "website", 5, 3 * 1440), started("b", "website", 60, 10), started("c", "website", 30, 26 * 60)];
+    // By latest work every one is today's.
+    expect(groups(shown(threads))).toEqual(["# website", "a", "c", "b"]);
+    expect(groups(shown(threads, { threadOrder: "created" }))).toEqual(["# website", "b", "~ Yesterday", "c", "~ Previous 7 days", "a"]);
+  });
+
+  it("shows the four newest started, and Show N more reaches the next in that order", () => {
+    // Each started later than the one that worked after it, so the two orders run opposite ways.
+    const threads = Array.from({ length: 6 }, (_, index) => started(`s-${index}`, "website", 10 + index, 100 - index * 10));
+    const listed = list(threads, { at: noon, groups: website({ threadOrder: "created" }) });
+    expect(groups(items(listed, { now: noon }))).toEqual(["# website", "s-5", "s-4", "s-3", "s-2", "show 2 more"]);
+    const layout = homeLayout(listed, { now: noon, reached: [] }, null);
+    expect(groupRoots(listed, "website").map((root) => root.id)).toEqual(["s-5", "s-4", "s-3", "s-2", "s-1", "s-0"]);
+    expect(hiddenInGroup(listed, layout, "website")).toBe(2);
+    expect(moreRows(groupRoots(listed, "website"), layout.rows.get("website") ?? [])).toEqual(["s-1", "s-0"]);
+  });
+
+  it("keeps an old quiet thread in its project's rows, offering Resolve, for a project that resolves nothing by its age", () => {
+    const threads = [started("fresh", "website", 5, 5), started("old", "website", 3 * 1440, 3 * 1440)];
+    expect(groups(shown(threads))).toEqual(["# website", "fresh", "> Resolved folded"]);
+    const kept = shown(threads, { autoResolve: false });
+    // Nothing was put in its Resolved, so it has no door.
+    expect(groups(kept)).toEqual(["# website", "fresh", "~ Previous 7 days", "old"]);
+    const rows = (all: HomeItem[]) => all.flatMap((item) => (item.kind === "thread" ? [item.autoResolve] : []));
+    expect(rows(kept)).toEqual([false, false]);
+    expect(rows(shown(threads))).toEqual([undefined]);
+  });
+
+  it("tags a row by its group's project, under any id the project's threads carry", () => {
+    const listed = { ...list([started("cloud", "hosted-website", 5, 5)], { at: noon, groups: website({ autoResolve: false }) }), groupOf: new Map([["hosted-website", "website"]]) };
+    const row = homeItems(listed, options(listed, { now: noon })).find((item) => item.kind === "thread");
+    expect(row).toMatchObject({ thread: { id: "cloud" }, autoResolve: false });
   });
 });
 

@@ -1,8 +1,10 @@
 import {
   cachedListPage,
+  familiesToRead,
   moreRows,
   NEEDS_YOU_PAGE,
-  resolvedBefore,
+  projectPageGrows,
+  quietBeforeFor,
   sidebarDayList,
   sidebarGroupsGrow,
   sidebarSectionOpen,
@@ -12,11 +14,13 @@ import {
   useChildThreadPages,
   useSidebarNow,
   type ListLayout,
+  type NeedsYouFamilies,
+  type ProjectPage,
   type SidebarDayList,
   type SidebarFilter,
   type ThreadPage,
 } from "@openorc/client";
-import { WORKSPACE_ID, type RpcParams, type ThreadSummary } from "@openorc/protocol";
+import { WORKSPACE_ID, type ProjectThreadOrder, type ProjectThreadPrefs, type RpcParams, type ThreadSummary } from "@openorc/protocol";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc, useRpcs } from "../client";
@@ -24,7 +28,8 @@ import { NOT_FROM_PHONE } from "../connection/link-connection";
 import { projectChoices } from "../projects";
 import { macScope, spaceScope, type ListScope } from "../spaces/list-scope";
 import { useSpaces } from "../spaces/use-spaces";
-import { homeCalls, homeItems, homeLayout, type HomeList, type HomeOptions, type ProjectResolved } from "./home-items";
+import { useThreadPrefs } from "../thread/use-thread-prefs";
+import { groupRoots, hiddenInGroup, homeCalls, homeItems, homeLayout, type HomeList, type HomeOptions, type HomeProject, type ProjectResolved } from "./home-items";
 import { hiddenIn, MAC_SCOPE, ownershipIn, pruneHidden, useHomeFilter } from "./filter";
 import { pruneMissingFolds, toggleFold, toggleThreadChildren, useFolds } from "./folds";
 
@@ -65,14 +70,21 @@ export function useListScope() {
   return { projects, scope, key, inSpace: "spaceId" in scope.asks ? scope.asks : {}, failed: space !== null && spaceProjects.isError };
 }
 
-/** A read as the list shows it. `within` makes it one project's own, which holds the open thread only when it is that project's. */
-type ReadPage = (rows: readonly ThreadSummary[] | undefined, filter: SidebarFilter, shown: number, within?: string) => ThreadPage;
+/**
+ * A read as the list shows it. `within` makes it one project's own, which holds the open thread only when it is that
+ * project's; `order` is the order the read asked the Mac for, by latest work unless given.
+ */
+type ReadPage = (rows: readonly ThreadSummary[] | undefined, filter: SidebarFilter, shown: number, within?: string, order?: ProjectThreadOrder) => ThreadPage;
+
+/** Every id a thread may carry for a group's project, which its own reads ask by. */
+const idsIn = (groupOf: ReadonlyMap<string, string>, group: string) => [...groupOf].filter(([, key]) => key === group).map(([id]) => id);
 
 /**
  * Each project's Resolved. The host counts every project's, so one that holds none has no door; an older Mac that
  * cannot count keeps them all. One the reader opened is read for its project alone: the threads put there and, from the
  * project's own list, those quiet since before yesterday. That list reads on by itself until it reaches them; past
- * that the reader asks. A folded one keeps the open thread's tree from the list's own pages.
+ * that the reader asks. A project that keeps quiet threads in its rows has only what was put there, so its count asks
+ * for that alone and its own list is not read. A folded one keeps the open thread's tree from the list's own pages.
  */
 function useProjectResolved({
   scope,
@@ -84,6 +96,7 @@ function useProjectResolved({
   enabled,
   activeId,
   now,
+  prefsOf,
 }: {
   scope: Pick<ListScope, "groups" | "groupOf">;
   /** The space and whose threads in it, which a count asks by; nothing for the Mac alone. */
@@ -96,34 +109,39 @@ function useProjectResolved({
   enabled: boolean;
   activeId: string | undefined;
   now: number;
+  /** Each group's choices of how it lists its threads. */
+  prefsOf: (group: string) => ProjectThreadPrefs;
 }) {
   const cache = useQueryClient();
   const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
-  // Every id a thread may carry for a group's project, which its own reads ask by.
-  const idsOf = (group: string) => [...scope.groupOf].filter(([, key]) => key === group).map(([id]) => id);
+  const idsOf = (group: string) => idsIn(scope.groupOf, group);
   const groups = scope.groups.map((group) => group.id);
   const counts = useRpcs(
     "threads.resolvedCount",
-    groups.map((id) => ({ ...whose, projectIds: idsOf(id), quietBefore: resolvedBefore(now) })),
+    groups.map((id) => ({ ...whose, projectIds: idsOf(id), quietBefore: quietBeforeFor(prefsOf(id), now) })),
     { enabled, refetchInterval: 60_000 },
   );
   const opened = (id: string) => sidebarSectionOpen(collapsed, "project", id) && sidebarSectionOpen(collapsed, "resolved", id);
   const reading = enabled ? groups.filter(opened) : [];
-  const reads = (filter: SidebarFilter) => reading.map((id) => ({ ...listed, projectIds: idsOf(id), filter, limit: (limits[id] ?? THREAD_PAGE) + 1 }));
-  const [listParams, putParams] = [reads("active"), reads("archived")];
+  const listing = reading.filter((id) => prefsOf(id).autoResolve);
+  const reads = (ids: readonly string[], filter: SidebarFilter) => ids.map((id) => ({ ...listed, projectIds: idsOf(id), filter, limit: (limits[id] ?? THREAD_PAGE) + 1 }));
+  const [listParams, putParams] = [reads(listing, "active"), reads(reading, "archived")];
   const lists = useRpcs("threads.list", listParams, { refetchInterval: 60_000 });
   const puts = useRpcs("threads.list", putParams, { refetchInterval: 60_000 });
   const parts = new Map(
     reading.map((id, index) => {
       const limit = limits[id] ?? THREAD_PAGE;
+      const at = listing.indexOf(id);
       // While a longer page loads, each read keeps the last page it read, as the list's own does.
-      const kept = (queries: typeof lists, params: typeof listParams, filter: SidebarFilter) => {
-        const rows = queries[index]?.data;
-        const last = rows ? { rows, limit } : cachedListPage(cache, params[index]!);
+      const kept = (queries: typeof lists, params: typeof listParams, place: number, filter: SidebarFilter) => {
+        const rows = queries[place]?.data;
+        const last = rows ? { rows, limit } : cachedListPage(cache, params[place]!);
         return page(last?.rows, filter, last?.limit ?? limit, id);
       };
-      const own = sidebarDayList({ pages: [kept(lists, listParams, "active")], resolved: kept(puts, putParams, "archived"), pinnedOnly: false, activeId, now });
-      const pending = Boolean(lists[index]?.isPending || puts[index]?.isPending);
+      // With no list read, nothing grows by itself: the reader pages what was put there.
+      const pages = at === -1 ? [] : [kept(lists, listParams, at, "active")];
+      const own = sidebarDayList({ pages, resolved: kept(puts, putParams, index, "archived"), pinnedOnly: false, activeId, now });
+      const pending = Boolean(lists[at]?.isPending || puts[index]?.isPending);
       const part: ProjectResolved = { open: true, roots: own.resolved.roots, all: own.all, hasMore: own.resolved.hasMore, pending };
       return [id, { part, grows: !pending && sidebarGroupsGrow({ end: own.end, hasMore: own.hasMore, limit }) }];
     }),
@@ -146,6 +164,70 @@ function useProjectResolved({
     },
     showMore: (projectId: string) => more([projectId]),
   };
+}
+
+/**
+ * The own reads of the open projects that keep quiet threads in their rows, each in the project's order. The list's
+ * pages stop where Resolved starts, so such a project's older threads come from here, a page at a time as its "Show N
+ * more" nears the end of what was read (`more`).
+ */
+function useProjectPages({
+  groups,
+  groupOf,
+  listed,
+  page,
+  collapsed,
+  enabled,
+}: {
+  groups: readonly HomeProject[];
+  groupOf: ReadonlyMap<string, string>;
+  listed: RpcParams<"threads.list">;
+  page: ReadPage;
+  collapsed: readonly string[];
+  enabled: boolean;
+}) {
+  const cache = useQueryClient();
+  const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
+  const keeping = enabled ? groups.filter((group) => group.prefs?.autoResolve === false && sidebarSectionOpen(collapsed, "project", group.id)) : [];
+  const params = keeping.map((group) => ({ ...listed, projectIds: idsIn(groupOf, group.id), orderBy: group.prefs?.threadOrder ?? "activity", limit: (limits[group.id] ?? THREAD_PAGE) + 1 }));
+  const queries = useRpcs("threads.list", params, { refetchInterval: 60_000 });
+  const reads = keeping.map(({ id }, index) => {
+    const asked = params[index]!;
+    const limit = limits[id] ?? THREAD_PAGE;
+    // While a longer page loads, the read keeps the last page it read, as the list's own does.
+    const rows = queries[index]?.data;
+    const last = rows ? { rows, limit } : cachedListPage(cache, asked);
+    const read: ProjectPage = { projectIds: asked.projectIds, order: asked.orderBy, page: page(last?.rows, "active", last?.limit ?? limit, id, asked.orderBy) };
+    return { id, limit, read, pending: Boolean(queries[index]?.isPending) };
+  });
+  const more = useCallback((ids: readonly string[]) => setLimits((old) => ({ ...old, ...Object.fromEntries(ids.map((id) => [id, (old[id] ?? THREAD_PAGE) + THREAD_PAGE])) })), []);
+  return { reads, pending: reads.some((read) => read.pending), more };
+}
+
+/**
+ * The family of each thread that needs the person whose parent none of the list's `reads` holds, read by that thread's
+ * id, so it comes with its parent and the list draws it there. Until its read comes the thread waits rather than stand
+ * alone for a moment; a read that failed leaves it a thread of its own.
+ */
+function useNeedsYouFamilies(
+  listed: RpcParams<"threads.list">,
+  needsYou: ThreadPage,
+  reads: readonly (ThreadPage | undefined)[],
+  apart: (rows: ThreadSummary[] | undefined) => ThreadPage,
+): NeedsYouFamilies {
+  const ids = familiesToRead(needsYou, reads);
+  const queries = useRpcs(
+    "threads.list",
+    ids.map((id) => ({ ...listed, limit: 1, selectedId: id })),
+    { refetchInterval: 60_000 },
+  );
+  return new Map(
+    ids.flatMap((id, index): [string, ThreadPage | null][] => {
+      const query = queries[index];
+      if (query?.data) return [[id, apart(query.data)]];
+      return query?.isError ? [[id, null]] : [];
+    }),
+  );
 }
 
 /**
@@ -176,21 +258,32 @@ function useThreadList(connected: boolean, selectedId: string | undefined, colla
   const family = useSelectedFamily(selected, selected?.archivedAt ? "archived" : "active", listedIds, children, inSpace);
   const now = useSidebarNow();
   const groupOf = (projectId: string) => scope.groupOf.get(projectId) ?? projectId;
+  const prefsOf = useThreadPrefs();
+  // A group's choices are its Mac project's, by the Mac's id for it; one only OpenOrc Cloud has keeps the defaults.
+  const localOf = new Map(scope.localIds.map((id) => [groupOf(id), id]));
+  const groupPrefs = (group: string) => prefsOf(localOf.get(group) ?? group);
+  const groups: HomeProject[] = scope.groups.filter((group) => !hidden.includes(group.id)).map((group) => (group.cloud ? group : { ...group, prefs: groupPrefs(group.id) }));
   // A workspace the person unticked leaves the list, its pins and Resolved included, until it is ticked again.
   const inShown = <T extends readonly ThreadSummary[] | undefined>(rows: T): T => (hidden.length && rows ? rows.filter((row) => !hidden.includes(groupOf(row.projectId))) : rows) as T;
-  const page: ReadPage = (rows, filter, shown, within) => {
+  const page: ReadPage = (rows, filter, shown, within, order) => {
     const held = !within || (selected && groupOf(selected.projectId) === within) ? selected : null;
     const own = (family ?? []).filter((thread) => !within || groupOf(thread.projectId) === within);
     const fetchedRows = inShown(rows ? [...new Map([...rows, ...own].map((thread) => [thread.id, thread])).values()] : rows);
-    return sidebarThreadPage({ projectId: held?.projectId ?? WORKSPACE_ID, fetched: fetchedRows, selected: held, filter, limit: shown, now });
+    return sidebarThreadPage({ projectId: held?.projectId ?? WORKSPACE_ID, fetched: fetchedRows, selected: held, filter, limit: shown, now, order });
   };
   const pages = fetched.map((fetchedPage) => page(fetchedPage?.rows, "active", fetchedPage?.limit ?? limit));
   const apart = (rows: ThreadSummary[] | undefined) => sidebarThreadPage({ projectId: WORKSPACE_ID, fetched: inShown(rows), selected: null, filter: "active", limit: Number.MAX_SAFE_INTEGER, now });
   // The open thread's own page when it was put in Resolved, so its project holds it while its Resolved is folded.
   const resolvedPage = selected?.archivedAt ? page([], "archived", THREAD_PAGE) : undefined;
-  const days = sidebarDayList({ pages, pins: apart(pins.data), needsYou: apart(needsYou.data), resolved: resolvedPage, pinnedOnly, activeId: selectedId, now });
-  const groups = scope.groups.filter((group) => !hidden.includes(group.id));
-  const resolved = useProjectResolved({ scope: { groups, groupOf: scope.groupOf }, whose: { ...inSpace, ...owned }, listed, page, days, collapsed, enabled: !pinnedOnly, activeId: selectedId, now });
+  const own = useProjectPages({ groups, groupOf: scope.groupOf, listed, page, collapsed, enabled: !pinnedOnly });
+  const projectPages = own.reads.map((read) => read.read);
+  const autoResolves = (projectId: string) => groupPrefs(groupOf(projectId)).autoResolve;
+  const [pinPage, needsYouPage] = [apart(pins.data), apart(needsYou.data)];
+  // A sub thread that needs the person goes under its parent, from whichever read holds that parent or its family's.
+  const families = useNeedsYouFamilies(listed, needsYouPage, [pinPage, ...pages, ...projectPages.map((read) => read.page), resolvedPage], apart);
+  const days = sidebarDayList({ pages, pins: pinPage, needsYou: needsYouPage, families, resolved: resolvedPage, pinnedOnly, activeId: selectedId, now, autoResolves, projectPages });
+  const whose = { ...inSpace, ...owned };
+  const resolved = useProjectResolved({ scope: { groups, groupOf: scope.groupOf }, whose, listed, page, days, collapsed, enabled: !pinnedOnly, activeId: selectedId, now, prefsOf: groupPrefs });
   const list: HomeList = {
     days,
     names: scope.names,
@@ -209,6 +302,8 @@ function useThreadList(connected: boolean, selectedId: string | undefined, colla
     children,
     pending,
     limit,
+    /** The own reads of the projects that keep quiet threads in their rows, and whether any is still reading. */
+    projectReads: own,
     /** The list's next page. */
     showMore: () => setLimit((old) => old + THREAD_PAGE),
     /** The next page of a project's Resolved. */
@@ -236,7 +331,7 @@ function useHomeLayout(list: HomeList, now: number, ready: boolean): { layout: L
  */
 export function useHomeItems(connected: boolean, selected: Pick<HomeOptions, "selectedId"> = {}) {
   const collapsed = useFolds();
-  const { projects, lists, list, pinnedOnly, children, pending, limit, showMore, showMoreResolved } = useThreadList(connected, selected.selectedId, collapsed);
+  const { projects, lists, list, pinnedOnly, children, pending, limit, projectReads, showMore, showMoreResolved } = useThreadList(connected, selected.selectedId, collapsed);
   const foldedIds = threadFoldIds(collapsed);
   const folded = useRpcs(
     "threads.get",
@@ -254,7 +349,19 @@ export function useHomeItems(connected: boolean, selected: Pick<HomeOptions, "se
   }, [grows, limit, showMore]);
   const [opened, setOpened] = useOpening();
   const now = Date.now();
-  const { layout, reach } = useHomeLayout(list, now, !pending);
+  const { layout, reach } = useHomeLayout(list, now, !pending && !projectReads.pending);
+  // A project read apart reads on by itself while its "Show N more" nears the end of what it read. Keyed by each read's
+  // limit too, so a longer page the cache already holds still grows on.
+  const nearing = JSON.stringify(
+    projectReads.reads
+      .filter(({ id, limit, read, pending: reading }) => !reading && projectPageGrows({ hasMore: read.page.hasMore, hidden: hiddenInGroup(list, layout, id), limit }))
+      .map(({ id, limit }) => [id, limit]),
+  );
+  const { more: moreInProjects } = projectReads;
+  useEffect(() => {
+    const ids = (JSON.parse(nearing) as [string, number][]).map(([id]) => id);
+    if (ids.length) moreInProjects(ids);
+  }, [nearing, moreInProjects]);
   const options: HomeOptions = { now, pinnedOnly, collapsed, projectsFailed: connected && projects.isError, opened, layout, childLimits: children.limits, ...selected };
   const items = homeItems(list, options);
   return {
@@ -263,11 +370,8 @@ export function useHomeItems(connected: boolean, selected: Pick<HomeOptions, "se
     calls: homeCalls(items, list),
     showMore,
     showMoreResolved,
-    /** The next ten of a project's threads, the most recently active of those without a row. */
-    showMoreInGroup: (projectId: string) => {
-      const roots = list.days.rest.filter((root) => (list.groupOf.get(root.projectId) ?? root.projectId) === projectId);
-      reach(moreRows(roots, layout.rows.get(projectId) ?? []));
-    },
+    /** The next ten of a project's threads, the first in its order of those without a row. */
+    showMoreInGroup: (projectId: string) => reach(moreRows(groupRoots(list, projectId), layout.rows.get(projectId) ?? [])),
     showMoreChildren: children.showMore,
     toggleThread: (id: string, expanded: boolean) => toggleThreadChildren(id, expanded),
     /** Folds or opens a part of the list by its key; a part the reader opens rises its rows in. */

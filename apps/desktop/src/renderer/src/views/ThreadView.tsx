@@ -2,6 +2,7 @@ import { useSpaceThread, useUnavailableThread } from "../lib/space-queries";
 import { isSubagentThread } from "@openorc/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Conversation } from "../components/Conversation";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ThreadHeader, ThreadHeaderPlaceholder } from "../components/ThreadHeader";
 import { ClaudeAccountScope } from "../lib/claude-account";
 import { useRpc, useRpcMutation } from "../lib/client";
@@ -9,6 +10,7 @@ import { useConversationPlans } from "../lib/conversation-plans";
 import { useLayout } from "../lib/layout";
 import { useReadWhileShown } from "../lib/read-while-shown";
 import { useRouter } from "../lib/router";
+import { ThreadFailure } from "./ThreadFailure";
 import { UnavailableThread } from "./UnavailableThread";
 
 interface ThreadViewProps {
@@ -19,7 +21,16 @@ interface ThreadViewProps {
   onClose?: () => void;
 }
 
+/** Each pane fails on its own, and tries again when it is given another thread. */
 export function ThreadView(props: ThreadViewProps) {
+  return (
+    <ErrorBoundary where="thread" resetKeys={[props.threadId]} fallback={(failure) => <ThreadFailure failure={failure} first={props.first} last={props.last} onClose={props.onClose} />}>
+      <ThreadPane {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function ThreadPane(props: ThreadViewProps) {
   const unavailable = useUnavailableThread(props.threadId);
   return unavailable ? <UnavailableThread title={unavailable.title} first={props.first} last={props.last} onClose={props.onClose} /> : <AccessibleThread {...props} />;
 }

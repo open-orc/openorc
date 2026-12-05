@@ -10,6 +10,7 @@ function sendHandler(error?: Error) {
   vi.spyOn(runs, "get").mockReturnValue({ id: "run-1", threadId: "thread-1" } as Run);
   const sent: string[] = [];
   const queued: unknown[][] = [];
+  const order: string[] = [];
   const handlers = createRunsHandlers({
     db: {} as Db,
     dataDir: "/tmp",
@@ -17,6 +18,7 @@ function sendHandler(error?: Error) {
       send: async (_runId: string, text: string) => {
         if (error) throw error;
         sent.push(text);
+        order.push("send");
       },
     } as never,
     threadService: {
@@ -24,10 +26,25 @@ function sendHandler(error?: Error) {
         queued.push(args);
         return [];
       },
+      reopenForMessage: (threadId: string) => order.push(`reopen ${threadId}`),
+      continueThread: async (threadId: string) => {
+        order.push(`continue ${threadId}`);
+        return { id: "run-2", threadId } as Run;
+      },
     } as never,
   });
-  return { send: handlers["runs.send"], sent, queued };
+  return { send: handlers["runs.send"], start: handlers["runs.start"], sent, queued, order };
 }
+
+it("brings a resolved thread back before the person's message goes in, by the next turn or into the running one", async () => {
+  const resting = sendHandler();
+  await resting.start({ threadId: "thread-1", agent: "codex", model: undefined, mode: "act", permissionMode: "trusted", prompt: "One more thing" } as never);
+  expect(resting.order).toEqual(["reopen thread-1", "continue thread-1"]);
+
+  const live = sendHandler();
+  await live.send({ runId: "run-1", text: "Go on." });
+  expect(live.order).toEqual(["reopen thread-1", "send"]);
+});
 
 it("holds a message in the queue when the running turn can't take one now, such as while it waits on an approval", async () => {
   const run = sendHandler(new LiveInputUnavailable("Wait for the turn to finish."));

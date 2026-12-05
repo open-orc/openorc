@@ -70,7 +70,7 @@ interface TaskMutation {
 /** Where a task's work happens, and how a conversation receives a follow-up message. */
 export interface ReviewConversations {
   executionThreadFor(taskId: string): { id: string } | null;
-  queueFollowUp(input: { threadId: string; text: string; requestKey: string }): { messageId: string };
+  queueFollowUp(input: { threadId: string; text: string; requestKey: string; origin: "person" }): { messageId: string };
 }
 export interface ReviewOptions {
   /** Where exported patches are written. */
@@ -515,7 +515,7 @@ export class ReviewService {
       const labeled = this.labeledTasks(scope.taskId, selected);
       if (labeled.some((task) => task.status === "archived")) throw new Error(REVIEW_COMMENT_ERRORS.archivedTask);
       // A repeat is answered by the links above, so every send gets a new key: a message removed from the queue must not answer the next send.
-      const { messageId } = conversations.queueFollowUp({ threadId: input.threadId, text: this.formatComments(selected), requestKey: `review:${randomUUID()}` });
+      const { messageId } = conversations.queueFollowUp({ threadId: input.threadId, text: this.formatComments(selected), requestKey: `review:${randomUUID()}`, origin: "person" });
       comments.markQueued(this.db, input.commentIds, { threadId: input.threadId, messageId });
       // Feedback on a task's work reopens that task, as starting it would.
       const reopened = labeled.filter((task) => task.status !== "in_progress");

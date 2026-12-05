@@ -160,3 +160,42 @@ it("shows a change before the host answers, and puts it back with the host's rea
   expect(await within(section()).findByRole("alert")).toMatchObject({ textContent: "One of these Claude accounts is no longer available. Choose again." });
   expect(box("Personal")).toMatchObject({ checked: false });
 });
+
+const threads = () => screen.getByRole("region", { name: "Threads" });
+const threadSaves = () => mocks.call.mock.calls.filter(([method]) => method === "projects.updateSettings").map(([, params]) => params.settings as Partial<Project["settings"]>);
+
+it("sets how the sidebar lists the project's threads, saving each change at once and only that change", async () => {
+  mount();
+  const sort = await within(await screen.findByRole("region", { name: "Threads" })).findByRole("combobox", { name: "Sort threads" });
+  expect(sort).toMatchObject({ value: "activity" });
+  const resolve = within(threads()).getByRole("switch", { name: /^Resolve quiet threads/ });
+  const keep = within(threads()).getByRole("switch", { name: /^Keep resolved threads resolved/ });
+  expect(within(threads()).getByText("Threads with no new work since before yesterday move to Resolved.")).toBeTruthy();
+  expect(within(threads()).getByText("Work from agents and automations leaves them in Resolved. A message you send brings one back.")).toBeTruthy();
+  expect([resolve, keep]).toMatchObject([{ checked: true }, { checked: false }]);
+  fireEvent.change(sort, { target: { value: "created" } });
+  await waitFor(() => expect(threadSaves()).toEqual([{ threadOrder: "created" }]));
+  await waitFor(() => expect(resolve).toMatchObject({ disabled: false }));
+  fireEvent.click(resolve);
+  await waitFor(() => expect(threadSaves().at(-1)).toEqual({ autoResolve: false }));
+  await waitFor(() => expect(keep).toMatchObject({ disabled: false }));
+  fireEvent.click(keep);
+  await waitFor(() => expect(threadSaves().at(-1)).toEqual({ keepResolved: true }));
+  await waitFor(() => expect(keep).toMatchObject({ disabled: false }));
+  expect([sort, resolve, keep]).toMatchObject([{ value: "created" }, { checked: false }, { checked: true }]);
+  expect(project.settings).toMatchObject({ threadOrder: "created", autoResolve: false, keepResolved: true });
+});
+
+it("shows a thread choice before the host answers, and puts it back with the host's reason when refused", async () => {
+  project.settings.autoResolve = false;
+  mount();
+  const resolve = await within(await screen.findByRole("region", { name: "Threads" })).findByRole("switch", { name: /^Resolve quiet threads/ });
+  expect(resolve).toMatchObject({ checked: false });
+  refuse = "Project not found.";
+  release = () => {};
+  fireEvent.click(resolve);
+  await waitFor(() => expect(resolve).toMatchObject({ checked: true, disabled: true }));
+  act(() => release?.());
+  expect(await within(threads()).findByRole("alert")).toMatchObject({ textContent: "Project not found." });
+  expect(resolve).toMatchObject({ checked: false });
+});

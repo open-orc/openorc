@@ -3,6 +3,7 @@ import type { QueuedMessage, Run, Thread, ThreadMessage } from "@openorc/protoco
 import { randomUUID } from "node:crypto";
 import type { Logger } from "../transport.js";
 import type { RunService } from "./runs.js";
+import { staysResolved, type MessageOrigin } from "./thread-keep-resolved.js";
 import type { ThreadService } from "./threads.js";
 
 type ContinueThreadInput = Parameters<ThreadService["continueThread"]>[1];
@@ -63,14 +64,17 @@ export class ThreadMessageQueue {
 
   /* Queue */
 
-  /** Accept once, durably. Provider delivery is a separate, recoverable step. */
-  queueFollowUp(input: { threadId: string; text: string; attachments?: string[]; requestKey: string }): { messageId: string } {
+  /**
+   * Accept once, durably. Provider delivery is a separate, recoverable step. `origin` says whether the person wrote it:
+   * work they did not write waits in a thread its project keeps resolved, and is delivered once they reopen it.
+   */
+  queueFollowUp({ origin, ...input }: { threadId: string; text: string; attachments?: string[]; requestKey: string; origin: MessageOrigin }): { messageId: string } {
     if (this.closing) throw new Error("OpenOrc is closing.");
     this.rejectRetiredThread(input.threadId);
     const thread = this.thread(input.threadId);
     if ((!input.text.trim() && !input.attachments?.length) || !input.requestKey.trim()) throw new Error("A message and request key are required.");
-    // A message brings a resolved thread back.
-    if (thread.archivedAt !== null) threads.reopen(this.db, thread.id);
+    // A message brings a resolved thread back, unless the person did not write it and its project keeps it resolved.
+    if ((origin === "person" || !this.staysResolved(thread.id)) && thread.archivedAt !== null) this.reopen(thread.id);
     const message = threadQueue.enqueue(this.db, { ...input, attachments: input.attachments ?? [] });
     this.invalidate(["threads", `thread:${thread.id}`]);
     // Let the caller finish linking its durable receipt before attempting delivery.
@@ -78,9 +82,38 @@ export class ThreadMessageQueue {
     return { messageId: message.id };
   }
 
+  /** A message the person wrote. */
   queue(id: string, text: string, attachments: string[] = [], requestKey: string = randomUUID()): QueuedMessage[] {
-    this.publicQueueFollowUp({ threadId: id, text, attachments, requestKey });
+    this.publicQueueFollowUp({ threadId: id, text, attachments, requestKey, origin: "person" });
     return threadQueue.list(this.db, id);
+  }
+
+  /** OpenOrc's own message, such as an automation's or a board column's, which the person did not write. */
+  queueAutomatic(id: string, text: string): QueuedMessage[] {
+    this.publicQueueFollowUp({ threadId: id, text, requestKey: randomUUID(), origin: "automatic" });
+    return threadQueue.list(this.db, id);
+  }
+
+  /** Whether work the person did not write leaves this thread in Resolved (thread-keep-resolved.ts). */
+  staysResolved(id: string): boolean {
+    return staysResolved(this.db, id, { pending: () => this.runs.pending(), invalidate: this.invalidate });
+  }
+
+  /** What the person writes brings a resolved thread back, whichever way it goes in, as a queued message does. */
+  reopenForMessage(id: string): void {
+    this.rejectRetiredThread(id);
+    if (this.thread(id).archivedAt === null) return;
+    this.reopen(id);
+    this.invalidate(["threads", `thread:${id}`]);
+  }
+
+  /**
+   * Brings a thread back from Resolved with the threads resolved along with it. A message held in one of those while
+   * it was there, such as an automation's in a project that keeps resolved threads resolved, goes out now; the caller
+   * sees to the thread's own queue.
+   */
+  reopen(id: string): void {
+    for (const under of threads.reopen(this.db, id)) void Promise.resolve().then(() => this.drainQueue(under));
   }
 
   recoverQueue(): void {
@@ -111,7 +144,7 @@ export class ThreadMessageQueue {
   async sendQueued(id: string, messageId: string): Promise<QueuedMessage[]> {
     this.rejectRetiredThread(id);
     const thread = this.thread(id);
-    if (thread.archivedAt !== null) threads.reopen(this.db, id);
+    if (thread.archivedAt !== null) this.reopen(id);
     const item = threadQueue.list(this.db, id).find((message) => message.id === messageId);
     if (!item) throw new Error("That queued message is gone.");
     if (item.state === "delivering" || this.draining.has(id)) throw new Error("A queued message is being delivered.");
@@ -209,15 +242,18 @@ export class ThreadMessageQueue {
    * A message into a thread from the outside: another thread, or the user relaying between them. Unprompted, it is
    * OpenOrc's own: a nudge the agent reads and the transcript does not show, such as an Orcling waking up, or a message
    * from another Orcling that the transcript shows under its own id. Either way the turn is quiet unless the agent answers.
+   * A resolved thread takes none. Unless the person relays it, a thread its project keeps resolved is checked by its age
+   * first, so an agent's message is refused there too rather than bringing it back.
    */
   async send(
     id: string,
     text: string,
     from: Thread | null,
-    { unprompted = false, record = !unprompted, messageId }: { unprompted?: boolean; record?: boolean; messageId?: string } = {},
+    { unprompted = false, record = !unprompted, messageId, origin = "automatic" }: { unprompted?: boolean; record?: boolean; messageId?: string; origin?: MessageOrigin } = {},
   ): Promise<void> {
+    const kept = origin === "automatic" && this.staysResolved(id);
     const thread = this.thread(id);
-    if (thread.archivedAt) throw new Error("the thread is resolved");
+    if (kept || thread.archivedAt) throw new Error("the thread is resolved");
     const body = from ? `${sender(this.db, from)}:\n\n${text}` : text;
     await this.deliver(thread, body, "system", [], { recordPrompt: record, unprompted, ...(messageId ? { messageId } : {}) });
     audit.record(this.db, { actor: messageActor(from, unprompted), action: "thread.message", resourceType: "thread", resourceId: id, metadata: { from: from?.id ?? null } });

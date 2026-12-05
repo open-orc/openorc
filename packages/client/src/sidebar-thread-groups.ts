@@ -1,4 +1,5 @@
-import type { ThreadSummary } from "@openorc/protocol";
+import type { ProjectThreadOrder, ThreadSummary } from "@openorc/protocol";
+import { rootOrder } from "./sidebar-list.js";
 import { threadWaitsOnYou } from "./thread-row.js";
 import { threadChildren, threadTreeActivity, threadTreeRoot, threadTreeRows, visibleThreadForest } from "./thread-tree.js";
 
@@ -13,35 +14,28 @@ export function threadListParams(projectId: string, filter: SidebarFilter, shown
   return { projectId, filter, limit: shown + 1, includeChildren: true };
 }
 
-/** One read of a list as the sidebar shows it: the whole fetched family, and its roots split into pinned, the rest and snoozed. */
-export type ThreadPage = { list: ThreadSummary[]; pinned: ThreadSummary[]; rest: ThreadSummary[]; snoozed: ThreadSummary[]; hasMore: boolean };
-
 /**
- * The read of threads that need the person, without the sub threads whose parent the list already holds. Such a thread
- * stays under its parent there, behind the parent's own page; read alone it would be drawn as a thread of its own.
- * One whose parent needs the person too keeps its place under it, and one whose parent the list does not hold stands
- * by itself, as it does in the list.
+ * One read of a list as the sidebar shows it: the whole fetched family, and its roots split into pinned, the rest and
+ * snoozed. `parents` holds, by a root's id, the parent of each sub thread the read stood as a root only because it did
+ * not read that parent, as a read of the threads that need the person does: another read may hold the parent.
  */
-export function needingAlone(needsYou: readonly ThreadSummary[] | undefined, listed: readonly ThreadSummary[]): ThreadSummary[] | undefined {
-  if (!needsYou) return undefined;
-  const held = new Set(listed.map((thread) => thread.id));
-  const kept = new Map(needsYou.map((thread) => [thread.id, thread]));
-  // A thread left under its parent takes what hangs below it along.
-  for (let left = true; left;) {
-    left = false;
-    for (const thread of kept.values()) {
-      if (!thread.parentThreadId || kept.has(thread.parentThreadId)) continue;
-      if (!held.has(thread.parentThreadId) && needsYou.every((other) => other.id !== thread.parentThreadId)) continue;
-      kept.delete(thread.id);
-      left = true;
-    }
+export type ThreadPage = { list: ThreadSummary[]; pinned: ThreadSummary[]; rest: ThreadSummary[]; snoozed: ThreadSummary[]; hasMore: boolean; parents?: ReadonlyMap<string, string> };
+
+/** The parent each of the listed roots has outside the read it came from, by the root's id. */
+function parentsNotRead(list: readonly ThreadSummary[], fetched: readonly ThreadSummary[]): ReadonlyMap<string, string> {
+  const read = new Map(fetched.map((thread) => [thread.id, thread]));
+  const parents = new Map<string, string>();
+  for (const thread of list) {
+    const parent = thread.parentThreadId ? null : read.get(thread.id)?.parentThreadId;
+    if (parent && !read.has(parent)) parents.set(thread.id, parent);
   }
-  return needsYou.filter((thread) => kept.has(thread.id));
+  return parents;
 }
 
 /**
  * One project's fetched page, with the active thread kept visible even when it falls outside that page. Hidden
- * threads, such as Orclings' own conversations listed apart, are left out.
+ * threads, such as Orclings' own conversations listed apart, are left out. `order` "created" keeps a read by when
+ * threads started in that order, as the host paged it, so the page is whole down to its last root.
  */
 export function sidebarThreadPage({
   projectId,
@@ -51,6 +45,7 @@ export function sidebarThreadPage({
   limit,
   now,
   hidden,
+  order,
 }: {
   projectId: string;
   fetched: readonly ThreadSummary[] | undefined;
@@ -59,16 +54,14 @@ export function sidebarThreadPage({
   limit: number;
   now: number;
   hidden?: ReadonlySet<string>;
+  order?: ProjectThreadOrder;
 }): ThreadPage {
   const archived = filter === "archived";
-  const all = visibleThreadForest(
-    (fetched ?? []).filter((thread) => !thread.teamInstanceId),
-    archived,
-    now,
-    hidden,
-  );
+  const source = (fetched ?? []).filter((thread) => !thread.teamInstanceId);
+  const all = visibleThreadForest(source, archived, now, hidden);
   const roots = all.filter((thread) => !thread.parentThreadId);
-  if (!archived && all.some((thread) => thread.parentThreadId))
+  if (order === "created") roots.sort(rootOrder("created", all));
+  else if (!archived && all.some((thread) => thread.parentThreadId))
     roots.sort((a, b) => Number(Boolean(b.pinnedAt)) - Number(Boolean(a.pinnedAt)) || threadTreeActivity(b, all) - threadTreeActivity(a, all));
   const shown = roots.slice(0, limit);
   if (selected && !selected.teamInstanceId && !hidden?.has(selected.id) && selected.projectId === projectId && archived === !!selected.archivedAt) {
@@ -90,7 +83,7 @@ export function sidebarThreadPage({
   const snoozed = archived ? [] : shown.filter((thread) => thread.snoozedUntil && thread.snoozedUntil > now);
   const pinned = archived ? [] : shown.filter((thread) => thread.pinnedAt && !snoozed.includes(thread));
   const rest = shown.filter((thread) => !pinned.includes(thread) && !snoozed.includes(thread));
-  return { list, pinned, rest, snoozed, hasMore: roots.length > limit };
+  return { list, pinned, rest, snoozed, hasMore: roots.length > limit, parents: parentsNotRead(list, source) };
 }
 
 /** A part of a project's list that folds: the project itself, its pinned threads, its snoozed threads, or its resolved ones. */

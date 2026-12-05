@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { TaskButton } from "./domain.js";
+import { ProjectSettings, TaskButton, projectThreadPrefs } from "./domain.js";
 import { projectRpcParams } from "./projects.js";
 
 const settings = projectRpcParams["projects.updateSettings"];
@@ -30,4 +30,23 @@ it("takes task buttons with their own model and account, or without one as saved
   expect(TaskButton.parse({ ...review, mode: "autonomous" }).mode).toBe("autonomous");
   expect(() => TaskButton.parse({ ...review, mode: "act-now" })).toThrow();
   expect(() => TaskButton.parse({ ...review, choice: { ...choice, orclingId: "o" } })).toThrow();
+});
+
+it("takes how a project keeps its threads, one key at a time, and refuses an order it does not know", () => {
+  expect(settings.parse({ id: "p", settings: { autoResolve: false } }).settings).toEqual({ autoResolve: false });
+  expect(settings.parse({ id: "p", settings: { threadOrder: "created" } }).settings).toEqual({ threadOrder: "created" });
+  expect(settings.parse({ id: "p", settings: { keepResolved: true, threadOrder: "activity" } }).settings).toEqual({ keepResolved: true, threadOrder: "activity" });
+  expect(() => settings.parse({ id: "p", settings: { threadOrder: "name" } })).toThrow();
+  expect(() => settings.parse({ id: "p", settings: { autoResolve: "no" } })).toThrow();
+});
+
+it("reads thread preferences a project never saved as before they existed", () => {
+  const defaults = { autoResolve: true, threadOrder: "activity", keepResolved: false };
+  expect(projectThreadPrefs(undefined)).toEqual(defaults);
+  expect(projectThreadPrefs(null)).toEqual(defaults);
+  // A project row an older host wrote, with none of the keys.
+  const saved = ProjectSettings.parse({ setupScript: null, worktreeInclude: [], branchPrefix: "", detectedConfigs: [], claudeAccounts: null });
+  expect(projectThreadPrefs(saved)).toEqual(defaults);
+  expect(projectThreadPrefs({ ...saved, autoResolve: false, threadOrder: "created", keepResolved: true })).toEqual({ autoResolve: false, threadOrder: "created", keepResolved: true });
+  expect(projectThreadPrefs({ keepResolved: true })).toEqual({ ...defaults, keepResolved: true });
 });

@@ -1,8 +1,10 @@
 import {
   callsThePerson,
   listLayout,
+  orderRoots,
   projectDaySections,
   projectRows,
+  quietRoot,
   rootStatuses,
   SIDEBAR_LIST,
   sidebarFoldKey,
@@ -14,10 +16,13 @@ import {
   type ThreadStatus,
   type ThreadTreeRow,
 } from "@openorc/client";
-import { WORKSPACE_ID, type ThreadSummary } from "@openorc/protocol";
+import { WORKSPACE_ID, type ProjectThreadPrefs, type ThreadSummary } from "@openorc/protocol";
 
-/** A project as its group heads Home's list: the key every id of it maps to, its name, and whether only OpenOrc Cloud has it. */
-export type HomeProject = { id: string; name: string; cloud?: true };
+/**
+ * A project as its group heads Home's list: the key every id of it maps to, its name, and whether only OpenOrc Cloud has
+ * it. `prefs`: how it lists its threads, from its Mac project's settings; missing, as for a cloud project, the defaults.
+ */
+export type HomeProject = { id: string; name: string; cloud?: true; prefs?: Partial<ProjectThreadPrefs> };
 
 /**
  * A project's Resolved as its group ends with it: folded, only the open thread's tree when that one is resolved; open,
@@ -71,10 +76,14 @@ export type HomeItem =
   | { kind: "project"; key: string; project: HomeProject; open: boolean; waiting: number; working?: true; offline?: true; room?: HeadingRoom }
   /**
    * `project` is the name a root row's label says, outside its project's group; rows in their group, and sub threads,
-   * say none. `cloudLabel` when its group's label wears the cloud already. `arriving` rises it in.
+   * say none. `cloudLabel` when its group's label wears the cloud already. `arriving` rises it in. `autoResolve` false
+   * when its project keeps quiet threads in its rows, so an old one still offers Resolve.
    */
-  | { kind: "thread"; key: string; thread: ThreadSummary; tree: ThreadTreeRow; project: string | null; arriving: boolean; cloudLabel?: true }
-  /** The day a project's rows under it last worked: Yesterday, or Earlier. Today's rows lead with none. */
+  | { kind: "thread"; key: string; thread: ThreadSummary; tree: ThreadTreeRow; project: string | null; arriving: boolean; cloudLabel?: true; autoResolve?: false }
+  /**
+   * When a project's rows under it last worked: Yesterday, the previous 7 days, the previous 30, or a calendar month.
+   * Today's rows lead with none.
+   */
   | { kind: "day"; key: string; label: string }
   /** The last part of an open project's group: its Resolved, folded until the reader opens it. */
   | { kind: "resolved"; key: string; projectId: string; open: boolean }
@@ -108,28 +117,42 @@ export interface HomeOptions {
   selectedId?: string;
 }
 
-/** A project's threads' roots, the most recently active first, as the day list orders them. */
+/** A project's threads' roots in its order: by latest work, as the day list orders them, or the newest started first. */
 type Group = { project: HomeProject; roots: ThreadSummary[] };
 
 /** The roots in their projects' groups, in the space's order. A root of a project the space does not name is left out. */
 function groupsOf(list: HomeList): Group[] {
   const byGroup = new Map<string, ThreadSummary[]>(list.groups.map((project) => [project.id, []]));
   for (const root of list.days.rest) byGroup.get(list.groupOf.get(root.projectId) ?? root.projectId)?.push(root);
-  return list.groups.map((project) => ({ project, roots: byGroup.get(project.id) ?? [] }));
+  return list.groups.map((project) => {
+    const roots = byGroup.get(project.id) ?? [];
+    return { project, roots: project.prefs?.threadOrder === "created" ? orderRoots(roots, list.days.all, "created") : roots };
+  });
+}
+
+/** A project's roots in its group, in the project's order, which "Show N more" reaches down. */
+export function groupRoots(list: HomeList, projectId: string): ThreadSummary[] {
+  return groupsOf(list).find((group) => group.project.id === projectId)?.roots ?? [];
 }
 
 /** The open thread's tree among the roots, which a folded group still shows, as the sidebar keeps where you are. */
 const holding = (list: HomeList) => new Set(list.days.shown(list.days.rest, false).map((root) => root.id));
 
+/** How many roots an open project's group holds past the rows it shows: the count its "Show N more" says. */
+export function hiddenInGroup(list: HomeList, layout: ListLayout, projectId: string): number {
+  const rows = new Set(layout.rows.get(projectId) ?? []);
+  return groupRoots(list, projectId).filter((root) => !rows.has(root.id)).length;
+}
+
 /**
- * Which rows each project shows and the order of the projects, as the desktop's sidebar keeps them: a project's four
- * most recently active threads and every one that is not quiet, plus those `reached` by "Show N more" and the open
- * thread's; the projects in the order the day first found them, one added since on top. `previous` is the layout of the
- * last read, null at first.
+ * Which rows each project shows and the order of the projects, as the desktop's sidebar keeps them: a project's first
+ * four threads in its order and every one that is not quiet (a tree with a sub thread that failed or holds a result
+ * not read yet among them, folded all the same), plus those `reached` by "Show N more" and the open thread's; the
+ * projects in the order the day first found them, one added since on top. `previous` is the layout of the last read,
+ * null at first.
  */
 export function homeLayout(list: HomeList, { now, reached }: { now: number; reached: readonly string[] }, previous: ListLayout | null): ListLayout {
-  const statuses = rootStatuses(list.days.rest, list.days.all);
-  return listLayout(previous, { groups: groupsOf(list), quiet: (root) => !statuses.get(root.id), now, held: false, own: [...reached, ...holding(list)] });
+  return listLayout(previous, { groups: groupsOf(list), quiet: quietRoot(list.days.all), now, held: false, own: [...reached, ...holding(list)] });
 }
 
 /** Whether OpenOrc Cloud reaches none of a cloud project's threads now, as each one's row would dim its own cloud. */
@@ -143,6 +166,8 @@ function treeRows(
   { named, arriving, cloudLabel = false, all = list.days.all }: { named: boolean; arriving: boolean; cloudLabel?: boolean; all?: readonly ThreadSummary[] },
 ): HomeItem[] {
   const trees = threadTreeRows(roots, all, options.collapsed, options.selectedId ? [options.selectedId] : [], options.childLimits);
+  const keeping = new Set(list.groups.filter((group) => group.prefs?.autoResolve === false).map((group) => group.id));
+  const keeps = (thread: ThreadSummary) => keeping.has(list.groupOf.get(thread.projectId) ?? thread.projectId);
   const items: HomeItem[] = [];
   const pages: ThreadTreeRow[] = [];
   const end = () => {
@@ -152,7 +177,16 @@ function treeRows(
   for (const tree of trees) {
     while (pages.length && pages.at(-1)!.depth >= tree.depth) end();
     const project = named && !tree.depth ? (list.names.get(tree.thread.projectId) ?? null) : null;
-    items.push({ kind: "thread", key: tree.thread.id, thread: tree.thread, tree, project, arriving, ...(cloudLabel ? { cloudLabel: true as const } : {}) });
+    items.push({
+      kind: "thread",
+      key: tree.thread.id,
+      thread: tree.thread,
+      tree,
+      project,
+      arriving,
+      ...(cloudLabel ? { cloudLabel: true as const } : {}),
+      ...(keeps(tree.thread) ? { autoResolve: false as const } : {}),
+    });
     if (tree.expanded && tree.hiddenChildren) pages.push(tree);
   }
   while (pages.length) end();
@@ -180,10 +214,10 @@ function partItems({ part, label, roots, more }: Part, list: HomeList, options: 
 
 /**
  * An open project's rows by the days they last worked, as the desktop's sidebar files them: today's lead with no
- * label, each later day under its own.
+ * label, each later day under its own. A project that lists its threads by when they started files them by that day.
  */
 function dayItems(project: HomeProject, rows: readonly ThreadSummary[], list: HomeList, options: HomeOptions, drawn: { arriving: boolean; cloudLabel: boolean }): HomeItem[] {
-  return projectDaySections(rows, list.days.all, options.now).flatMap(({ day, label, roots }) => [
+  return projectDaySections(rows, list.days.all, options.now, project.prefs?.threadOrder).flatMap(({ day, label, roots }) => [
     ...(label ? [{ kind: "day", key: `day:${project.id}:${day}`, label } as const] : []),
     ...treeRows(roots, list, options, { named: false, ...drawn }),
   ]);
@@ -250,7 +284,8 @@ function groupItems(list: HomeList, options: HomeOptions): HomeItem[] {
 /**
  * Home, as the desktop's sidebar lists threads: pinned threads first, then each project's group, its rows by the day
  * they last worked and its own Resolved at its end, which holds what was put there and everything quiet since before
- * yesterday, then snoozed threads. Under the pinned filter, the pins alone.
+ * yesterday (only what was put there, for a project that keeps quiet threads in its rows), then snoozed threads. Under
+ * the pinned filter, the pins alone.
  */
 export function homeItems(list: HomeList, options: HomeOptions): HomeItem[] {
   const { days } = list;
@@ -281,7 +316,8 @@ export type HomeCall = { id: string; title: string; status: ThreadStatus; anchor
 
 /**
  * What calls the person in the projects' groups (a question, a failure or a result not yet read), in the list's order:
- * each by its row, or by its project's label while the project is folded, as the desktop's edge lines read them.
+ * each by its row, or by its project's label while the project is folded, as the desktop's edge lines read them. A
+ * root is named for its own call or a question in its tree, never for a sub thread's failure or unread result.
  */
 export function homeCalls(items: readonly HomeItem[], list: HomeList): HomeCall[] {
   const byProject = new Map(groupsOf(list).map((group) => [group.project.id, group.roots]));

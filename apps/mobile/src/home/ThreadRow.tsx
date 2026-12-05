@@ -29,7 +29,7 @@ import { SwipeRow } from "../ui/SwipeRow";
 import { SweepText } from "../ui/SweepText";
 import { useCloudOutOfReach } from "../spaces/cloud-reach";
 import { markThreadOpening } from "../thread/perf-probe";
-import { threadMenu, threadSwipes } from "../thread/thread-actions";
+import { NO_PANELS, threadMenu, threadSwipes } from "../thread/thread-actions";
 import { rowMenu } from "../thread/ThreadMenu";
 import { useSnoozeClock } from "../thread/snooze-clock";
 import { useThreadActions } from "../thread/use-thread-actions";
@@ -161,6 +161,7 @@ export const ThreadRow = memo(
     tree,
     motion = STILL,
     cloudLabel = false,
+    autoResolve = true,
     onFold,
     shown = false,
   }: {
@@ -170,6 +171,8 @@ export const ThreadRow = memo(
     tree?: ThreadTreeRow;
     /** Its group's label wears the cloud, so its row need not. */
     cloudLabel?: boolean;
+    /** False when its project keeps quiet threads in its rows, so an old one still offers Resolve. */
+    autoResolve?: boolean;
     motion?: RowMotion;
     /** Opens or folds a parent's sub threads: its id, and whether to open them. */
     onFold?: (id: string, open: boolean) => void;
@@ -194,7 +197,7 @@ export const ThreadRow = memo(
     const where = cloud?.spoken ?? [project, place.label].filter(Boolean).join(" · ");
     const facts = menuFacts(thread, where);
     const detail = rowFacts(thread, { now: useSidebarNow(), ...(project ? { project } : {}) }).detail;
-    const swipes = threadSwipes(thread);
+    const swipes = threadSwipes(thread, Date.now(), { autoResolve });
     const leading: SwipeAction | undefined = isSubagentThread(thread) ? undefined : { label: swipes.leading.label, tone: "review", run: () => actions.save(swipes.leading.patch) };
     const trailing: SwipeAction | undefined = swipes.trailing ? { label: swipes.trailing.label, tone: "accent", run: () => actions.save(swipes.trailing!.patch) } : undefined;
     const label = rowLabel(
@@ -229,7 +232,7 @@ export const ThreadRow = memo(
                   {lines}
                 </ListPressable>
               </Link.Trigger>
-              {rowMenu(threadMenu(thread, "row", now), actions.run, { title: thread.title, subtitle: facts.join(" · ") })}
+              {rowMenu(threadMenu(thread, "row", now, NO_PANELS, { autoResolve }), actions.run, { title: thread.title, subtitle: facts.join(" · ") })}
             </Link>
             {toggle}
           </View>
@@ -242,6 +245,7 @@ export const ThreadRow = memo(
     before.thread === next.thread &&
     before.project === next.project &&
     before.cloudLabel === next.cloudLabel &&
+    before.autoResolve === next.autoResolve &&
     before.arriving === next.arriving &&
     before.motion === next.motion &&
     before.onFold === next.onFold &&

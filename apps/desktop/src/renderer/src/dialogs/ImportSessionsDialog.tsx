@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ImportableSession } from "@openorc/protocol";
+import { projectThreadPrefs, type ImportableSession } from "@openorc/protocol";
 import { Button, Dialog, Field, Select } from "../components/ui";
 import { cn } from "../lib/cn";
 import { useRpc, useRpcMutation } from "../lib/client";
@@ -90,9 +90,11 @@ export function ImportSessionsDialog({ open, projectId: given, onOpenChange }: {
                     onSuccess: (threads) => {
                       onOpenChange(false);
                       const first = threads[0];
+                      // A session keeps its own dates, so an old one is filed under Resolved, unless the project keeps quiet threads
+                      // in its rows: open Resolved when it holds one, so what came in is on screen.
+                      const prefs = projectThreadPrefs(projects.data?.find((project) => project.id === projectId)?.settings);
                       if (threads.length === 1 && first) openThread(first.id);
-                      // A session keeps its own dates, so an old one is filed under Resolved: open it, so what came in is on screen.
-                      else if (threads.some((thread) => threadResolved(thread, Date.now()))) useLayout.getState().openSection("resolved", projectId);
+                      else if (threads.some((thread) => threadResolved(thread, Date.now(), prefs))) useLayout.getState().openSection("resolved", projectId);
                     },
                   },
                 );

@@ -1,12 +1,15 @@
 import { CLOUD_ACCOUNT_ONLY, ExecutableAgent, type RpcParams } from "@openorc/protocol";
 import { ImportService } from "../services/imports.js";
 import type { OrclingService } from "../services/orclings.js";
+import { ThreadResolveAll, type ResolveAllDeps } from "../services/thread-resolve-all.js";
 import { ThreadService } from "../services/threads.js";
 import type { Handlers } from "./types.js";
 type Dependencies = {
   threadService: Pick<ThreadService, "implementPlan" | "exportPlan" | "start" | "startUnder" | "update" | "switchClaudeAccount">;
   orclings: Pick<OrclingService, "startThread" | "threadPatch">;
   imports: Pick<ImportService, "import">;
+  /** What resolving a project's threads at once reads and tells: the ledger, what each thread is doing, and the windows. */
+  resolving: ResolveAllDeps;
 };
 
 /**
@@ -28,7 +31,12 @@ export function createThreadLaunchHandlers({
   threadService,
   orclings,
   imports,
-}: Dependencies): Pick<Handlers, "threads.implementPlan" | "threads.exportPlan" | "threads.start" | "threads.update" | "threads.switchClaudeAccount" | "threads.import"> {
+  resolving,
+}: Dependencies): Pick<
+  Handlers,
+  "threads.implementPlan" | "threads.exportPlan" | "threads.start" | "threads.update" | "threads.resolveAllPreview" | "threads.resolveAll" | "threads.switchClaudeAccount" | "threads.import"
+> {
+  const resolveAll = new ThreadResolveAll(resolving);
   return {
     "threads.implementPlan": ({ id, planId, permissionMode }) => threadService.implementPlan(id, planId, permissionMode),
     "threads.exportPlan": ({ id, planId, filename }) => threadService.exportPlan(id, planId, filename),
@@ -87,6 +95,8 @@ export function createThreadLaunchHandlers({
       if (cloudAccountId !== undefined) throw new Error(CLOUD_ACCOUNT_ONLY);
       return threadService.update(id, orclings.threadPatch(id, patch));
     },
+    "threads.resolveAllPreview": ({ projectId }) => resolveAll.preview(projectId),
+    "threads.resolveAll": ({ projectId, ids }) => resolveAll.resolve(projectId, ids),
     "threads.switchClaudeAccount": ({ id, claudeAccountId }) => threadService.switchClaudeAccount(id, claudeAccountId),
     "threads.import": ({ projectId, sessions }) => imports.import(projectId, sessions),
   };

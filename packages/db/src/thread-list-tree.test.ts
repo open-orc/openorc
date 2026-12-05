@@ -137,3 +137,85 @@ it("reads the threads started under a thread at any depth, put away too, each af
     db.close();
   }
 });
+
+it("pages roots newest first by when they started, without pins first, whatever their trees' latest work", () => {
+  const db = Db.memory();
+  try {
+    const project = projects.insert(db, { name: "Created", rootPath: "/repo", gitRemote: null, defaultBranch: null, settings: {} });
+    const insert = db.stmt(`INSERT INTO threads (id, project_id, title, agent, mode, permission_mode, created_at, updated_at, last_activity_at, parent_thread_id, parent_relation, pinned_at)
+      VALUES (?, ?, ?, 'codex', 'act', 'autonomous', ?, 1, ?, ?, ?, ?)`);
+    insert.run("old", project.id, "old", 1, 10, null, null, null);
+    // The oldest root's subagent did the latest work of all.
+    insert.run("old-child", project.id, "old-child", 2, 900, "old", "subagent", null);
+    insert.run("pinned", project.id, "pinned", 5, 50, null, null, 3);
+    insert.run("new", project.id, "new", 9, 20, null, null, null);
+    const list = (extra: Parameters<typeof threads.list>[1]) => threads.list(db, { projectId: project.id, ...extra });
+    const roots = (rows: readonly { id: string; parentThreadId?: string | null }[]) => rows.filter((row) => !row.parentThreadId).map((row) => row.id);
+    expect(roots(list({ includeChildren: true, orderBy: "activity", limit: 1 }))).toEqual(["old"]);
+    const created = list({ includeChildren: true, orderBy: "created" });
+    expect(roots(created)).toEqual(["new", "pinned", "old"]);
+    expect(created.find((row) => row.id === "old")).toMatchObject({ treeActivityAt: 900 });
+    expect(created.map((row) => row.id)).toContain("old-child");
+    const page = list({ includeChildren: true, orderBy: "created", limit: 2 });
+    expect(page.map((row) => row.id)).toEqual(["new", "pinned"]);
+    expect(list({ orderBy: "created", excludeSubagents: true }).map((row) => row.id)).toEqual(["new", "pinned", "old"]);
+  } finally {
+    db.close();
+  }
+});
+
+it("reads a parent's unread sub thread along with it past its page, as it does one at work, but not a helper's", () => {
+  const db = Db.memory();
+  try {
+    const project = projects.insert(db, { name: "Unread", rootPath: "/repo", gitRemote: null, defaultBranch: null, settings: {} });
+    const insert = db.stmt(`INSERT INTO threads (id, project_id, title, agent, mode, permission_mode, created_at, updated_at, last_activity_at, seen_at, parent_thread_id, parent_relation)
+      VALUES (?, ?, ?, 'codex', 'act', 'autonomous', ?, 1, ?, ?, ?, ?)`);
+    insert.run("parent", project.id, "parent", 1, 100, 100, null, null);
+    // Seven read sub threads, the oldest two past the parent's page of five.
+    for (let i = 1; i <= 7; i++) insert.run(`read-${i}`, project.id, `read-${i}`, 10 + i, 10 + i, 10 + i, "parent", "started");
+    // Older still: one never opened, one with work since it was read, and a helper's unread result.
+    insert.run("never-opened", project.id, "never-opened", 2, 2, null, "parent", "started");
+    insert.run("new-work", project.id, "new-work", 3, 50, 40, "parent", "started");
+    insert.run("helper", project.id, "helper", 4, 60, null, "parent", "subagent");
+    const rows = threads.list(db, { projectId: project.id, includeChildren: true, orderBy: "activity", limit: 12 });
+    expect(rows.map((row) => row.id).sort()).toEqual(["never-opened", "new-work", "parent", "read-3", "read-4", "read-5", "read-6", "read-7"]);
+    expect(rows.find((row) => row.id === "parent")?.hiddenChildren).toBe(3);
+  } finally {
+    db.close();
+  }
+});
+
+it("reads a parent's sub thread whose last run failed along with it past its page, read or not, at any depth, but not one that ran again since, nor a helper's", () => {
+  const db = Db.memory();
+  try {
+    const project = projects.insert(db, { name: "Failed", rootPath: "/repo", gitRemote: null, defaultBranch: null, settings: {} });
+    const insert = db.stmt(`INSERT INTO threads (id, project_id, title, agent, mode, permission_mode, created_at, updated_at, last_activity_at, seen_at, parent_thread_id, parent_relation)
+      VALUES (?, ?, ?, 'codex', 'act', 'autonomous', ?, 1, ?, ?, ?, ?)`);
+    const run = (id: string, threadId: string, startedAt: number, state: "error" | "success") => {
+      runs.insert(db, { id, threadId, taskId: null, agent: "codex", model: null, mode: "act", permissionMode: "autonomous" });
+      runs.update(db, id, { state });
+      db.stmt("UPDATE runs SET started_at = ? WHERE id = ?").run(startedAt, id);
+    };
+    insert.run("parent", project.id, "parent", 1, 100, 100, null, null);
+    // Seven read sub threads, the oldest two past the parent's page of five.
+    for (let i = 1; i <= 7; i++) insert.run(`read-${i}`, project.id, `read-${i}`, 10 + i, 10 + i, 10 + i, "parent", "started");
+    // Older still, every one read since its last work: one that failed weeks ago, one that failed and then ran again
+    // well, and a helper whose run failed.
+    insert.run("failed", project.id, "failed", 2, 2, 5, "parent", "started");
+    run("failed-run", "failed", 2, "error");
+    insert.run("ran-again", project.id, "ran-again", 3, 4, 5, "parent", "started");
+    run("ran-again-1", "ran-again", 3, "error");
+    run("ran-again-2", "ran-again", 4, "success");
+    insert.run("helper", project.id, "helper", 4, 4, 5, "parent", "subagent");
+    run("helper-run", "helper", 4, "error");
+    // A read one under the oldest of the seven, which failed: it brings that sub thread with it.
+    insert.run("failed-deep", project.id, "failed-deep", 6, 6, 7, "read-1", "started");
+    run("failed-deep-run", "failed-deep", 6, "error");
+    const rows = threads.list(db, { projectId: project.id, includeChildren: true, orderBy: "activity", limit: 12 });
+    expect(rows.map((row) => row.id).sort()).toEqual(["failed", "failed-deep", "parent", "read-1", "read-3", "read-4", "read-5", "read-6", "read-7"]);
+    expect(rows.find((row) => row.id === "parent")?.hiddenChildren).toBe(3);
+    expect(rows.find((row) => row.id === "read-1")?.hiddenChildren).toBe(0);
+  } finally {
+    db.close();
+  }
+});

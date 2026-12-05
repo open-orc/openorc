@@ -11,8 +11,8 @@ export const ThreadListParams = z.object({
   projectIds: z.array(z.string()).optional(),
   projectsOnly: z.boolean().optional(),
   filter: ThreadFilter.optional(),
-  /** Most recent activity across projects, without pin priority. */
-  orderBy: z.literal("activity").optional(),
+  /** Most recent activity, or newest first by when each thread started, across projects and without pin priority. */
+  orderBy: z.enum(["activity", "created"]).optional(),
   pinnedOnly: z.boolean().optional(),
   /** Only threads that need you: unread, waiting on you, or with an agent on them. Older hosts ignore it and list them all. */
   needsYou: z.boolean().optional(),

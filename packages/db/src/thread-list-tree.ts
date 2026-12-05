@@ -43,7 +43,13 @@ function forestSql(where: string, retired: string): string {
     )`;
 }
 
-/** Independent conversations obey filters; native children inherit their owner's visibility. */
+/**
+ * Independent conversations obey filters; native children inherit their owner's visibility. Past each parent's page of
+ * sub threads come the open thread's ancestry, every sub thread at work or waiting, and every open one started under it
+ * that holds a result the person has not read or whose last run failed, read or not: such a one calls the person from
+ * its own row, so it comes with its parent wherever it falls among the parent's sub threads, rather than only through
+ * the read of what needs the person, which stops at a page.
+ */
 export function threadTreeSql(where: string, order: string, limit: string): string {
   return `WITH RECURSIVE
     options AS (SELECT ? AS selected_id, ? AS child_limits, ? AS attention_ids, ? AS retired_ids),
@@ -56,6 +62,8 @@ export function threadTreeSql(where: string, order: string, limit: string): stri
       SELECT id, parent_thread_id FROM threads WHERE id IN (SELECT id FROM ancestry)
         OR id IN (SELECT thread_id FROM subagents WHERE status = 'running')
         OR id IN (SELECT value FROM json_each((SELECT attention_ids FROM options)))
+        OR (parent_thread_id IS NOT NULL AND COALESCE(parent_relation, '') != 'subagent' AND archived_at IS NULL AND (seen_at IS NULL OR last_activity_at > seen_at
+          OR (SELECT state FROM runs WHERE runs.thread_id = threads.id ORDER BY started_at DESC LIMIT 1) = 'error'))
       UNION SELECT t.id, t.parent_thread_id FROM threads t JOIN required r ON r.parent_thread_id = t.id
     ),
     ${forestSql(where, "SELECT id FROM retired")},
