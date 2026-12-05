@@ -6,7 +6,7 @@ import { ThreadService } from "../services/threads.js";
 import { taskAndProject } from "./context.js";
 import type { Handlers } from "./types.js";
 type Dependencies = {
-  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "queue">;
+  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "queue" | "rewinds">;
   runService: Pick<RunService, "send" | "interrupt" | "close" | "subagents" | "resolveApproval">;
   db: Db;
   dataDir: string;
@@ -20,13 +20,15 @@ export function createRunsHandlers({
 }: Dependencies): Pick<Handlers, "runs.start" | "runs.send" | "runs.interrupt" | "runs.close" | "runs.listForTask" | "runs.listForThread" | "subagents.stop" | "approvals.resolve"> {
   /** A message from the person into a run: into the running turn when it can take one, else queued for the thread. */
   const deliver = async (runId: string, text: string, attachments?: string[], messageId?: string) => {
+    const threadId = runs.get(db, runId)?.threadId;
+    const arrived = threadId ? threadService.rewinds.arrive(threadId) : null;
     try {
       await runService.send(runId, text, { attachments, messageId });
     } catch (error) {
-      if (!(error instanceof LiveInputUnavailable)) throw error;
-      const threadId = runs.get(db, runId)?.threadId;
-      if (!threadId) throw error;
+      if (!(error instanceof LiveInputUnavailable) || !threadId) throw error;
       threadService.queue(threadId, text, attachments ?? []);
+    } finally {
+      arrived?.();
     }
   };
   return {

@@ -10,6 +10,7 @@ const BUSY = "Wait for Claude to finish before rewinding.";
 const SWITCH_BUSY = "Wait for Claude to finish before switching back.";
 const NOT_OWN = "Only messages to this conversation's own Claude can be rewound.";
 const FOLDER_BUSY = "Another conversation is working in this folder. Rewind once it finishes, or rewind the conversation only.";
+const SENDING_BUSY = "Wait for the rewind to finish before sending.";
 
 type ShownMessage = NonNullable<ReturnType<typeof rewinds.userMessage>>;
 
@@ -40,6 +41,8 @@ export interface ThreadRewindDependencies {
 export class ThreadRewinds {
   /** Conversations a rewind, undo or redo is changing now: a second one waits for nothing and is refused. */
   private readonly changing = new Set<string>();
+  /** Conversations a message is on its way into now, by how many: a rewind, undo or redo would cut it off or set it aside. */
+  private readonly arriving = new Map<string, number>();
 
   constructor(private readonly deps: ThreadRewindDependencies) {}
 
@@ -68,7 +71,7 @@ export class ThreadRewinds {
    * conversation does, so a failure in either leaves both as they were. Commands the agent left running stop first.
    */
   rewind(params: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
-    return this.alone(params.id, () => this.rewindNow(params));
+    return this.alone(params.id, BUSY, () => this.rewindNow(params));
   }
 
   private async rewindNow({ id, messageId, restore }: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
@@ -104,7 +107,7 @@ export class ThreadRewinds {
    * Asking for the branch that already shows, as a second click does, changes nothing.
    */
   switch({ id, rewindId, to }: RpcParams<"threads.rewindSwitch">): Promise<null> {
-    return this.alone(id, () => this.switchNow({ id, rewindId, to }));
+    return this.alone(id, SWITCH_BUSY, () => this.switchNow({ id, rewindId, to }));
   }
 
   private async switchNow({ id, rewindId, to }: RpcParams<"threads.rewindSwitch">): Promise<null> {
@@ -120,9 +123,24 @@ export class ThreadRewinds {
     return null;
   }
 
-  /** One rewind, undo or redo at a time per conversation, so a double click can't record the same rewind twice. */
-  private async alone<T>(id: string, work: () => Promise<T>): Promise<T> {
+  /**
+   * A message on its way into the conversation, until the call it returns says it is in. Refused while a rewind, undo or
+   * redo changes the conversation, as each of those is while a message is on its way.
+   */
+  arrive(id: string): () => void {
+    if (this.changing.has(id)) throw new Error(SENDING_BUSY);
+    this.arriving.set(id, (this.arriving.get(id) ?? 0) + 1);
+    return () => {
+      const left = (this.arriving.get(id) ?? 1) - 1;
+      if (left) this.arriving.set(id, left);
+      else this.arriving.delete(id);
+    };
+  }
+
+  /** One rewind, undo or redo at a time per conversation, so a double click can't record the same rewind twice, and none while a message is on its way. */
+  private async alone<T>(id: string, busy: string, work: () => Promise<T>): Promise<T> {
     if (this.changing.has(id)) throw new Error("This conversation is already being rewound.");
+    if (this.arriving.has(id)) throw new Error(busy);
     this.changing.add(id);
     try {
       return await work();

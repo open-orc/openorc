@@ -22,6 +22,7 @@ export class ThreadMessageQueue {
     private readonly continueThread: (id: string, input: ContinueThreadInput) => Promise<Run>,
     private readonly publicQueueFollowUp: ThreadService["queueFollowUp"],
     private readonly publicStopAccepting: ThreadService["stopAccepting"],
+    private readonly arrive: ThreadService["rewinds"]["arrive"],
   ) {}
 
   private thread(id: string): Thread {
@@ -127,6 +128,7 @@ export class ThreadMessageQueue {
     if (live.agent !== thread.agent || !this.runs.canDeliver(live.id)) {
       throw new Error(this.runs.steerUnavailableReason(live.id) ?? "The agent cannot take a message right now. It stays queued.");
     }
+    const arrived = this.arrive(id);
     const operation = (async () => {
       threadQueue.update(this.db, item.id, "delivering");
       try {
@@ -136,6 +138,7 @@ export class ThreadMessageQueue {
         threadQueue.update(this.db, item.id, "interrupted", error instanceof Error ? error.message : String(error));
         throw error;
       } finally {
+        arrived();
         this.draining.delete(id);
         this.invalidate(["threads", `thread:${id}`]);
         void Promise.resolve().then(() => this.drainQueue(id));
@@ -186,7 +189,12 @@ export class ThreadMessageQueue {
     this.rejectRetiredThread(thread.id);
     const live = this.runs.liveRunForThread(thread.id);
     if (live && live.agent === thread.agent) {
-      await this.runs.send(live.id, text, { role, attachments, recordPrompt, unprompted, messageId });
+      const arrived = this.arrive(thread.id);
+      try {
+        await this.runs.send(live.id, text, { role, attachments, recordPrompt, unprompted, messageId });
+      } finally {
+        arrived();
+      }
       return;
     }
     await this.continueThread(thread.id, {

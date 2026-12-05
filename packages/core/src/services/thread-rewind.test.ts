@@ -132,6 +132,16 @@ async function page(runId: string, threadId?: string) {
   return (reply.result as RpcResults["events.page"]).events.flatMap((event) => (event.type === "message.completed" ? [event.text] : []));
 }
 
+/** What the refusal of a message sent while a rewind changes the conversation says. */
+const SENDING_BUSY = "Wait for the rewind to finish before sending.";
+
+/** Calls the core as a window or phone does, so a refusal comes back as the error it shows. */
+async function rpc<M extends keyof RpcResults>(method: M, params: unknown): Promise<RpcResults[M]> {
+  const reply = await core.handle({ type: "rpc", id: 1, method, params } as never);
+  if (reply.type === "rpc.error") throw new Error(reply.message);
+  return (reply as { result: RpcResults[M] }).result;
+}
+
 /** What a conversation's transcript shows: the pages of each of its runs, asked for as this conversation. */
 async function transcript(threadId: string) {
   core.ledger.flush();
@@ -603,23 +613,84 @@ describe("rewinding a Claude conversation", () => {
     expect(rewinds.list(core.db, thread.id)).toEqual([]);
   });
 
-  it("refuses an undo when a message arrives while it closes Claude", async () => {
-    const { thread } = await conversation();
-    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" });
-    const rewound = await nextMessage(thread, "hi", "m3");
-    await turn(thread, "hi\n", "fork-session");
-    const close = core.runs.closeAndWait.bind(core.runs);
-    let late = "";
-    vi.spyOn(core.runs, "closeAndWait").mockImplementationOnce(async (runId) => {
-      await close(runId);
-      late = (await nextMessage(thread, "Arrived meanwhile", "late")).runId;
+  it("refuses a message sent while it reads Claude's session, from the composer or another conversation, and goes on", async () => {
+    const { thread, run } = await conversation();
+    let refused: string[] = [];
+    cutPoint.mockImplementationOnce(async () => {
+      refused = await Promise.all([
+        rpc("runs.send", { runId: run.id, text: "Arrived meanwhile", messageId: "late" }).catch((error: Error) => error.message),
+        core.threads.send(thread.id, "From another conversation", null).then(
+          () => "sent",
+          (error: Error) => error.message,
+        ),
+      ]);
+      return { at: "reply-to-first" };
     });
 
-    await expect(core.threads.rewinds.switch({ id: thread.id, rewindId: rewinds.latest(core.db, thread.id)!.id, to: "original" })).rejects.toThrow("Wait for Claude to finish before switching back.");
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
 
-    expect(said(late)).toEqual(["Arrived meanwhile"]);
-    expect(rewinds.latest(core.db, thread.id)?.branch).toBe("rewound");
-    expect(core.threads.conversationRuns(thread.id).map((r) => r.id)).toContain(rewound.runId);
+    expect(refused).toEqual([SENDING_BUSY, SENDING_BUSY]);
+    expect(said(run.id)).toEqual(["First", "Wrote one\n"]);
+    expect(await notes()).toBe("one\n");
+  });
+
+  it("refuses a message sent while the files go back, so the conversation goes back with them", async () => {
+    const { thread, run } = await conversation();
+    const restore = core.threads.restore.bind(core.threads);
+    let refused = "";
+    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (id, checkpointId) => {
+      refused = await nextMessage(thread, "Arrived meanwhile", "late").then(
+        () => "sent",
+        (error: Error) => error.message,
+      );
+      await restore(id, checkpointId);
+    });
+
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
+
+    expect(refused).toBe(SENDING_BUSY);
+    expect(said(run.id)).toEqual(["First", "Wrote one\n"]);
+    expect(await notes()).toBe("one\n");
+  });
+
+  it("refuses while a message is still starting Claude, and leaves the files and the message alone", async () => {
+    const { thread } = await conversation();
+    const validate = core.runs.validateFastMode.bind(core.runs);
+    let carryOn!: () => void;
+    vi.spyOn(core.runs, "validateFastMode").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (carryOn = resolve));
+      return validate(...args);
+    });
+    const starting = nextMessage(thread, "On its way", "m3");
+
+    await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).rejects.toThrow("Wait for Claude to finish before rewinding.");
+
+    expect(await notes()).toBe("two\n");
+    carryOn();
+    expect(said((await starting).runId)).toEqual(["On its way"]);
+    expect(rewinds.list(core.db, thread.id)).toEqual([]);
+  });
+
+  it("refuses a message sent while an undo closes Claude, and goes on with the undo", async () => {
+    const { thread, run } = await conversation();
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" });
+    await nextMessage(thread, "hi", "m3");
+    await turn(thread, "hi\n", "fork-session");
+    const close = core.runs.closeAndWait.bind(core.runs);
+    let refused = "";
+    vi.spyOn(core.runs, "closeAndWait").mockImplementationOnce(async (runId) => {
+      await close(runId);
+      refused = await nextMessage(thread, "Arrived meanwhile", "late").then(
+        () => "sent",
+        (error: Error) => error.message,
+      );
+    });
+
+    await core.threads.rewinds.switch({ id: thread.id, rewindId: rewinds.latest(core.db, thread.id)!.id, to: "original" });
+
+    expect(refused).toBe(SENDING_BUSY);
+    expect(rewinds.latest(core.db, thread.id)?.branch).toBe("original");
+    expect(core.threads.conversationRuns(thread.id).map((r) => r.id)).toEqual([run.id]);
   });
 
   it("refuses while Claude works, and leaves its turn running", async () => {

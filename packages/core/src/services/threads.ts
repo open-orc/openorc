@@ -84,6 +84,7 @@ export class ThreadService {
       (id, input) => this.continueThread(id, input),
       (input) => this.queueFollowUp(input),
       () => this.stopAccepting(),
+      (id) => this.rewinds.arrive(id),
     );
     this.taskExecution = new ThreadTaskExecution(db, runs, workspaces, invalidate, log, writers, this.messageQueue, {
       get: (id) => this.get(id),
@@ -326,74 +327,79 @@ export class ThreadService {
   }
 
   async continueThread(id: string, input: ContinueThreadInput): Promise<Run> {
-    input = normalizeModelSettings(input);
-    this.rejectRetiredThread(id);
-    const thread = this.thread(id);
-    if (input.workingDirectory && thread.projectId !== WORKSPACE_ID) throw new Error("Only Workspace conversations can change folders.");
-    const currentProject = executionProject(this.db, thread);
-    const nextDirectory = thread.projectId === WORKSPACE_ID ? await directory(input.workingDirectory ?? currentProject.rootPath) : currentProject.rootPath;
-    const folderChanged = nextDirectory !== currentProject.rootPath;
-    const project = { ...currentProject, rootPath: nextDirectory };
-    if (folderChanged) input = { ...input, fresh: true };
-    const own = runRepo.listForThread(this.db, thread.id).filter((run) => (run.orclingId ?? null) === (thread.orclingId ?? null));
-    if (thread.projectId === WORKSPACE_ID && own.length && own.at(-1)?.agent !== input.agent) input = { ...input, fresh: true };
-    const account = switchedClaudeAccount(this.db, thread, input.agent, input.claudeAccountId);
-    await this.runs.validateFastMode(input.agent, input.model, input.fastMode, undefined, undefined, account ?? thread.claudeAccountId);
-    const session = await this.sessions.next(thread, own, input.agent, input.fresh, account);
-    return this.writers.withLease(
-      this.workspaces.threadPath(thread, project),
-      `continuing thread ${id}`,
-      async (workspaceLease) => {
-        this.rejectRetiredThread(id);
-        input.assertCanStart?.();
-        if (folderChanged) threads.update(this.db, id, { workingDirectory: nextDirectory });
-        if (
-          thread.agent !== input.agent ||
-          thread.model !== (input.model ?? null) ||
-          thread.effort !== (input.effort ?? null) ||
-          thread.fastMode !== (input.fastMode ?? false) ||
-          thread.mode !== input.mode ||
-          thread.permissionMode !== input.permissionMode
-        ) {
-          threads.update(this.db, thread.id, {
+    const arrived = this.rewinds.arrive(id);
+    try {
+      input = normalizeModelSettings(input);
+      this.rejectRetiredThread(id);
+      const thread = this.thread(id);
+      if (input.workingDirectory && thread.projectId !== WORKSPACE_ID) throw new Error("Only Workspace conversations can change folders.");
+      const currentProject = executionProject(this.db, thread);
+      const nextDirectory = thread.projectId === WORKSPACE_ID ? await directory(input.workingDirectory ?? currentProject.rootPath) : currentProject.rootPath;
+      const folderChanged = nextDirectory !== currentProject.rootPath;
+      const project = { ...currentProject, rootPath: nextDirectory };
+      if (folderChanged) input = { ...input, fresh: true };
+      const own = runRepo.listForThread(this.db, thread.id).filter((run) => (run.orclingId ?? null) === (thread.orclingId ?? null));
+      if (thread.projectId === WORKSPACE_ID && own.length && own.at(-1)?.agent !== input.agent) input = { ...input, fresh: true };
+      const account = switchedClaudeAccount(this.db, thread, input.agent, input.claudeAccountId);
+      await this.runs.validateFastMode(input.agent, input.model, input.fastMode, undefined, undefined, account ?? thread.claudeAccountId);
+      const session = await this.sessions.next(thread, own, input.agent, input.fresh, account);
+      return await this.writers.withLease(
+        this.workspaces.threadPath(thread, project),
+        `continuing thread ${id}`,
+        async (workspaceLease) => {
+          this.rejectRetiredThread(id);
+          input.assertCanStart?.();
+          if (folderChanged) threads.update(this.db, id, { workingDirectory: nextDirectory });
+          if (
+            thread.agent !== input.agent ||
+            thread.model !== (input.model ?? null) ||
+            thread.effort !== (input.effort ?? null) ||
+            thread.fastMode !== (input.fastMode ?? false) ||
+            thread.mode !== input.mode ||
+            thread.permissionMode !== input.permissionMode
+          ) {
+            threads.update(this.db, thread.id, {
+              agent: input.agent,
+              model: input.model ?? null,
+              effort: input.effort ?? null,
+              fastMode: input.fastMode ?? false,
+              mode: input.mode,
+              permissionMode: input.permissionMode,
+            });
+          }
+          if (thread.snoozedUntil) threads.update(this.db, thread.id, { snoozedUntil: null });
+          // Task-opened local conversations need initial Git metadata too; missing worktrees are re-created before starting.
+          const fresh = await this.workspaces.prepareThread(this.thread(id), project, this.worktreeBase(thread, input.baseRef), workspaceLease);
+          const run = await this.runs.start({
+            scope: { task: null, thread: fresh },
+            project,
             agent: input.agent,
-            model: input.model ?? null,
-            effort: input.effort ?? null,
-            fastMode: input.fastMode ?? false,
+            model: input.model,
+            effort: input.effort,
+            fastMode: input.fastMode,
+            attachments: input.attachments,
             mode: input.mode,
             permissionMode: input.permissionMode,
+            prompt: input.prompt,
+            recordPrompt: input.recordPrompt,
+            unprompted: input.unprompted,
+            promptMessageId: input.promptMessageId,
+            onCreated: input.onCreated,
+            assertCanStart: input.assertCanStart,
+            ...(input.promptRole ? { promptRole: input.promptRole } : {}),
+            ...session,
+            workspaceLease,
           });
-        }
-        if (thread.snoozedUntil) threads.update(this.db, thread.id, { snoozedUntil: null });
-        // Task-opened local conversations need initial Git metadata too; missing worktrees are re-created before starting.
-        const fresh = await this.workspaces.prepareThread(this.thread(id), project, this.worktreeBase(thread, input.baseRef), workspaceLease);
-        const run = await this.runs.start({
-          scope: { task: null, thread: fresh },
-          project,
-          agent: input.agent,
-          model: input.model,
-          effort: input.effort,
-          fastMode: input.fastMode,
-          attachments: input.attachments,
-          mode: input.mode,
-          permissionMode: input.permissionMode,
-          prompt: input.prompt,
-          recordPrompt: input.recordPrompt,
-          unprompted: input.unprompted,
-          promptMessageId: input.promptMessageId,
-          onCreated: input.onCreated,
-          assertCanStart: input.assertCanStart,
-          ...(input.promptRole ? { promptRole: input.promptRole } : {}),
-          ...session,
-          workspaceLease,
-        });
-        if (input.promptRole !== "system") threads.update(this.db, thread.id, { seenAt: Date.now() });
-        this.invalidate(["threads", `thread:${thread.id}`]);
-        return run;
-      },
-      undefined,
-      { shared: true, threadId: id },
-    );
+          if (input.promptRole !== "system") threads.update(this.db, thread.id, { seenAt: Date.now() });
+          this.invalidate(["threads", `thread:${thread.id}`]);
+          return run;
+        },
+        undefined,
+        { shared: true, threadId: id },
+      );
+    } finally {
+      arrived();
+    }
   }
 
   /**

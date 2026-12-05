@@ -24,6 +24,7 @@ function sendHandler(error?: Error) {
         queued.push(args);
         return [];
       },
+      rewinds: { arrive: () => () => {} },
     } as never,
   });
   return { send: handlers["runs.send"], sent, queued };
