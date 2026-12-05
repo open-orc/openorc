@@ -111,7 +111,7 @@ it("turns Rewind off while Claude works, and for a message Claude compacted past
   const view = show(running, <UserMessage id="m2" runId="own-run" text="Second" />);
   const busy = await screen.findByRole<HTMLButtonElement>("button", { name: "Rewind" });
   expect(busy.disabled).toBe(true);
-  expect(await tipOn(busy, "Rewind is unavailable while Claude is working")).toBeTruthy();
+  expect(await tipOn(busy, "Rewind is unavailable while Claude is working.")).toBeTruthy();
 
   view.rerender(
     tree(

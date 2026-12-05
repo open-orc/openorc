@@ -19,7 +19,7 @@ const SWITCH_TIPS = {
 };
 const SWITCH_BUSY = "Wait for Claude to finish before switching back.";
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
-const REWIND_BUSY = "Rewind is unavailable while Claude is working";
+const REWIND_BUSY = "Rewind is unavailable while Claude is working.";
 const REWIND_COMPACTED = "Claude compacted the conversation after this message, so it can't go back to it.";
 /** What a rewind that leaves the files as they are says instead of the files warning. */
 export const REWIND_CONFIRM = "Claude forgets this message and everything after it. Pushes, pull requests and messages Claude sent aren't undone.";
