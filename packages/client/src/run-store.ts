@@ -194,8 +194,9 @@ async function loadPage(s: Store, key: string, request: LoadRequest): Promise<vo
     // Turns before the page still count, so turn numbers match checkpoints.
     run.turnsCompleted = page.fromTurn;
     applyEvents(run, page.events);
-    // The snapshot knows whether the run is live now, even before a session event or after its last event.
-    run.live = page.live;
+    // The snapshot knows whether the run is live now, even before a session event or after its last event. A fork's copy
+    // never is: it takes no frames, and a core from before forks kept their view answers for the parent's run.
+    run.live = fork ? false : page.live;
     if (!run.live) run.turnOpen = false;
     // The listing already reflects every buffered event up to the last one it holds, including streaming fragments
     // the ledger has since dropped because their completion replaced them. Only what came after is new.

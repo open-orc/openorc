@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@openorc/protocol";
+import { runKey } from "./run-store.js";
 import { testClient } from "./test-fixtures/fake-connection.js";
 
 const { client, call } = testClient();
@@ -66,6 +67,23 @@ it("lets a run nothing shows leave memory a few minutes after its session ends, 
     release();
     vi.advanceTimersByTime(4 * 60_000);
     expect(runs.get("held")).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never shows a fork's copy of its parent's live run as working, even from a core that answers for the parent", async () => {
+  vi.useFakeTimers();
+  try {
+    const copy = runKey("run", "fork");
+    // A core from before forks kept their view ignores the fork and answers whether the parent's run is live.
+    call.mockResolvedValueOnce({ events: [{ type: "session.started", runId: "run", ts: 1, agent: "claude", externalSessionId: "s", model: null }], fromTurn: 0, live: true });
+    const release = runs.retain([copy]);
+    await runs.hydrate(copy);
+    expect(runs.get(copy)?.live).toBe(false);
+    release();
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(runs.get(copy)).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
