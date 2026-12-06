@@ -59,16 +59,28 @@ it("takes a send as the reader's return to the end, even mid drag", () => {
   expect(onFollow).not.toHaveBeenCalled();
 });
 
-it("lets go when a flick lifts near the end and coasts away", () => {
+it("suspends automatic following through content growth between lift and coast", () => {
   const { onFollow, list } = follow();
   list().grabbed();
+  expect(onFollow).toHaveBeenLastCalledWith(false);
   list().scrolled(at(20));
   list().released({ ...at(20), velocity: { y: -1 } });
-  expect(onFollow).toHaveBeenLastCalledWith(true);
+  expect(onFollow).toHaveBeenLastCalledWith(false);
+  // A row grows before the first coast event outside the 24pt threshold.
+  list().scrolled({ ...at(20), contentSize: { height: 2002 } });
+  expect(onFollow).not.toHaveBeenCalledWith(true);
   list().scrolled(at(115));
   expect(onFollow).toHaveBeenLastCalledWith(false);
   list().released(at(115));
   onFollow.mockClear();
   list().scrolled(at(140));
   expect(onFollow).not.toHaveBeenCalled();
+});
+
+it("resumes following when the reader settles within reach of the end", () => {
+  const { onFollow, list } = follow();
+  list().grabbed();
+  list().scrolled(at(20));
+  list().released({ ...at(20), velocity: { y: 0 } });
+  expect(onFollow).toHaveBeenLastCalledWith(true);
 });

@@ -101,6 +101,7 @@ export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: 
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.key === " " && event.target instanceof Element && event.target.closest('button, [role="button"], summary')) return;
       if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) readUp();
     };
     el.addEventListener("scroll", onScroll, { passive: true });

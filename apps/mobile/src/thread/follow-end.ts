@@ -8,6 +8,10 @@ export type ScrollPosition = { contentOffset: { y: number }; layoutMeasurement: 
 /** How near the end still counts as reading the newest message. */
 const AT_END = 24;
 
+function atEnd({ contentOffset, layoutMeasurement, contentSize, contentInset }: ScrollPosition) {
+  return contentOffset.y + layoutMeasurement.height - (contentInset?.bottom ?? 0) >= contentSize.height - AT_END;
+}
+
 /**
  * How far from the end, in screens, the list keeps the end while the reader follows. LegendList's own tenth of a screen
  * lets a code block or table that lands at once, taller than that with the keyboard up, leave the reader behind.
@@ -34,18 +38,21 @@ export function useFollowEnd(listRef: RefObject<LegendListRef | null>, followKey
   return useMemo(
     () => ({
       /** A scroll event. True when it left the view at the end. */
-      scrolled({ contentOffset, layoutMeasurement, contentSize, contentInset }: ScrollPosition): boolean {
-        const atEnd = contentOffset.y + layoutMeasurement.height - (contentInset?.bottom ?? 0) >= contentSize.height - AT_END;
-        if (atEnd || readerScrolling.current) onFollow(atEnd);
-        return atEnd;
+      scrolled(position: ScrollPosition): boolean {
+        const nearEnd = atEnd(position);
+        if (nearEnd && !readerScrolling.current) onFollow(true);
+        return nearEnd;
       },
       /** The reader took hold of the list. */
       grabbed() {
         readerScrolling.current = true;
+        onFollow(false);
       },
       /** A flick still belongs to the reader until momentum ends, when velocity is absent or zero. */
-      released({ velocity }: ScrollPosition) {
-        if (!velocity?.y) readerScrolling.current = false;
+      released(position: ScrollPosition) {
+        if (!readerScrolling.current || position.velocity?.y) return;
+        readerScrolling.current = false;
+        onFollow(atEnd(position));
       },
     }),
     [onFollow],

@@ -140,7 +140,7 @@ it("keeps her face's ref through re-renders, so Base UI doesn't re-attach it and
   expect(lookups.mock.calls.filter(([selector]) => selector === ".app-shell")).toEqual([]);
 });
 
-it("scrolls the open chat when its message content grows", async () => {
+it("follows message growth after Shift+Space on the focused React button", async () => {
   state.orclings = [orcling("Rini")];
   state.chats.set("Rini-chat", { unread: false, lastActivityAt: 5, seenAt: 5 });
   state.blocks = [said("a1", "assistant", "Still working.")];
@@ -151,12 +151,16 @@ it("scrolls the open chat when its message content grows", async () => {
   const messages = scroller.firstElementChild!;
   expect(messages.contains(screen.getByText("Still working."))).toBe(true);
   Object.defineProperty(scroller, "clientHeight", { value: 200 });
-  let height = 150;
+  let height = 500;
   Object.defineProperty(scroller, "scrollHeight", { get: () => height });
   Object.defineProperty(messages, "offsetHeight", { get: () => height });
   const scroll = vi.spyOn(scroller, "scrollTop", "set");
   messages.dispatchEvent(new Event("test-resize"));
-  height = 800;
+  const react = screen.getByRole("button", { name: "React" });
+  react.focus();
+  expect(document.activeElement).toBe(react);
+  fireEvent.keyDown(react, { key: " ", shiftKey: true });
+  height = 1200;
   messages.dispatchEvent(new Event("test-resize"));
   expect(scroll).toHaveBeenLastCalledWith(height);
 });

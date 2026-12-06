@@ -96,3 +96,15 @@ it.each(readUp)("keeps following after $name when the chat fits", ({ move }) => 
   grow(500);
   expect(scroller.scrollTop).toBe(300);
 });
+
+it("keeps following when Shift+Space opens a disclosure", () => {
+  const { scroller, grow } = chat();
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  details.append(summary);
+  scroller.append(details);
+  grow(500);
+  fireEvent.keyDown(summary, { key: " ", shiftKey: true });
+  grow(640);
+  expect(scroller.scrollTop).toBe(440);
+});
