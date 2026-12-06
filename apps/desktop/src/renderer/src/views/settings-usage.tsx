@@ -75,9 +75,9 @@ export function ProviderReport({ provider, claudeAccountId, name, active, now }:
       <UsageCardHeading provider={provider} name={name} context={d?.context} state={state} fetching={q.isFetching} onRefresh={() => void q.refetch()} />
       <div className="usage-account-body">
         <div className={cn("usage-account-front", details && "invisible")}>
-          {q.isError && (
+          {(q.isError || d?.status === "error") && (
             <p role="alert" className="text-bad">
-              Couldn’t refresh. Values may be out of date.
+              {d?.windows.length || d?.credits.length ? "Couldn’t refresh. Values may be out of date." : "Couldn’t read usage. Try refreshing."}
             </p>
           )}
           {!d && !q.isError && <p className="usage-empty">Loading…</p>}
@@ -165,7 +165,7 @@ function ProviderAllowances({ report: d, now, outdated }: { report: ProviderUsag
   const resets = d.resets;
   return (
     <>
-      {d.windows.length === 0 && d.credits.length === 0 && (
+      {d.windows.length === 0 && d.credits.length === 0 && (!outdated || d.status === "disconnected") && (
         <p className="usage-empty">{d.status === "disconnected" ? "Connect this provider to see its account allowances." : "No limits reported."}</p>
       )}
       {d.windows.length > 0 && (

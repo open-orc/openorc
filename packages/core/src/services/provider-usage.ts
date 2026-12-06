@@ -8,7 +8,7 @@ import {
   readFxUsage,
   type AntigravityQuotaGroup,
   type ClaudeUsageResult,
-  type CodexAccountReport,
+  type CodexUsageReport,
 } from "@openorc/agents";
 import { settings, runs, claudeAccounts, type Db } from "@openorc/db";
 import {
@@ -230,27 +230,33 @@ function withClaudeAnswer(result: ProviderUsage, live: ClaudeUsageResult | { sta
   return false;
 }
 
-/**
- * A Codex account answer in the report, wherever its CLI was asked: true for a ChatGPT plan, whose windows and credits
- * it fills; false, with the words that say why, for no account or one billed through an API.
- */
-function withCodexAnswer(result: ProviderUsage, { account, limits }: CodexAccountReport, at: number): boolean {
-  const a = record(account);
-  if (!account) {
-    result.status = "disconnected";
-    result.message = "No Codex account was reported. Run codex login, or check your custom provider configuration, then refresh.";
-    return false;
+/** The CLI can report the allowance and plan independently of a workspace profile. */
+function withCodexAnswer(result: ProviderUsage, report: CodexUsageReport, at: number): boolean {
+  let plan: string | null;
+  if ("account" in report) {
+    const account = record(report.account);
+    if (!report.account) {
+      result.status = "disconnected";
+      result.message = "No Codex account was reported. Run codex login, or check your custom provider configuration, then refresh.";
+      return false;
+    }
+    if (account["type"] !== "chatgpt") {
+      result.context = account["type"] === "apiKey" ? "OpenAI API key" : "External API provider";
+      result.accountUrl = "https://platform.openai.com/usage";
+      result.message = "API spending, remaining credits, and reset times are unavailable through Codex. Check your API provider’s billing dashboard.";
+      return false;
+    }
+    plan = text(account["planType"]);
+    const email = text(account["email"]);
+    result.context = `ChatGPT · ${plan ?? "plan unavailable"}${email ? ` · ${email}` : ""}`;
+  } else {
+    const limits = record(report.limits);
+    const bucket = record(record(limits["rateLimitsByLimitId"])["codex"] ?? limits["rateLimits"]);
+    plan = text(bucket["planType"]);
+    result.context = "Codex account";
   }
-  if (a["type"] !== "chatgpt") {
-    result.context = a["type"] === "apiKey" ? "OpenAI API key" : "External API provider";
-    result.accountUrl = "https://platform.openai.com/usage";
-    result.message = "API spending, remaining credits, and reset times are unavailable through Codex. Check your API provider’s billing dashboard.";
-    return false;
-  }
-  const plan = text(a["planType"]);
   result.plan = plan && capitalized(plan);
-  result.context = `ChatGPT · ${plan ?? "plan unavailable"}${text(a["email"]) ? ` · ${text(a["email"])}` : ""}`;
-  Object.assign(result, normalizeCodex(limits, at));
+  Object.assign(result, normalizeCodex(report.limits, at));
   result.refreshedAt = at;
   return true;
 }
@@ -275,12 +281,17 @@ export interface CloudUsageReading {
   reading: unknown;
 }
 
+interface UsageReadOptions {
+  fxModel?: string;
+  codexAllowancesOnly?: boolean;
+}
+
 /** How one installed harness reports its account allowance. */
 interface HarnessUsageReader {
   /** Where the numbers come from, shown on the report. */
   source: string;
   /** Fills in the report for an installed harness; `row` is its current probe result. */
-  read(result: ProviderUsage, at: number, row: HarnessInfo, snapshot: EnvSnapshot | undefined, fxModel?: string): Promise<ProviderUsage>;
+  read(result: ProviderUsage, at: number, row: HarnessInfo, snapshot: EnvSnapshot | undefined, options: UsageReadOptions): Promise<ProviderUsage>;
   /** Drops anything remembered from the account once the harness is gone. */
   forget?(accountId?: string): void;
 }
@@ -303,9 +314,9 @@ export class ProviderUsageService {
   private readonly harnesses: Record<HarnessId, HarnessUsageReader> = {
     fx: {
       source: "fx CLI · account usage",
-      read: async (result, at, _row, snapshot, model) => {
+      read: async (result, at, _row, snapshot, { fxModel }) => {
         const launch = snapshot ? captureLaunchEnvironment("fx", snapshot) : undefined;
-        const live = await this.fxAccount({ ...(launch ? { binary: launch.binary, env: launch.env } : {}), model });
+        const live = await this.fxAccount({ ...(launch ? { binary: launch.binary, env: launch.env } : {}), model: fxModel });
         return { ...result, ...normalizeFx(live, at) };
       },
     },
@@ -329,7 +340,7 @@ export class ProviderUsageService {
         return Promise.resolve(result);
       },
     },
-    codex: { source: "Codex app-server · account usage", read: (result, _at, _row, snapshot) => this.readCodex(result, snapshot) },
+    codex: { source: "Codex app-server · account usage", read: (result, _at, _row, snapshot, { codexAllowancesOnly }) => this.readCodex(result, snapshot, codexAllowancesOnly) },
     claude: {
       source: "Claude Code · account usage",
       forget: (accountId) => this.dropClaudeReports(accountId),
@@ -387,26 +398,32 @@ export class ProviderUsageService {
   }
 
   read(provider: ProviderUsage["provider"], claudeAccountId?: string, fxModel?: string): Promise<ProviderUsage> {
+    return this.refresh(provider, claudeAccountId, { fxModel });
+  }
+
+  private refresh(provider: ProviderUsage["provider"], claudeAccountId: string | undefined, options: UsageReadOptions): Promise<ProviderUsage> {
     const id = this.accountId(provider, claudeAccountId);
-    const key = usageKey(provider, id, fxModel);
-    const pending = this.inFlight.get(key);
+    const key = usageKey(provider, id, options.fxModel);
+    // Settings needs the reset inventory. A meter refresh must not satisfy that request.
+    const requestKey = options.codexAllowancesOnly ? "codex:allowances" : key;
+    const pending = this.inFlight.get(requestKey);
     if (pending) return pending;
     const revision = this.environment?.().revision;
     const login = this.logins.get(key);
-    const next = this.fetch(provider, id, fxModel)
+    const next = this.fetch(provider, id, options)
       .then((usage) => (this.logins.get(key) === login ? this.remember(key, revision, usage) : usage))
       .finally(() => {
-        if (this.inFlight.get(key) === next) this.inFlight.delete(key);
+        if (this.inFlight.get(requestKey) === next) this.inFlight.delete(requestKey);
       });
-    this.inFlight.set(key, next);
+    this.inFlight.set(requestKey, next);
     return next;
   }
 
   /** The account's last report while it is younger than `maxAgeMs` and from the current environment, or a fresh read. */
   recent(provider: ProviderUsage["provider"], claudeAccountId: string | undefined, maxAgeMs: number, fxModel?: string): Promise<ProviderUsage> {
     const kept = this.latest.get(usageKey(provider, this.accountId(provider, claudeAccountId), fxModel));
-    const fresh = kept && this.now() - kept.usage.checkedAt < maxAgeMs && kept.revision === this.environment?.().revision;
-    return fresh ? Promise.resolve(kept.usage) : this.read(provider, claudeAccountId, fxModel);
+    const fresh = kept && kept.usage.status !== "error" && this.now() - kept.usage.checkedAt < maxAgeMs && kept.revision === this.environment?.().revision;
+    return fresh ? Promise.resolve(kept.usage) : this.refresh(provider, claudeAccountId, { fxModel, codexAllowancesOnly: provider === "codex" });
   }
 
   async redeemCodex(input: ResetInput): Promise<ResetResult> {
@@ -415,7 +432,7 @@ export class ProviderUsageService {
     const launch = snapshot ? captureLaunchEnvironment("codex", snapshot) : undefined;
     const result = await this.resets.redeem(input, launch ? { binary: launch.binary, env: launch.env } : {}, launch?.binary ?? "codex");
     // A read that started before redemption cannot be the post-reset report.
-    await this.inFlight.get("codex");
+    await Promise.all([this.inFlight.get("codex"), this.inFlight.get("codex:allowances")]);
     const revision = this.environment?.().revision;
     return { ...result, usage: this.remember("codex", revision, await this.fetch("codex")) };
   }
@@ -502,13 +519,14 @@ export class ProviderUsageService {
     }
   }
 
-  private async readCodex(result: ProviderUsage, snapshot: EnvSnapshot | undefined): Promise<ProviderUsage> {
+  private async readCodex(result: ProviderUsage, snapshot: EnvSnapshot | undefined, allowancesOnly = false): Promise<ProviderUsage> {
     this.resets.observeRevision(snapshot?.revision);
     const launch = snapshot ? captureLaunchEnvironment("codex", snapshot) : undefined;
-    const report = await this.codex(launch ? { binary: launch.binary, env: launch.env } : undefined);
+    const options = launch ? { binary: launch.binary, env: launch.env } : undefined;
+    const report = await this.codex(allowancesOnly ? { ...options, allowancesOnly } : options);
     if (!withCodexAnswer(result, report, this.now())) return result;
-    result.resets = this.resets.describe(report, launch?.binary ?? "codex");
-    result.status = result.windows.length || result.credits.length || result.resets.availableCount !== null ? "available" : "unavailable";
+    if ("account" in report) result.resets = this.resets.describe(report, launch?.binary ?? "codex");
+    result.status = result.windows.length || result.credits.length || result.resets?.availableCount != null ? "available" : "unavailable";
     result.message ??= result.status === "unavailable" ? "The provider returned no allowance metrics. Check your account usage page." : null;
     return result;
   }
@@ -537,7 +555,7 @@ export class ProviderUsageService {
     const found = (await this.cloudReadings()).find((each) => each.agent === provider && (accountId === undefined || each.accountId === accountId));
     if (!found) return result;
     if (provider === "claude") withClaudeAnswer(result, found.reading as ClaudeUsageResult, found.readAt);
-    if (provider === "codex" && withCodexAnswer(result, found.reading as CodexAccountReport, found.readAt)) {
+    if (provider === "codex" && withCodexAnswer(result, found.reading as CodexUsageReport, found.readAt)) {
       result.status = result.windows.length || result.credits.length ? "available" : "unavailable";
     }
     result.context = `OpenOrc Cloud · ${result.context}`;
@@ -570,7 +588,7 @@ export class ProviderUsageService {
     };
   }
 
-  private async fetch(provider: ProviderUsage["provider"], claudeAccountId?: string, fxModel?: string): Promise<ProviderUsage> {
+  private async fetch(provider: ProviderUsage["provider"], claudeAccountId?: string, options: UsageReadOptions = {}): Promise<ProviderUsage> {
     // Capture before the first await. Provider checks and the usage process
     // must agree even if a Rescan publishes the next revision midway.
     const snapshot = this.environment?.(claudeAccountId);
@@ -618,7 +636,7 @@ export class ProviderUsageService {
         result.message = `${harnessCatalog[provider].name} fails to start. Reinstall it in Settings → Connections, then refresh.`;
         return result;
       }
-      return await reader.read(result, at, row, snapshot, fxModel);
+      return await reader.read(result, at, row, snapshot, options);
     } catch {
       // Never forward CLI stderr, authentication payloads, or provider errors.
       return { ...result, status: "error", message: "Could not refresh usage. Check your connection and CLI login, update the CLI if needed, then try Refresh." };

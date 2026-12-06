@@ -77,6 +77,64 @@ function mount() {
   return render(meter("codex"));
 }
 
+it("keeps Codex usage open through a failed read and retries the weekly allowance on a new thread", async () => {
+  const first = Promise.withResolvers<ProviderUsage>();
+  const retry = Promise.withResolvers<ProviderUsage>();
+  const readCodex = vi.fn<() => Promise<ProviderUsage>>().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+  readUsage = (provider) => (provider === "codex" ? readCodex() : Promise.resolve({ ...codex, provider: "claude" }));
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Reading Codex usage" }));
+  expect(within(await screen.findByRole("row", { name: /Codex/ })).getByText("Reading usage")).toBeTruthy();
+
+  await act(async () => first.resolve({ ...codex, status: "error", windows: [], refreshedAt: null }));
+  const row = await screen.findByRole("row", { name: /Codex/ });
+  expect(within(row).getByText("Couldn’t read usage")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Couldn’t read Codex usage" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry Codex usage" }));
+  await waitFor(() => expect(within(row).getByText("Reading usage")).toBeTruthy());
+
+  await act(async () => retry.resolve({ ...codex, windows: [{ ...codex.windows[0]!, id: "codex:primary" }] }));
+  expect(await screen.findByRole("button", { name: "Codex: 64% left this week" })).toBeTruthy();
+  expect(
+    within(row)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent),
+  ).toEqual(["Not reported", expect.stringContaining("64% left")]);
+  expect(readCodex).toHaveBeenCalledTimes(2);
+});
+
+it("marks the last weekly reading out of date when a refresh loses its connection", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Codex: 64% left this week" }));
+  const row = await screen.findByRole("row", { name: /Codex/ });
+  readUsage = async () => {
+    throw new Error("Offline");
+  };
+  await act(async () => client.refetchQueries({ queryKey: ["providers.usage", { provider: "codex" }] }));
+  expect(await screen.findByRole("button", { name: "Retry Codex usage" })).toBeTruthy();
+  expect(within(row).getByText("64% left")).toBeTruthy();
+  expect(within(row).getByText("Out of date")).toBeTruthy();
+});
+
+it("recovers from a transient Codex error while the composer stays open", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const read = vi
+      .fn<typeof readUsage>()
+      .mockResolvedValueOnce({ ...codex, status: "error", windows: [], refreshedAt: null })
+      .mockResolvedValue(codex);
+    readUsage = read;
+    mount();
+    await screen.findByRole("button", { name: "Couldn’t read Codex usage" });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    await screen.findByRole("button", { name: "Codex: 64% left this week" });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("shows the known current account immediately and fills each other account without waiting for the slowest", async () => {
   let finishWork!: (report: ProviderUsage) => void;
   const work = new Promise<ProviderUsage>((resolve) => {

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, it, vi } from "vitest";
 import type { ProviderUsage } from "@openorc/protocol";
 import { ResetControls } from "./settings-resets";
-import { ProviderUsageOverview } from "./settings-usage";
+import { ProviderReport, ProviderUsageOverview } from "./settings-usage";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), open: vi.fn() }));
 vi.mock("../lib/rpc", () => ({ core: { call: mocks.call, onReady: () => {}, onPush: () => () => {} } }));
@@ -117,6 +117,17 @@ it("refreshes only the opened provider once on return and does not infer a Claud
   fireEvent(window, new Event("focus"));
   expect(reads("claude")).toBe(before.claude + 1);
   expect(reads("codex")).toBe(before.codex);
+});
+
+it("distinguishes a failed provider read from an account reporting no limits", async () => {
+  mocks.call.mockResolvedValueOnce({ ...report, status: "error", refreshedAt: null, resets: undefined }).mockResolvedValueOnce({ ...report, status: "unavailable", resets: undefined });
+  mount(<ProviderReport provider="codex" name="Codex" active now={report.checkedAt} />);
+  const card = screen.getByRole("region", { name: "Codex usage" });
+  expect(await within(card).findByText("Couldn’t read usage. Try refreshing.")).toBeTruthy();
+  expect(within(card).queryByText("No limits reported.")).toBeNull();
+  fireEvent.click(within(card).getByRole("button", { name: "Refresh Codex usage" }));
+  expect(await within(card).findByText("No limits reported.")).toBeTruthy();
+  expect(within(card).queryByRole("alert")).toBeNull();
 });
 
 it("keeps unknown amounts unknown and marks retained quota values out of date after a refresh fails", async () => {

@@ -39,7 +39,7 @@ const rateLimitEvent = (five: number, seven: number) => ({
   },
 });
 function setup(
-  read = vi.fn(async (): Promise<{ account: unknown; limits: unknown }> => ({ account: { type: "chatgpt", planType: "pro" }, limits: { rateLimits: { primary: window } } })),
+  read = vi.fn<NonNullable<ProviderUsageReaders["codex"]>>(async () => ({ account: { type: "chatgpt", planType: "pro" }, limits: { rateLimits: { primary: window } } })),
   db = Db.memory(),
   snapshot?: EnvSnapshot,
   consumeReset?: ProviderUsageReaders["consumeReset"],
@@ -175,6 +175,17 @@ describe("usage refresh", () => {
     expect((await service.read("codex")).status).toBe("available");
     expect(read).toHaveBeenCalledTimes(2);
   });
+  it("shares concurrent Codex meter reads while Settings obtains its own reset inventory", async () => {
+    const { service, read } = setup();
+    const limits = { rateLimits: { planType: "pro", primary: window }, rateLimitResetCredits: { availableCount: 1 } };
+    read.mockImplementation(async (options) => (options?.allowancesOnly ? { kind: "limitsOnly", limits } : { account: { type: "chatgpt", planType: "pro" }, limits }));
+    const [meter, duplicate, settings] = await Promise.all([service.recent("codex", undefined, 60_000), service.recent("codex", undefined, 60_000), service.read("codex")]);
+    expect(meter).toBe(duplicate);
+    expect(meter.resets).toBeUndefined();
+    expect(meter.windows).toEqual(settings.windows);
+    expect(settings.resets?.availableCount).toBe(1);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
   it("uses one captured environment for both readiness and the usage process of each CLI", async () => {
     const env = Object.freeze({ PATH: "/snapshot", OPENORC_CODEX_BIN: "/snapshot/codex", OPENORC_CLAUDE_BIN: "/snapshot/claude" });
     const snapshot: EnvSnapshot = Object.freeze({
@@ -200,7 +211,20 @@ describe("usage refresh", () => {
     expect(r.status).toBe("error");
     expect(JSON.stringify(r)).not.toContain("secret-token");
     expect((await service.read("claude")).status).toBe("available");
-    expect((await service.read("codex")).status).toBe("available");
+    expect((await service.recent("codex", undefined, 60_000)).status).toBe("available");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("shows reported Codex allowances without offering a reset when the profile lookup failed", async () => {
+    const { service, read } = setup();
+    const bucket = { planType: "pro", primary: { ...window, windowDurationMins: 10080 } };
+    for (const limits of [{ rateLimits: bucket }, { rateLimitsByLimitId: { codex: bucket } }]) {
+      read.mockResolvedValueOnce({ kind: "limitsOnly", limits: { ...limits, rateLimitResetCredits: { availableCount: 1 } } });
+      const usage = await service.read("codex");
+      expect(usage).toMatchObject({ status: "available", plan: "Pro", refreshedAt: at, windows: [{ remainingPercent: 75, label: "codex · pro · 7-day window" }] });
+      expect(usage.resets).toBeUndefined();
+    }
+    read.mockResolvedValueOnce({ kind: "limitsOnly", limits: {} });
+    expect(await service.read("codex")).toMatchObject({ status: "unavailable", plan: null, windows: [] });
   });
   it("does not call Codex when missing and keeps missing data unavailable", async () => {
     const { service, system, read } = setup();
