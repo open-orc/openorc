@@ -1011,6 +1011,13 @@ button.browser-empty:hover,
   pointer-events: none;
 }
 
+/* The overlay and its cutout share one opening animation. Keep its progress across the compact breakpoint. */
+@property --sidebar-open-fraction {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-transparent-sidebar="true"] body:has(.app-shell > .workspace-navigation),
   html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation) {
@@ -1018,6 +1025,12 @@ button.browser-empty:hover,
   }
   html[data-transparent-sidebar="true"] .app-shell > .work-row {
     background: var(--bg);
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="false"]) {
+    --sidebar-open-fraction: 0;
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="true"]) {
+    transition: --sidebar-open-fraction var(--duration-arrive) var(--ease-out);
   }
   html[data-transparent-sidebar="true"] .workspace-navigation {
     --sidebar-fill: color-mix(in srgb, var(--sidebar) var(--sidebar-tint, 57%), transparent);
@@ -1053,16 +1066,15 @@ button.browser-empty:hover,
     transition: none;
   }
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-    /* Reveal the material in step with the sidebar, keeping the work row painted ahead of its edge. */
-    html[data-transparent-sidebar="true"] .workspace-navigation ~ .work-row {
-      clip-path: inset(0);
+    html[data-transparent-sidebar="true"] .app-shell {
+      --sidebar-visible-width: calc(var(--sidebar-overlay-width) * var(--sidebar-open-fraction));
     }
     html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] {
-      width: var(--sidebar-overlay-width);
+      width: var(--sidebar-visible-width);
+      transition: none;
     }
     html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] ~ .work-row {
-      clip-path: inset(0 0 0 var(--sidebar-overlay-width));
-      transition: clip-path var(--duration-arrive) var(--ease-out);
+      clip-path: inset(0 0 0 var(--sidebar-visible-width));
     }
   }
   /* Native drag regions ignore stacking and resolve in document order, so the work row's header,
