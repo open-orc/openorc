@@ -11,7 +11,8 @@ import { headerOrcling, orclingById, useOrclings } from "../lib/orclings";
 import { useReadWhileShown } from "../lib/read-while-shown";
 import { useRouter } from "../lib/router";
 import { floatingGround } from "../lib/use-anchor-ground";
-import { Composer } from "./Composer";
+import { Composer, type ComposerHandle } from "./Composer";
+import { OutboxKey } from "../lib/outbox";
 import { Maximize2 } from "./icons";
 import { OrclingAvatar } from "./OrclingAvatar";
 import { OrclingChat } from "./OrclingChat";
@@ -112,7 +113,9 @@ function SmallChat({ orcling, thread, onLeave }: { orcling: Orcling; thread: Thr
         </Tooltip>
       </div>
       <div ref={scroller} className="orcling-small-chat-body">
-        <OrclingChat chat={spec} blocks={blocks} live={talk.typing} card={(block) => <BlockView block={block} runId={block.runId ?? talk.run?.runId ?? ""} taskCards actions={false} />} />
+        <OutboxKey.Provider value={thread.id}>
+          <OrclingChat chat={spec} blocks={blocks} live={talk.typing} card={(block) => <BlockView block={block} runId={block.runId ?? talk.run?.runId ?? ""} taskCards actions={false} />} />
+        </OutboxKey.Provider>
       </div>
       <Composer {...talk.composer} presentation="small" placeholder={`Message ${orcling.name}…`} />
     </>
@@ -145,7 +148,8 @@ function useSmallChatSend(thread: ThreadSummary) {
     compacting: false,
     waitForSave: settings.waitForSave,
   };
-  const optimistic = useOptimisticSend({ submitter, request, run: merged, attachmentsKey: `${draftKey}.attachments`, restore: setPrompt });
+  const composer = useRef<ComposerHandle>(null);
+  const optimistic = useOptimisticSend({ conversationId: thread.id, submitter, request, run: merged, queued: thread.queued, composer });
   const disabledReason = conversationSendDisabledReason({ permissionReady, historyLoading: runsQuery.isLoading, historyFailed: Boolean(runsQuery.error), hasModel: Boolean(choice), thread });
   const run = optimistic.run ? heardTranscript(optimistic.run, thread) : null;
   return {
@@ -154,11 +158,12 @@ function useSmallChatSend(thread: ThreadSummary) {
     /** She is typing: a turn of hers runs, as her full chat reads it. */
     typing: working || Boolean(run?.turnOpen),
     composer: {
+      handle: composer,
       draftKey: `${draftKey}.attachments`,
       value: prompt,
       onChange: setPrompt,
       onSubmit: async (text: string, attachments: string[], now: boolean) => {
-        await optimistic.send({ ...request, now }, { text, attachments });
+        optimistic.send({ ...request, now }, { text, attachments });
         clearDraft();
       },
       model: choice,
@@ -169,7 +174,6 @@ function useSmallChatSend(thread: ThreadSummary) {
       onPermission: settings.selectPermission,
       location: { label: null, branch: null },
       hasStarted: true,
-      busy: optimistic.busy,
       disabledReason,
       live: live && activeRun ? { runId: activeRun.id, working } : null,
       queueing: working,

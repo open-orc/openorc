@@ -6,6 +6,7 @@ import { runs as runStore } from "../lib/client";
 import { core } from "../lib/rpc";
 import type { ComposerProps } from "./Composer";
 import { Conversation } from "./Conversation";
+import { outbox } from "../lib/outbox";
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -110,7 +111,11 @@ beforeEach(() => {
     return { events, fromTurn: 0, live: Boolean(live.get(params.runId)) };
   }) as never);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // Messages a test left on their way would show in the next one's conversation, which has the same id.
+  outbox.read("thread").forEach((message) => outbox.remove("thread", message.id));
+});
 
 const start = (resume: boolean, extra: object = {}) => [
   ["runs.start", { threadId: "thread", agent: "codex", model: "gpt-5", fastMode: false, attachments: [], mode: "act", permissionMode: "trusted", prompt: "hello", resume, ...extra }],

@@ -84,10 +84,12 @@
     filter var(--duration-arrive) var(--ease-out),
     translate var(--duration-arrive) var(--ease-out);
 }
-/* Bubbles that land once the chat has filled come out of a blur; history and remounts never animate. */
+/* Bubbles that land once the chat has filled come out of a blur, and the person's own the moment they send it, whatever
+   the Orcling is doing; history and remounts never animate. */
 @starting-style {
   [data-transcript][data-arrivals] .orcling-bubble,
-  [data-transcript][data-arrivals] .orcling-chat-mine {
+  [data-transcript][data-arrivals] .orcling-chat-mine,
+  [data-transcript][data-filled] .orcling-chat-mine[data-pending] {
     opacity: 0;
     filter: blur(var(--arrive-blur));
     translate: 0 var(--arrive-rise);

@@ -12,7 +12,6 @@ import {
   threadActivity,
   conversationSendDisabledReason,
   conversationSteerReason,
-  messageBody,
   processFit,
   RESTART_PROMPT,
   type SubmitRequest,
@@ -76,6 +75,7 @@ import { useThreadControls } from "./useThreadControls";
 import { ConversationDraftBoundary } from "./ConversationDraftBoundary";
 import { useTaskComposerDraft } from "../lib/task-composer-draft";
 import { forgetHostedIntent, withHostedIntent } from "../lib/hosted-send-intent";
+import { OutboxKey } from "../lib/outbox";
 
 export type ConversationScope = { kind: "task"; task: Task } | { kind: "thread"; thread: ThreadSummary };
 
@@ -278,7 +278,6 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const steerReason = conversationSteerReason({ canSteer, compacting: compact.pending, settingsPending, sameAgent, agent: activeRun?.agent });
   const composer = useRef<ComposerHandle>(null);
   const cloud = useHostedComposer(thread, { choice, mode, permission }, composer, prompt);
-  const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer);
   const sendDisabledReason = conversationSendDisabledReason({ permissionReady, historyLoading: runsQuery.isLoading, historyFailed: Boolean(runsQuery.error), hasModel: Boolean(choice), thread });
   const turnFooter = useTurnFooter({ footers, threadId, working });
   const switching = Boolean(thread && choice && runs.length > 0 && !runs.some((r) => r.agent === choice.agent));
@@ -297,14 +296,19 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     waitForSave: settings.waitForSave,
     task: taskDraft.task,
   };
-  const optimistic = useOptimisticSend({ submitter, request, run: merged, attachmentsKey: `${draftKey}.attachments`, restore: setPrompt, route: orclings.route });
+  const optimistic = useOptimisticSend({ conversationId: conversation.id, submitter, request, run: merged, queued: thread?.queued, composer, route: orclings.route });
+  const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer, {
+    messages: optimistic.queued,
+    arriving: optimistic.queueing,
+  });
   const submit = async (text: string, attachments: string[], now: boolean) => {
-    setSends((count) => count + 1);
-    // A message to an Orcling goes to the Orcling, not to this conversation's agent.
-    if (await orclings.ask(messageBody(text, attachments), attachments)) return clearDraft();
+    // A message that asks an Orcling while a turn runs stays in the composer: the Orcling is asked once the turn ends.
+    const held = orclings.held(text, working);
+    if (held) throw new Error(held);
     const sent = { ...request, now };
     const message = await withHostedIntent(hostedFiles ? draftKey : null, sent, { text, attachments });
-    await optimistic.send(sent, message);
+    optimistic.send(sent, message);
+    setSends((count) => count + 1);
     if ("requestId" in message) forgetHostedIntent(draftKey);
     if (!taskDraft.accepted(text)) clearDraft();
   };
@@ -334,18 +338,20 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     if (heard && heard.blocks.length > 0)
       return (
         <TranscriptContext voice={voice} marks={marks} footers={footers} answersBlocked={answersBlocked} together={together.voices} notes={notes} thread={thread} composer={composer}>
-          <Transcript
-            working={working}
-            media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
-            run={heard}
-            scrollKey={conversation.id}
-            followKey={sends}
-            onFork={onFork}
-            hasOlder={hasOlder}
-            onLoadOlder={loadOlder}
-            reveal={target ?? mention}
-            trailing={turnFooter}
-          />
+          <OutboxKey.Provider value={conversation.id}>
+            <Transcript
+              working={working}
+              media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
+              run={heard}
+              scrollKey={conversation.id}
+              followKey={sends}
+              onFork={onFork}
+              hasOlder={hasOlder}
+              onLoadOlder={loadOlder}
+              reveal={target ?? mention}
+              trailing={turnFooter}
+            />
+          </OutboxKey.Provider>
         </TranscriptContext>
       );
     if (runsQuery.isLoading) return null;
@@ -388,7 +394,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
                   {thread?.session && !working ? (
                     <SessionRecovery
                       thread={thread}
-                      disabled={!choice || optimistic.busy}
+                      disabled={!choice || submitter.pending}
                       onRestart={() => void restart().catch(() => {})}
                       onContinueWith={(id) => void continueWith(id).catch(() => {})}
                     />
@@ -403,7 +409,6 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
                   />
                 </>
               }
-              busy={optimistic.busy}
               allowEmpty={firstTaskRun}
               disabledReason={taskDraft.blocked ?? sendDisabledReason ?? orclings.disabledReason ?? cloud.blocked}
               live={live && activeRun ? { runId: activeRun.id, working } : null}
@@ -426,7 +431,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
               error={cloud.shown((submitter.error ?? controls.error ?? compact.error ?? fork.error ?? settings.error ?? draftError)?.message ?? permissionError)}
             >
               {firstTaskRun && scope.kind === "task" ? (
-                <TaskWorkspaceChoice task={scope.task} project={project} value={workspaceMode} onChange={setWorkspace} busy={optimistic.busy || !runsQuery.data} />
+                <TaskWorkspaceChoice task={scope.task} project={project} value={workspaceMode} onChange={setWorkspace} busy={optimistic.sending || !runsQuery.data} />
               ) : null}
             </Composer>
           </ConversationVoice.Provider>

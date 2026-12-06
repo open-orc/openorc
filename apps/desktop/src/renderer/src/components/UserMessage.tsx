@@ -5,17 +5,18 @@ import { FileText, GitFork } from "./icons";
 import { MarkedText, MessageMarks, SkillHoverCard, useSkillHover } from "./MarkedText";
 import { CopyMessage, MessageTime } from "./MessageActions";
 import { ThreadImage } from "./ThreadImages";
-import { IconButton } from "./ui";
+import { IconButton, Tooltip } from "./ui";
 import { HostedMessageAttachments } from "./HostedMessageAttachments";
 import { useHostedConversation } from "./HostedConversationBoundary";
 import { useMessageAuthor } from "../lib/thread-authors";
 import { PromptAuthor } from "./ThreadVoice";
+import { outbox, OutboxKey } from "../lib/outbox";
 import { RewindButton } from "./Rewind";
 
 /**
  * The user's message: who wrote it, in a cloud thread others are in, what they attached, then their words as the
  * composer drew them, the passages they quote set apart, then copy, fork, rewind and when. A badge, such as a reaction,
- * rests on the bubble.
+ * rests on the bubble. One sent from here that did not go says so under it, with Retry and Edit.
  */
 export function UserMessage({
   id,
@@ -25,6 +26,7 @@ export function UserMessage({
   attachments,
   onFork,
   badge,
+  failed,
 }: {
   /** The message's id, which names its author. */
   id?: string | undefined;
@@ -35,6 +37,8 @@ export function UserMessage({
   attachments?: string[] | undefined;
   onFork?: (() => void) | undefined;
   badge?: ReactNode;
+  /** Why this message, sent from here, did not go. */
+  failed?: string | undefined;
 }) {
   const marks = useContext(MessageMarks);
   const hosted = useHostedConversation();
@@ -59,13 +63,36 @@ export function UserMessage({
           {badge}
         </div>
         <SkillHoverCard mark={skillHover.hovered} commands={marks.commands} />
-        <div className="journal-message-actions">
-          {text ? <CopyMessage text={text} /> : null}
-          {onFork ? <ForkButton onFork={onFork} /> : null}
-          <RewindButton id={id} runId={runId} />
-          <MessageTime at={at} />
-        </div>
+        {failed !== undefined && id ? (
+          <NotSent id={id} reason={failed} />
+        ) : (
+          <div className="journal-message-actions">
+            {text ? <CopyMessage text={text} /> : null}
+            {onFork ? <ForkButton onFork={onFork} /> : null}
+            <RewindButton id={id} runId={runId} />
+            <MessageTime at={at} />
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Under a message that did not go: that it did not, with why on demand, then Retry, and Edit to put it back in the composer. */
+function NotSent({ id, reason }: { id: string; reason: string }) {
+  const key = useContext(OutboxKey);
+  if (!key) return null;
+  return (
+    <div role="status" className="message-not-sent">
+      <Tooltip label={reason}>
+        <span>Message not sent</span>
+      </Tooltip>
+      <button type="button" onClick={() => outbox.retry(key, id)}>
+        Retry
+      </button>
+      <button type="button" onClick={() => outbox.edit(key, id)}>
+        Edit
+      </button>
     </div>
   );
 }

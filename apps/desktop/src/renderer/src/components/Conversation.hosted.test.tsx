@@ -7,6 +7,10 @@ import { runs as runStore } from "../lib/client";
 import { core } from "../lib/rpc";
 import type { ComposerProps } from "./Composer";
 import { Conversation } from "./Conversation";
+import { outbox } from "../lib/outbox";
+
+/** Messages a test left on their way would show in the next one's conversation, which has the same id. */
+const forgetOutgoing = () => outbox.read("cloud").forEach((message) => outbox.remove("cloud", message.id));
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -113,7 +117,10 @@ beforeEach(() => {
   vi.mocked(core.call).mockReset();
   vi.mocked(core.call).mockImplementation((async (method: string) => (method === "events.page" ? { events: [], fromTurn: 0, live: false } : undefined)) as never);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetOutgoing();
+});
 
 it("offers Fork in a cloud thread only once its server serves it", async () => {
   queries.set("hosted.capabilities", { version: 1, features: {} });
@@ -350,7 +357,7 @@ it("says so when the account server can't be reached, rather than showing an emp
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-it("sends a cloud message with files once under one id, again under the same id after a failure, and the next message under a new one", async () => {
+it("sends a cloud message with files once under one id, again under the same id on Retry after a failure, and the next message under a new one", async () => {
   await open();
   const sent: Record<string, unknown>[] = [];
   let failing = true;
@@ -362,10 +369,13 @@ it("sends a cloud message with files once under one id, again under the same id 
     return { id: RUN };
   }) as never);
   const files = ["/hosted/files/f1/notes.txt", "/hosted/files/f2/plan.md"];
-  await act(async () => void (await composer.props!.onSubmit("Read these", files, false).catch(() => undefined)));
+  await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
+  await waitFor(() => expect(screen.getByText("Message not sent")).toBeTruthy());
   failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
   await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
-  await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
+  await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent.map((params) => params["attachments"])).toEqual([files, files, files]);
   expect(sent[0]!["messageId"]).toMatch(/^[0-9a-f-]{36}$/);
   expect(sent[1]!["messageId"]).toBe(sent[0]!["messageId"]);
