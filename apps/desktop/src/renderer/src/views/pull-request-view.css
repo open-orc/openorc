@@ -115,6 +115,20 @@
   gap: 8px 16px;
   font-size: var(--text-sm);
 }
+/* A label: its GitHub color as a dot, then its name. */
+.pull-fact-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+.pull-fact-label-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink-4);
+}
 .pull-reviewer {
   display: flex;
   min-width: 0;
@@ -250,7 +264,10 @@ button.pull-activity-line:hover {
 .pull-files-loading {
   height: 92px;
   margin-top: 10px;
-  background: linear-gradient(var(--surface-2) 0 0) 0 0 / 46% 16px, linear-gradient(var(--surface-2) 0 0) 0 36px / 62% 16px, linear-gradient(var(--surface-2) 0 0) 0 72px / 38% 16px;
+  background:
+    linear-gradient(var(--surface-2) 0 0) 0 0 / 46% 16px,
+    linear-gradient(var(--surface-2) 0 0) 0 36px / 62% 16px,
+    linear-gradient(var(--surface-2) 0 0) 0 72px / 38% 16px;
   background-repeat: no-repeat;
   border-radius: var(--radius-sm);
 }

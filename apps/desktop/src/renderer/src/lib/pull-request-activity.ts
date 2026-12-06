@@ -28,7 +28,13 @@ export function activityEntries(activity: PullRequestActivity): ActivityEntry[] 
 export const verdictWords: Record<PullRequestVerdict, string> = { approved: "approved", changes_requested: "requested changes", commented: "reviewed", dismissed: "had a review dismissed" };
 
 /** A reviewer's standing beside their name; one still awaited has no verdict. */
-export const reviewerWords: Record<PullRequestVerdict | "awaited", string> = { approved: "Approved", changes_requested: "Changes requested", commented: "Commented", dismissed: "Dismissed", awaited: "Awaited" };
+export const reviewerWords: Record<PullRequestVerdict | "awaited", string> = {
+  approved: "Approved",
+  changes_requested: "Changes requested",
+  commented: "Commented",
+  dismissed: "Dismissed",
+  awaited: "Awaited",
+};
 
 /**
  * The first line of what someone wrote that says something, without its Markdown marks: headings, emphasis, code

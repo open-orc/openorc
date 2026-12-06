@@ -9,6 +9,7 @@ import { CommitsPanel, type CommitSource } from "../panels/CommitsPanel";
 import { MemoryPanel } from "../panels/MemoryPanel";
 import { OrclingPanel } from "../panels/OrclingPanel";
 import { OverviewPanel } from "../panels/OverviewPanel";
+import { PullRequestsPanel } from "../panels/PullRequestsPanel";
 import { TaskDetailsPanel } from "../panels/TaskDetailsPanel";
 import { ThreadTasksPanel } from "../panels/ThreadTasksPanel";
 import { FileExplorer } from "../panels/FileExplorer";
@@ -52,7 +53,7 @@ function ChangesContent({ context, page, onNavigate }: ContentProps & { page: Ex
   );
 }
 
-type ThreadTool = Exclude<Extract<PanelPage, { kind: "tool" }>["tool"], "terminal" | "commits" | "memory" | "task">;
+type ThreadTool = Exclude<Extract<PanelPage, { kind: "tool" }>["tool"], "terminal" | "commits" | "pulls" | "memory" | "task">;
 
 function ThreadContent({ context, tool }: { context: Extract<PanelContext, { kind: "thread" }>; tool: ThreadTool }) {
   switch (tool) {
@@ -108,6 +109,8 @@ export function PanelContent({ context, page, onNavigate }: ContentProps) {
       return <TerminalContent context={context} page={page} />;
     case "commits":
       return <CommitsContent context={context} page={page} onNavigate={onNavigate} />;
+    case "pulls":
+      return <PullRequestsPanel key={context.project.id} project={context.project} />;
     case "memory":
       return <MemoryPanel context={context} />;
     case "task":

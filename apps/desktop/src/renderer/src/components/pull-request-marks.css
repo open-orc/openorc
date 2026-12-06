@@ -1,0 +1,37 @@
+/* State glyphs in the tones the list has always used: open is ok, merged full ink, closed bad,
+   a draft faint. */
+.pull-glyph-open {
+  color: var(--ok);
+}
+.pull-glyph-draft {
+  color: var(--ink-4);
+}
+.pull-glyph-merged {
+  color: var(--ink);
+}
+.pull-glyph-closed {
+  color: var(--bad);
+}
+.pull-glyph-any {
+  color: var(--ink-3);
+}
+
+/* A person's face: their initial on a soft wash of their own hue, readable in either theme. */
+.pull-face {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--ink-2);
+  line-height: 1;
+}
+.pull-faces {
+  display: inline-flex;
+}
+.pull-faces > .pull-face {
+  box-shadow: 0 0 0 1.5px var(--control-fill);
+}
+.pull-faces > .pull-face + .pull-face {
+  margin-left: -5px;
+}

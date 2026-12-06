@@ -1,0 +1,302 @@
+/* Pull request rows: rounded two-line rows on the tile with no rules between them; hover is the fill step. The list is
+   one grid every row shares, so each fact stands in a column as wide as its widest entry: where it stands as a dot and
+   a word, lines added, lines removed, comments, age, and last the move. A list with no move to make has no column for
+   one, and the age ends the row. */
+.pull-list {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns:
+    [lead] calc(var(--list-bleed) + var(--list-lead))
+    [text] minmax(0, 1fr)
+    [status] auto
+    [added] auto
+    [removed] auto
+    [comments] auto
+    [time] auto
+    [move] auto;
+  align-content: start;
+  padding-bottom: 16px;
+  overflow-y: auto;
+}
+.pull-list > .list-group,
+.pull-group-rows,
+.pull-row-item,
+.pull-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+.pull-list .list-group-heading,
+.pull-group-note {
+  grid-column: 1 / -1;
+}
+.pull-group-note {
+  padding: 8px var(--list-bleed);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.pull-row-item {
+  align-items: center;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--duration-leave) var(--ease-out);
+}
+.pull-row-item + .pull-row-item {
+  margin-top: 2px;
+}
+.pull-row-item:hover {
+  background: var(--surface-2);
+}
+.pull-row {
+  grid-column: lead / move;
+  grid-row: 1;
+  align-items: center;
+  min-height: 58px;
+  padding: 9px 0;
+  border-radius: inherit;
+  text-align: left;
+}
+/* Each fact names its column, so one that a narrow window hides leaves the others where they stand. */
+.pull-row > * {
+  min-width: 0;
+  grid-row: 1;
+}
+.pull-row-mark {
+  grid-column: lead;
+}
+.pull-row-text {
+  grid-column: text;
+}
+.pull-row-status {
+  grid-column: status;
+}
+.pull-row-added {
+  grid-column: added;
+}
+.pull-row-removed {
+  grid-column: removed;
+}
+.pull-row-comments {
+  grid-column: comments;
+}
+.pull-row-time {
+  grid-column: time;
+}
+
+/* As tall as the title's line, so the glyph sits on it, centred in the lead slot. */
+.pull-row-mark {
+  display: grid;
+  height: var(--leading-23);
+  align-self: start;
+  place-items: center;
+  padding-left: var(--list-bleed);
+}
+.pull-row-title {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--list-lead-gap);
+}
+/* The line under the title: number, author, branches and labels, each a step apart with nothing drawn between. Short
+   of room, the labels go first, each whole, and then the branches shorten. */
+.pull-row-facts {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  white-space: nowrap;
+}
+.pull-row-facts > :first-child {
+  flex-shrink: 0;
+}
+.pull-row-author {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+.pull-row-branch {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+.pull-row-branch > svg {
+  flex-shrink: 0;
+}
+/* One line of labels that wraps: a label with no room left drops to a line that is not shown, so none is cut short.
+   The empty lead lets the first label drop too. */
+.pull-row-labels {
+  display: flex;
+  min-width: 0;
+  height: var(--text-sm--line-height);
+  flex: 0 1000 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  overflow: hidden;
+}
+.pull-row-labels::before {
+  width: 0;
+  height: 100%;
+  margin-right: -10px;
+  content: "";
+}
+.pull-row-labels > * {
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.pull-row-status,
+.pull-row-added,
+.pull-row-removed,
+.pull-row-comments,
+.pull-row-time {
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--text-sm--line-height);
+  white-space: nowrap;
+}
+.pull-row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 32px;
+  color: var(--ink-3);
+}
+.pull-row-added,
+.pull-row-removed,
+.pull-row-time {
+  text-align: right;
+}
+.pull-row-added {
+  padding-left: 32px;
+}
+.pull-row-removed {
+  padding-left: 10px;
+}
+.pull-row-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 24px;
+}
+.pull-row-time {
+  padding-left: 24px;
+}
+.pull-row-move {
+  display: flex;
+  grid-column: move;
+  grid-row: 1;
+  justify-content: flex-end;
+  padding-right: var(--list-bleed);
+}
+.pull-row-move:not(:empty) {
+  padding-left: 16px;
+}
+
+/* Copy link and open in a new tab: shown on hover or keyboard focus over the age, in its column. */
+.pull-row-actions {
+  display: flex;
+  grid-column: time;
+  grid-row: 1;
+  justify-self: end;
+  gap: 2px;
+  margin-right: -6px;
+  opacity: 0;
+  transition: opacity var(--duration-leave) var(--ease-out);
+}
+.pull-row-item:hover > .pull-row-actions,
+.pull-row-item:focus-within > .pull-row-actions {
+  opacity: 1;
+}
+.pull-row-item:hover .pull-row-time,
+.pull-row-item:focus-within .pull-row-time {
+  visibility: hidden;
+}
+
+/* A narrow work column keeps the title and the move: the size goes first, then the comments. */
+@container (max-width: 960px) {
+  .pull-row-added,
+  .pull-row-removed {
+    display: none;
+  }
+}
+@container (max-width: 800px) {
+  .pull-row-comments {
+    display: none;
+  }
+}
+/* Narrower still, as beside a thread, a row keeps its two lines to itself: the title runs to the move, and under it
+   the number and author lead where it stands. The branches, labels and age go. */
+@container (max-width: 640px) {
+  .pull-row {
+    grid-template-columns: [lead] calc(var(--list-bleed) + var(--list-lead)) [facts] auto [status] minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .pull-row-text {
+    display: contents;
+  }
+  .pull-row-title {
+    grid-column: facts / -1;
+    grid-row: 1;
+    padding-left: var(--list-lead-gap);
+  }
+  .pull-row-facts {
+    grid-column: facts;
+    grid-row: 2;
+    padding-left: var(--list-lead-gap);
+  }
+  .pull-row-status {
+    grid-row: 2;
+    padding-left: 14px;
+  }
+  .pull-row-branch,
+  .pull-row-labels,
+  .pull-row-time,
+  .pull-row-actions {
+    display: none;
+  }
+}
+
+/* Beside a thread: the list in a panel, its marks under the bar's title and its fills 10px from the panel's edges. */
+.pull-panel {
+  --list-lead: 18px;
+  --list-lead-gap: 8px;
+  --list-bleed: 10px;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.pull-panel .pull-list {
+  padding-inline: 10px;
+}
+
+/* A label in a row's facts: its GitHub color as a dot, then its name in the facts' own ink. */
+.pull-label {
+  display: inline-flex;
+  max-width: 128px;
+  align-items: center;
+  gap: 6px;
+}
+.pull-label-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink-4);
+}

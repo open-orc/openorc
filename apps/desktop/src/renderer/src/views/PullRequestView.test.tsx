@@ -35,7 +35,17 @@ vi.mock("../components/TopBar", () => ({ TopBar: () => null }));
 
 const commit = (letter: string) => letter.repeat(40);
 const patchAt = (letter: string) => ["diff --git a/app.ts b/app.ts", "--- a/app.ts", "+++ b/app.ts", "@@ -1,1 +1,1 @@", "-const a = 0;", `+const a = "${letter}";`].join("\n");
-const pull = { number: 7, title: "Add retries", url: "https://github.com/acme/app/pull/7", author: "ada", headRefName: "retries", baseRefName: "main", headSha: commit("c"), body: "", labels: [] } as unknown as PullRequestDetail;
+const pull = {
+  number: 7,
+  title: "Add retries",
+  url: "https://github.com/acme/app/pull/7",
+  author: "ada",
+  headRefName: "retries",
+  baseRefName: "main",
+  headSha: commit("c"),
+  body: "",
+  labels: [],
+} as unknown as PullRequestDetail;
 const activity: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: true, assignees: [], milestone: null, merged: null };
 
 let head: string;

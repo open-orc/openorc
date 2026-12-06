@@ -14,7 +14,7 @@ import { docHref } from "../../data/docs";
 
   <section aria-labelledby="browse">
     <h2 id="browse">Browse and filter</h2>
-    <p>The page's title names the project it lists, or <strong>All projects</strong>: every project whose remote is on github.com, each under its own heading. After it comes the view, such as <strong>All pull requests</strong>.</p>
+    <p>The page's title names the project it lists, or <strong>All projects</strong>: every project whose remote is on github.com, each under its own heading. After it comes the view: <strong>Pull requests</strong> while it lists everything, or the name of the view showing.</p>
     <div class="docs-table">
       <table>
         <thead>
@@ -43,9 +43,10 @@ import { docHref } from "../../data/docs";
         </tbody>
       </table>
     </div>
-    <p>Each row shows the title and its labels, then the number, the author, and the branch it merges from and into. At its end are a status, the lines added and removed, the number of comments, and when it last changed. The status is <strong>Open</strong>, <strong>Draft</strong>, <strong>Approved</strong>, <strong>Changes requested</strong>, <strong>Review required</strong>, <strong>Merged</strong>, or <strong>Closed</strong>. It names the reviewer while a model reviews, and counts your draft comments while a review of yours waits to be posted.</p>
-    <p>A status is amber when the next move is yours, and those rows lead their project with a button for the move: <strong>Review</strong>, <strong>Finish review</strong>, or <strong>Open thread</strong>. Beside <strong>Review</strong>, a button named after the model or Orcling you last reviewed with starts that review at once. Point at a row for <strong>Copy link</strong> and <strong>Open in new tab</strong>. Each project lists up to 50 pull requests.</p>
-    <p class="docs-source">Source: <code>apps/desktop/src/renderer/src/views/PullRequestList.tsx</code>, <code>components/PullRequestPalette.tsx</code>, <code>PullRequestViewMenu.tsx</code>, <code>lib/pull-requests.ts</code>, <code>packages/git/src/github.ts</code></p>
+    <p>Each row shows the title, and under it the number, the author, the branch it merges from and into, and its labels. At its end are a status, the lines added and removed, the number of comments, and when it last changed. A narrow window drops the size, then the comments, and then moves the status under the title. The status is <strong>Open</strong>, <strong>Draft</strong>, <strong>Approved</strong>, <strong>Changes requested</strong>, <strong>Review required</strong>, <strong>Merged</strong>, or <strong>Closed</strong>. It names the reviewer while a model reviews, and counts your draft comments while a review of yours waits to be posted. A row leaves out a status its tab already names, such as <strong>Open</strong> under <strong>Open</strong>.</p>
+    <p>A status is amber when the next move is yours, and those rows lead their project with a button for the move: <strong>Review</strong>, <strong>Finish review</strong>, or <strong>Open thread</strong>. Point at a row for <strong>Copy link</strong> and <strong>Open in new tab</strong>. Each project lists up to 50 pull requests.</p>
+    <p>Beside a thread, the side panel's <strong>Pull requests</strong> tool lists the open pull requests of that thread's project, the ones waiting on you first. It shows when the project's remote is on github.com.</p>
+    <p class="docs-source">Source: <code>apps/desktop/src/renderer/src/views/PullRequestList.tsx</code>, <code>components/PullRequestRows.tsx</code>, <code>panels/PullRequestsPanel.tsx</code>, <code>components/PullRequestPalette.tsx</code>, <code>PullRequestViewMenu.tsx</code>, <code>lib/pull-requests.ts</code>, <code>packages/git/src/github.ts</code></p>
   </section>
 
   <section aria-labelledby="read">

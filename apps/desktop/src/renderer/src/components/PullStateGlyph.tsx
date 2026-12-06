@@ -1,5 +1,6 @@
 import type { PullRequestStateFilter } from "@openorc/protocol";
 import { cn } from "../lib/cn";
+import "./pull-request-marks.css";
 
 /**
  * A pull request state's mark, as the rows and the state tabs draw it, in the tones the list has always used: open is

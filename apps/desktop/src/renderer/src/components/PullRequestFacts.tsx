@@ -99,7 +99,7 @@ function Checks({ checks, pull, mergeable }: { checks: PullRequestCheck[]; pull:
 }
 
 /** A verdict that settles something takes its tone; a comment, a dismissal and a review still awaited stay quiet. */
-const verdictTone = (verdict: PullRequestReviewerVerdict["verdict"]) => (verdict === "approved" ? "text-ok" : verdict === "changes_requested" ? "text-warn" : "text-ink-4");
+const verdictTone: Partial<Record<NonNullable<PullRequestReviewerVerdict["verdict"]>, string>> = { approved: "text-ok", changes_requested: "text-warn" };
 
 function Reviewers({ reviewers }: { reviewers: PullRequestReviewerVerdict[] }) {
   if (reviewers.length === 0) return null;
@@ -112,7 +112,7 @@ function Reviewers({ reviewers }: { reviewers: PullRequestReviewerVerdict[] }) {
               <PersonFace login={reviewer.login} size={18} />
             </span>
             <span className="min-w-0 truncate text-ink">{reviewer.login}</span>
-            <span className={cn("pull-fact-end", verdictTone(reviewer.verdict))}>{reviewerWords[reviewer.verdict ?? "awaited"]}</span>
+            <span className={cn("pull-fact-end", (reviewer.verdict && verdictTone[reviewer.verdict]) ?? "text-ink-4")}>{reviewerWords[reviewer.verdict ?? "awaited"]}</span>
           </li>
         ))}
       </ul>
@@ -144,8 +144,8 @@ function Labels({ pull }: { pull: PullRequestDetail }) {
     <Fact name="Labels">
       <ul className="pull-fact-labels">
         {pull.labels.map((label) => (
-          <li key={label.name} className="pull-label" data-tip={label.description || undefined}>
-            <LabelDot color={label.color} className="pull-label-dot" />
+          <li key={label.name} className="pull-fact-label" data-tip={label.description || undefined}>
+            <LabelDot color={label.color} className="pull-fact-label-dot" />
             <span className="truncate text-ink">{label.name}</span>
           </li>
         ))}

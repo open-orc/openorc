@@ -10,6 +10,7 @@ import { useRpcs } from "../lib/client";
 import { filterTokens, MORE_ROWS, paletteGroups, personInitial, type PaletteGroup, type PaletteItem, type PaletteMark, type PaletteTarget } from "../lib/pull-request-palette";
 import { mergedChoices, reactionSortOptions, sortLabel, sortOptions } from "../lib/pull-requests";
 import { floatingGround } from "../lib/use-anchor-ground";
+import "./pull-request-marks.css";
 
 /** A person's face: their initial on the strong fill. */
 export function PersonFace({ login, size = 18 }: { login: string; size?: number }) {

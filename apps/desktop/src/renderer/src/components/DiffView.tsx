@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { PatchDiff, Virtualizer, WorkerPoolContextProvider, type FileDiffOptions, type SelectedLineRange, type SelectionSide } from "@pierre/diffs/react";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import { commentAnchor, isOutdated, patchFiles, reviewCommentLines, reviewCommentSent, type CommentAnchor, type DiffLine, type DiffSide, type PatchFile, type ReviewComment } from "@openorc/protocol";
@@ -134,6 +134,53 @@ function initiallyExpanded(files: DiffFile[], comments: ReviewComment[]): Readon
   return new Set(commented.slice(0, MAX_OPEN_ON_ARRIVAL).map((file) => file.path));
 }
 
+/** Whether the app is drawn dark now, following the theme choice and the system's own switch. */
+function useDark(): boolean {
+  const choice = useTheme((s) => s.choice);
+  const [dark, setDark] = useState(isDark());
+  useEffect(() => {
+    setDark(isDark());
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setDark(isDark());
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [choice]);
+  return dark;
+}
+
+/**
+ * Side by side once each half has room for a line of code, the way GitHub's split view reads: an expanded panel
+ * crosses the line, a docked one stays unified.
+ */
+function useSplit(box: RefObject<HTMLDivElement | null>): boolean {
+  const [split, setSplit] = useState(false);
+  useEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setSplit((entry?.contentRect.width ?? 0) >= SPLIT_MIN));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [box]);
+  return split;
+}
+
+/**
+ * Which files stand open. They are chosen when the files first appear, which under a lead can be after the surface
+ * is up, and a comment being written opens its file, whatever the reader left folded.
+ */
+function useExpandedFiles(files: DiffFile[], comments: ReviewComment[], draftPath: string | undefined) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => initiallyExpanded(files, comments));
+  const [arrived, setArrived] = useState(files.length > 0);
+  if (!arrived && files.length > 0) {
+    setArrived(true);
+    setExpanded(initiallyExpanded(files, comments));
+  }
+  useEffect(() => {
+    if (draftPath) setExpanded((set) => (set.has(draftPath) ? set : new Set([...set, draftPath])));
+  }, [draftPath]);
+  return [expanded, setExpanded] as const;
+}
+
 /**
  * The review surface. Highlighting runs in a worker pool; phase 0 measured a
  * 10k-line patch at 28 ms to first paint and 118 ms to settle this way.
@@ -141,21 +188,26 @@ function initiallyExpanded(files: DiffFile[], comments: ReviewComment[]): Readon
  * of what changed; clicking a line number starts a comment, and comments
  * render inline.
  */
-export function DiffView({ patch, comments = [], commentRanges = false, draft = null, onRequestComment, onSubmitDraft, onCancelDraft, onRemoveComment, commentState, onFirstPaint, lead }: DiffViewProps) {
-  const choice = useTheme((s) => s.choice);
-  const [dark, setDark] = useState(isDark());
+export function DiffView({
+  patch,
+  comments = [],
+  commentRanges = false,
+  draft = null,
+  onRequestComment,
+  onSubmitDraft,
+  onCancelDraft,
+  onRemoveComment,
+  commentState,
+  onFirstPaint,
+  lead,
+}: DiffViewProps) {
+  const dark = useDark();
   const mountedAt = useRef(performance.now());
   const files = useMemo(() => splitPatch(patch), [patch]);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => initiallyExpanded(files, comments));
-  // Under a lead the surface can be up before its patch: the files first appear when the patch does.
-  const [arrived, setArrived] = useState(files.length > 0);
-  if (!arrived && files.length > 0) {
-    setArrived(true);
-    setExpanded(initiallyExpanded(files, comments));
-  }
+  const [expanded, setExpanded] = useExpandedFiles(files, comments, draft?.path);
   const box = useRef<HTMLDivElement | null>(null);
   const foldAnchor = useRef<{ header: HTMLButtonElement; scroller: HTMLElement; top: number } | null>(null);
-  const [split, setSplit] = useState(false);
+  const split = useSplit(box);
 
   useLayoutEffect(() => {
     const anchor = foldAnchor.current;
@@ -166,24 +218,6 @@ export function DiffView({ patch, comments = [], commentRanges = false, draft = 
     const { header, scroller, top } = anchor;
     scroller.scrollTop += header.getBoundingClientRect().top - scroller.getBoundingClientRect().top - top;
   }, [expanded]);
-
-  // Side by side once each half has room for a line of code, the way GitHub's split view
-  // reads: an expanded panel crosses the line, a docked one stays unified.
-  useEffect(() => {
-    const node = box.current;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setSplit((entry?.contentRect.width ?? 0) >= SPLIT_MIN));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    setDark(isDark());
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setDark(isDark());
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [choice]);
 
   useEffect(() => {
     let raf2 = 0;
@@ -196,12 +230,6 @@ export function DiffView({ patch, comments = [], commentRanges = false, draft = 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Each patch owns one paint measurement; callback identity changes must not schedule another measurement.
   }, [patch]);
-
-  // A comment being written must be visible, whatever the reader left folded.
-  useEffect(() => {
-    const path = draft?.path;
-    if (path) setExpanded((set) => (set.has(path) ? set : new Set([...set, path])));
-  }, [draft?.path]);
 
   const toggle = (path: string, header: HTMLButtonElement) => {
     const scroller = header.closest<HTMLElement>(".diffscroll");
