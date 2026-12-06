@@ -537,6 +537,29 @@ describe("rewinding a Claude conversation", () => {
     expect(rewinds.list(core.db, thread.id)).toEqual([]);
   });
 
+  it("refuses until the last of two messages on their way is in", async () => {
+    const { thread } = await conversation();
+    const first = core.threads.rewinds.arrive(thread.id);
+    const second = core.threads.rewinds.arrive(thread.id);
+
+    first();
+    await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" })).rejects.toThrow("Wait for Claude to finish before rewinding.");
+    second();
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" })).toEqual({ draft: { text: "Second", attachments: [] } });
+  });
+
+  it.each([
+    ["from another conversation", (threadId: string) => core.threads.send(threadId, "Third", null)],
+    ["queued and sent now", (threadId: string) => core.threads.sendQueued(threadId, waiting(threadId, "Third").id)],
+  ])("rewinds once a message %s is in", async (_, send) => {
+    const { thread } = await conversation();
+    await send(thread.id);
+    await turn(thread, "three\n");
+
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
+    expect(await notes()).toBe("one\n");
+  });
+
   it("refuses a message sent while an undo closes Claude, and goes on with the undo", async () => {
     const { thread, run } = await conversation();
     await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" });

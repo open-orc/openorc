@@ -103,7 +103,7 @@ export async function conversation() {
     promptMessageId: "m1",
   });
   await turn(thread, "one\n");
-  await core.runs.send(run.id, "Second", { messageId: "m2" });
+  await rpc("runs.send", { runId: run.id, text: "Second", messageId: "m2" });
   await turn(thread, "two\n");
   return { thread, run };
 }
