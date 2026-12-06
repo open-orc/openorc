@@ -28,6 +28,10 @@ interface FindData {
   total_matches: number;
   matches: Match[];
 }
+interface FindScope {
+  args: { root: string } | { app: string; surface: "menubar" };
+  source: "menubar" | "owner";
+}
 interface WindowRow {
   app_name: string;
   id: string;
@@ -147,10 +151,11 @@ export class ComputerWork {
     return { target: at, title: data.window?.title ?? "", lines: outlineOf(data.tree, this.desk.alias(data.snapshot_id, at, "owner")), complete: data.complete !== false, others };
   }
 
-  private look(command: CommandOf<"look">): Promise<ComputerResult> {
+  private async look(command: CommandOf<"look">): Promise<ComputerResult> {
+    if (command.window && command.menu) throw new Error("Choose either a window or the app's menubar. Omit window to look at the menus.");
     if (command.under) return this.lookUnder(command, command.under);
-    if (command.find) return this.find(command, { app: command.app, window: command.window });
     if (command.menu) return this.lookAtMenu(command);
+    if (command.find) return this.find(command.find, { app: command.app, window: command.window });
     return this.lookAtWindow(command);
   }
 
@@ -166,6 +171,8 @@ export class ComputerWork {
 
   private async lookUnder(command: CommandOf<"look">, under: string): Promise<ComputerResult> {
     const root = this.desk.engineRef(under);
+    const menubar = this.desk.isMenubarRef(root);
+    if (command.menu && !menubar) throw new Error(`Ref ${under} could not be verified as part of the menubar. Look at ${command.app} with menu enabled and use a ref from that result.`);
     // The engine follows root ahead of any other selector. Read its owner directly, even for a raw engine ref.
     const data = await this.answer<SnapshotData>({ tool: "snapshot", args: { root, interactive_only: !command.all, compact: true, max_depth: command.find ? 0 : LOOK_DEPTH } });
     if (!data.app) throw new Error(`Could not verify which app owns ${under}. Look at ${command.app} again.`);
@@ -175,7 +182,8 @@ export class ComputerWork {
       const owner = target.window ? `window ${target.window}` : `${target.app} itself`;
       throw new Error(`Ref ${under} belongs to ${owner}. Look at window ${command.window} for a ref to use there.`);
     }
-    return command.find ? this.find(command, target, root) : this.part(data, target, `${target.app}, under ${under}`);
+    if (command.find) return this.find(command.find, target, { args: { root }, source: menubar ? "menubar" : "owner" });
+    return this.part(data, target, `${target.app}, under ${under}`, menubar);
   }
 
   private async matchesApp(owner: string, requested: string): Promise<boolean> {
@@ -187,27 +195,28 @@ export class ComputerWork {
   }
 
   private async lookAtMenu(command: CommandOf<"look">): Promise<ComputerResult> {
-    const data = await this.answer<SnapshotData>({ tool: "snapshot", args: { app: command.app, surface: "menubar", interactive_only: true, compact: true, max_depth: 4 } });
-    return this.part(data, { app: data.app ?? command.app, window: data.window?.id }, `${command.app} menus`);
+    const scope = { app: command.app, surface: "menubar" } as const;
+    if (command.find) return this.find(command.find, { app: command.app }, { args: scope, source: "menubar" });
+    const data = await this.answer<SnapshotData>({ tool: "snapshot", args: { ...scope, interactive_only: !command.all, compact: true, max_depth: 4 } });
+    return this.part(data, { app: data.app ?? command.app, window: data.window?.id }, `${command.app} menus`, true);
   }
 
-  private part(data: SnapshotData, target: Target, heading: string): ComputerResult {
-    const lines = outlineOf(data.tree, this.desk.alias(data.snapshot_id, target, "owner"));
+  private part(data: SnapshotData, target: Target, heading: string, menubar: boolean): ComputerResult {
+    const lines = outlineOf(data.tree, this.desk.alias(data.snapshot_id, target, menubar ? "menubar" : "owner"));
     if (!lines.length) return { text: `Nothing to read there in ${target.app}.` };
     return { text: `${heading}:\n${renderOutline(lines)}` };
   }
 
-  private async find(command: CommandOf<"look">, target: Target, root?: string): Promise<ComputerResult> {
-    const text = command.find!;
-    const scope = { ...(command.menu ? { surface: "menubar" } : {}), ...(root ? { root } : {}) };
-    const found = await this.windowed(target, (at) => ({ tool: "find", args: { ...windowArgs(at), ...scope, text, limit: 50 } }));
+  private async find(text: string, target: Target, scope?: FindScope): Promise<ComputerResult> {
+    const search = (args: Record<string, unknown>): ComputerEngineCall => ({ tool: "find", args: { ...args, text, limit: 50 } });
+    const found = scope ? { reply: await this.call(search(scope.args)), target, others: "" } : await this.windowed(target, (at) => search(windowArgs(at)));
     if (!found.reply.ok) throw new Error(engineProblem(found.reply.error));
     const data = found.reply.data as FindData;
     // The engine lists what holds a match too: its window, its groups, the menus above a command.
     const own = data.matches.filter((match) => [match.name, match.value].some((part) => part?.toLowerCase().includes(text.toLowerCase())));
     const matches = own.length ? own : data.matches;
     if (!matches.length) return { text: `Nothing in ${target.app} matches "${text}".` };
-    const alias = root ? this.desk.alias(data.snapshot_id, target, "owner") : this.desk.alias(data.snapshot_id, found.target);
+    const alias = this.desk.alias(data.snapshot_id, found.target, scope?.source);
     const lines = matches.map((match) => {
       const inside = (match.path ?? []).flatMap((part) => /^menuitem:(.+)$/.exec(part)?.[1] ?? []).join(" > ");
       const key = outlineOf({ role: match.role, name: match.name, value: match.value, states: match.states, ref_id: match.ref_id ?? undefined }, alias)[0]?.key ?? match.role;

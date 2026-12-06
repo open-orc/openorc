@@ -6,6 +6,9 @@ export interface Target {
   window?: string;
 }
 
+/** Menubar snapshots and searches contain only refs from that surface. A rooted read alone does not identify the surface. */
+type LookSource = "selector" | "owner" | "menubar";
+
 const targetKey = (target: Target): string => `${target.app}\n${target.window ?? ""}`;
 
 /** How many looks a conversation keeps short names for. Older refs are answered with "look again". */
@@ -26,22 +29,24 @@ export function* lookAliases(): Generator<string, never> {
  * outline of each window, which the next look is compared with.
  */
 export class Desk {
-  private readonly looks = new Map<string, { id: string; target: Target }>();
+  private readonly looks = new Map<string, { id: string; target: Target; menubar: boolean }>();
   private readonly aliases = new Map<string, string>();
   private readonly outlines = new Map<string, OutlineLine[]>();
 
   constructor(private readonly names = lookAliases()) {}
 
   /** The short name for an engine snapshot, the same one each time it comes back. */
-  alias(snapshotId: string, target: Target, source: "selector" | "owner" = "selector"): string {
+  alias(snapshotId: string, target: Target, source: LookSource = "selector"): string {
     const known = this.aliases.get(snapshotId);
     if (known) {
       // A rooted snapshot can identify the window of a ref first returned by an app-wide find.
-      if (source === "owner") this.looks.set(known, { id: snapshotId, target });
+      const look = this.looks.get(known)!;
+      if (source !== "selector") look.target = target;
+      if (source === "menubar") look.menubar = true;
       return known;
     }
     const alias = this.names.next().value;
-    this.looks.set(alias, { id: snapshotId, target });
+    this.looks.set(alias, { id: snapshotId, target, menubar: source === "menubar" });
     this.aliases.set(snapshotId, alias);
     if (this.looks.size > KEPT_LOOKS) this.forgetOldest();
     return alias;
@@ -58,8 +63,16 @@ export class Desk {
 
   /** Where a ref's control is, when a look of this conversation gave it. */
   targetOf(ref: string): Target | null {
+    return this.lookOf(ref)?.target ?? null;
+  }
+
+  isMenubarRef(ref: string): boolean {
+    return this.lookOf(ref)?.menubar === true;
+  }
+
+  private lookOf(ref: string) {
     const alias = ref.startsWith("@") ? this.aliases.get(/^@([^:]+):/.exec(ref)?.[1] ?? "") : /^([a-z]+)\d+$/.exec(ref)?.[1];
-    return (alias ? this.looks.get(alias)?.target : null) ?? null;
+    return alias ? this.looks.get(alias) : undefined;
   }
 
   lastOutline(target: Target): OutlineLine[] | null {

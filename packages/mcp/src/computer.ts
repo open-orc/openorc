@@ -13,8 +13,8 @@ const inputSchema = z
     window: z.string().optional().describe("A window id from apps, when the app has several. On do, app and window name the window to report on when no step says which."),
     find: z.string().optional().describe("look: only controls whose name, value or description holds this text."),
     under: z.string().optional().describe("look: only what sits inside this ref."),
-    menu: z.boolean().optional().describe("look: the app's menu commands in place of its window."),
-    all: z.boolean().optional().describe("look: plain text and labels too, not only what can be acted on."),
+    menu: z.boolean().optional().describe("look: the app's menubar. Omit window. If using under, give a ref from this menubar."),
+    all: z.boolean().optional().describe("look: include plain text and labels in a read. Searches already include matching text and labels."),
     steps: z
       .array(ComputerStep)
       .optional()

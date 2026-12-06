@@ -302,9 +302,57 @@ it.each([undefined, "Send"])("checks the root's app and window before returning 
     const result = await work.run({ ...scoped, app, window: "w-1" });
     expect(result.text).toContain('[a1] button "Send"');
   }
-  if (find) expect(calls.at(-1)).toMatchObject({ tool: "find", args: { app: "Notes", window_id: "w-1", root: "@s1:e1", text: find } });
+  if (find) expect(calls.at(-1)).toEqual({ tool: "find", args: { root: "@s1:e1", text: find, limit: 50 } });
   await work.run({ action: "do", steps: [{ step: "click", ref: "a1" }] });
   expect(calls.at(-1)).toMatchObject({ tool: "snapshot", args: { app: "Notes", window_id: "w-1" } });
+});
+
+it("keeps menubar refs scoped through reads and searches, including nested finds", async () => {
+  const { work, calls } = engine(({ tool, args }) => {
+    if (tool === "snapshot") {
+      const root = typeof args["root"] === "string" ? args["root"] : "@menu:e1";
+      const id = root.slice(1, root.indexOf(":"));
+      const tree = { role: "menuitem", name: id === "menu" ? "View" : "Basic", ref_id: root };
+      return ok({ app: "Calculator", snapshot_id: id, tree });
+    }
+    if (tool === "find") {
+      const id = typeof args["root"] === "string" ? `${args["root"].slice(1, -3)}-sub` : "found";
+      return ok({ snapshot_id: id, total_matches: 1, matches: [{ role: "menuitem", name: "Basic", ref_id: `@${id}:e1` }] });
+    }
+  });
+  const menu = { action: "look", app: "Calculator", menu: true } as const;
+  expect((await work.run({ ...menu, all: true })).text).toContain('[a1] menuitem "View"');
+  expect(calls.at(-1)?.args).toMatchObject({ surface: "menubar", interactive_only: false });
+  expect((await work.run({ ...menu, find: "Basic" })).text).toContain('[b1] menuitem "Basic"');
+  expect(calls.at(-1)?.args).toEqual({ app: "Calculator", surface: "menubar", text: "Basic", limit: 50 });
+  for (const [under, root, requestMenu, resultRef] of [
+    ["a1", "@menu:e1", true, "c1"],
+    ["b1", "@found:e1", false, "d1"],
+    ["@found-sub:e1", "@found-sub:e1", true, "e1"],
+  ] as const) {
+    expect((await work.run({ ...menu, under, menu: requestMenu, find: "Basic" })).text).toContain(`[${resultRef}] menuitem "Basic"`);
+    expect(calls.at(-1)?.args).toEqual({ root, text: "Basic", limit: 50 });
+  }
+  expect((await work.run({ ...menu, under: "c1" })).text).toContain('menuitem "Basic"');
+});
+
+it("refuses a window button or unverified raw ref as a menubar root with or without a search", async () => {
+  const { work } = engine(() => ok({ app: "Calculator", snapshot_id: "keys", window: { id: "w-1" }, tree: { role: "button", name: "7", ref_id: "@keys:e1" } }));
+  const look = { action: "look", app: "Calculator" } as const;
+  expect((await work.run(look)).text).toContain('[a1] button "7"');
+  for (const under of ["a1", "@other:e1"]) {
+    for (const find of [undefined, "7"]) await expect(work.run({ ...look, menu: true, under, find })).rejects.toThrow(/menubar/);
+  }
+});
+
+it("refuses window and menu together for every read and search", async () => {
+  const { work, calls } = engine();
+  for (const under of [undefined, "a1"]) {
+    for (const find of [undefined, "Basic"]) {
+      for (const all of [false, true]) await expect(work.run({ action: "look", app: "Calculator", window: "w-1", menu: true, under, find, all })).rejects.toThrow(/window.*menu/);
+    }
+  }
+  expect(calls).toEqual([]);
 });
 
 it("identifies expected text already present in the last read of the same window", async () => {

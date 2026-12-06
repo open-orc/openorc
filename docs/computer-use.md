@@ -19,7 +19,21 @@ On macOS the same page lists what the system must allow, Accessibility and Scree
 | `do`         | `steps`, optional `expect`, `app`, `window`              | Each step's outcome, whether the expected text was seen, and what changed in the window.     |
 | `screenshot` | optional `app`, `window`                                 | A picture of the app's window, or of the screen.                                             |
 
-`look` returns only what can be acted on unless `all` asks for plain text too. `find` searches the window, `under` reads one part of it, and `menu` reads the app's menu commands. Combining `find` and `under` searches within that control. An `under` ref must belong to the named app and, when supplied, the named window.
+Every `look` requires `app`. The following combinations select where to read or search.
+
+| Selectors in addition to `app`               | Without `find`                                      | With `find`                              |
+| -------------------------------------------- | --------------------------------------------------- | ---------------------------------------- |
+| None                                         | Read the default window.                            | Search that window.                      |
+| `window`                                     | Read the named window.                              | Search that window.                      |
+| `under`                                      | Read the ref's subtree.                             | Search that subtree.                     |
+| `window` and `under`                         | Read the subtree if the ref belongs to that window. | Search it with the same ownership check. |
+| `menu`                                       | Read the app's menubar.                             | Search the menubar.                      |
+| `menu` and `under`                           | Read the subtree of a verified menubar ref.         | Search that subtree.                     |
+| `menu` and `window`, with or without `under` | Refused. Choose the app's menubar or a window.      | Same refusal.                            |
+
+For every read, `all: true` includes plain text and labels alongside controls. Searches already include matching text and labels with either value of `all`. Both boolean flags default to false.
+
+A ref must belong to the requested app. To get a verified menubar ref, read or search with `menu: true`. Refs returned from that menu subtree also qualify. If the conversation can no longer verify the ref, read the menubar again.
 
 `do` runs up to 20 steps in order and stops at the first one that fails:
 
