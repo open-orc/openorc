@@ -437,7 +437,6 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 .sidebar-edge-chevron {
   flex-shrink: 0;
   width: 18px;
-  margin-right: 4px;
   color: var(--warn);
 }
 .sidebar-edge-words {
@@ -559,9 +558,14 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   flex-shrink: 0;
   width: 18px;
   height: 16px;
-  margin-right: 4px;
   align-items: center;
   justify-content: center;
+}
+/* A label's lead slot gives back after it what the rows' inset took before it, so the words keep the screens' column
+   at 42. */
+.sidebar-project-mark,
+.sidebar-edge-chevron {
+  margin-right: calc(12px - var(--workspace-row-inset, 8px));
 }
 /* A project's mark keeps a step under a screen's glyph, as its name keeps the screens' size. */
 .sidebar-project-mark > * {
@@ -1026,6 +1030,13 @@ button.browser-empty:hover,
   pointer-events: none;
 }
 
+/* The overlay and its cutout share one opening animation. Keep its progress across the compact breakpoint. */
+@property --sidebar-open-fraction {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   html[data-transparent-sidebar="true"] body:has(.app-shell > .workspace-navigation),
   html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation) {
@@ -1033,6 +1044,12 @@ button.browser-empty:hover,
   }
   html[data-transparent-sidebar="true"] .app-shell > .work-row {
     background: var(--bg);
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="false"]) {
+    --sidebar-open-fraction: 0;
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="true"]) {
+    transition: --sidebar-open-fraction var(--duration-arrive) var(--ease-out);
   }
   html[data-transparent-sidebar="true"] .workspace-navigation {
     --sidebar-fill: color-mix(in srgb, var(--sidebar) var(--sidebar-tint, 57%), transparent);
@@ -1065,11 +1082,18 @@ button.browser-empty:hover,
   }
   .app-shell .workspace-navigation[data-open="false"] {
     visibility: hidden;
+    transition: none;
   }
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-    /* Expose the window material beneath the overlay so page text cannot show through it. */
+    html[data-transparent-sidebar="true"] .app-shell {
+      --sidebar-visible-width: calc(var(--sidebar-overlay-width) * var(--sidebar-open-fraction));
+    }
+    html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] {
+      width: var(--sidebar-visible-width);
+      transition: none;
+    }
     html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] ~ .work-row {
-      clip-path: inset(0 0 0 var(--sidebar-overlay-width));
+      clip-path: inset(0 0 0 var(--sidebar-visible-width));
     }
   }
   /* Native drag regions ignore stacking and resolve in document order, so the work row's header,

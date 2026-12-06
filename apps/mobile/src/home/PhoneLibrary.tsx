@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useState, type ComponentType } from "react";
-import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, View } from "react-native";
 import { useRpc } from "../client";
 import { Check, Folder, FolderPlus, Laptop, ListChecks, People, Search } from "../generated/icons";
 import { rememberedProject } from "../new-thread/drafts";
@@ -8,7 +8,7 @@ import { projectListStatus, useProjectChoices } from "../new-thread/NewThreadScr
 import { projectIcon } from "../new-thread/project-icon";
 import { useProjectAdding } from "../spaces/add-projects";
 import type { IconProps } from "../ui/icon";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { hiddenIn, ownershipIn, useHomeFilter } from "./filter";
 import { useListScope } from "./use-home-items";
 
@@ -53,7 +53,7 @@ function SearchField({ value, change, label, focus = false }: { value: string; c
         returnKeyType="search"
         value={value}
         onChangeText={change}
-        className="min-h-touch min-w-0 flex-1 p-0 font-native text-lg text-ink"
+        className="min-h-touch min-w-0 flex-1 p-0 text-lg text-ink"
         placeholderTextColorClassName="accent-ink-4"
       />
     </View>

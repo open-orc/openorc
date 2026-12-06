@@ -1,7 +1,7 @@
 import { WORKSPACE_ID } from "@openorc/protocol";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
+import { Keyboard, Pressable, ScrollView, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSharedSettings } from "../composer/settings-bridge";
 import { Check, Search, X } from "../generated/icons";
@@ -9,7 +9,7 @@ import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
 import { ListPressable } from "../ui/ListPressable";
 import type { ProjectChoice } from "../projects";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { projectIcon } from "./project-icon";
 import { projectReach, useMacReach } from "./project-reach";
 
@@ -118,7 +118,7 @@ export function ProjectSheet() {
             placeholder="Search projects"
             placeholderTextColorClassName="accent-ink-4"
             accessibilityLabel="Search projects"
-            className="min-w-0 flex-1 p-0 font-sans text-md text-ink"
+            className="min-w-0 flex-1 p-0 text-md text-ink"
           />
         </View>
       </View>

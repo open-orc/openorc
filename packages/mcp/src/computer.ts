@@ -13,8 +13,8 @@ const inputSchema = z
     window: z.string().optional().describe("A window id from apps, when the app has several. On do, app and window name the window to report on when no step says which."),
     find: z.string().optional().describe("look: only controls whose name, value or description holds this text."),
     under: z.string().optional().describe("look: only what sits inside this ref."),
-    menu: z.boolean().optional().describe("look: the app's menu commands in place of its window."),
-    all: z.boolean().optional().describe("look: plain text and labels too, not only what can be acted on."),
+    menu: z.boolean().optional().describe("look: the app's menubar. Omit window. If using under, give a ref from this menubar."),
+    all: z.boolean().optional().describe("look: include plain text and labels in a read. Searches already include matching text and labels."),
     steps: z
       .array(ComputerStep)
       .optional()
@@ -43,8 +43,8 @@ export function registerComputerTool(mcp: McpServer, execute: (command: Computer
     async (input, { signal }) => {
       const command = ComputerCommand.safeParse(input);
       if (!command.success) return { content: [{ type: "text" as const, text: invalid(command.error) }], isError: true };
-      const { screenshot, text } = await execute(command.data, signal);
-      return { content: [{ type: "text" as const, text }, ...(screenshot ? [{ type: "image" as const, ...screenshot }] : [])] };
+      const { screenshot, text, isError } = await execute(command.data, signal);
+      return { content: [{ type: "text" as const, text }, ...(screenshot ? [{ type: "image" as const, ...screenshot }] : [])], isError };
     },
   );
 }

@@ -5,8 +5,9 @@ import { router } from "expo-router";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { attachImage, pickImages } from "../composer/attachments";
 import type { DraftImage } from "../composer/drafts";
+import { SplitProvider } from "../split-context";
 import type { FakeMac } from "../test-fixtures/fake-mac";
-import { keyboard, nativeProps } from "../test-fixtures/react-native";
+import { keyboard, nativeProps, screen as window } from "../test-fixtures/react-native";
 import { NewThreadScreen } from "./NewThreadScreen";
 import { ProjectSheet } from "./ProjectSheet";
 
@@ -91,16 +92,21 @@ async function openAndWrite(prompt: string) {
 }
 
 it("opens Home with a resting composer and keeps Home behind a new thread", async () => {
+  const previousScale = window.fontScale;
+  window.fontScale = 3;
+  onTestFinished(() => void (window.fontScale = previousScale));
   const onEditing = vi.fn();
   const home = { onEditing, suggestion: <span>Recent thread</span> };
   const view = render(<NewThreadScreen home={home} />, { wrapper: mac.phone!.wrapper });
   const input = await screen.findByLabelText("Message");
   const field = () => nativeProps.get(input)!;
   expect(field().autoFocus).toBe(false);
+  expect(field()).toMatchObject({ maxFontSizeMultiplier: 1.4, style: { minHeight: 22 * 1.4, maxHeight: 22 * 1.4 } });
   expect(screen.getByText("Recent thread")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
   keyboard.up = true;
   act(() => (field().onFocus as () => void)());
+  expect(field()).toMatchObject({ maxFontSizeMultiplier: 0, style: { maxHeight: 120 * window.fontScale } });
   expect(onEditing).toHaveBeenCalledWith(true);
   expect(screen.queryByText("Recent thread")).toBeNull();
   expect(screen.getByRole("button", { name: /^Model,/ })).toBeTruthy();
@@ -226,16 +232,25 @@ it("says why Start is dim when it is tapped, and starts nothing", async () => {
   expect(mac.start).not.toHaveBeenCalled();
 });
 
-it("offers the project's skills as a / word is typed, and puts the one tapped into the prompt in the Bold face", async () => {
+it.each([
+  { split: false, fieldClass: "font-native", bold: { fontFamily: "System", fontWeight: "bold" } },
+  { split: true, fieldClass: "font-sans", bold: { fontFamily: "ImmaculateGothic-Bold" } },
+])("offers the project's skills and writes the one picked in the field's bold face ($fieldClass)", async ({ split, fieldClass, bold }) => {
   keyboard.up = true;
   mac.reads["skills.list"] = [
     { name: "release-notes", description: "Write release notes.", source: "project", path: "" },
     { name: "code-review", description: "Review the changes.", source: "system", path: "" },
   ];
   onTestFinished(() => void delete mac.reads["skills.list"]);
-  render(<NewThreadScreen />, { wrapper: mac.phone!.wrapper });
+  render(
+    <SplitProvider value={split}>
+      <NewThreadScreen />
+    </SplitProvider>,
+    { wrapper: mac.phone!.wrapper },
+  );
   await screen.findByRole("button", { name: "Project, openorc" });
   const prompt = () => nativeProps.get(screen.getByLabelText("Message"))!;
+  expect(prompt().className).toContain(fieldClass);
   const write = (text: string) =>
     act(() => {
       (prompt().onChangeText as (text: string) => void)(text);
@@ -248,7 +263,7 @@ it("offers the project's skills as a / word is typed, and puts the one tapped in
   await act(async () => fireEvent.click(button("$code-review")));
   expect(screen.getByLabelText("Message").textContent).toBe("please $code-review ");
   const marked = Array.from(screen.getByLabelText("Message").querySelectorAll("span")).find((run) => run.textContent === "$code-review")!;
-  expect(nativeProps.get(marked)?.style).toEqual({ fontFamily: "ImmaculateGothic-Bold" });
+  expect(nativeProps.get(marked)?.style).toEqual(bold);
   expect(screen.queryByRole("button", { name: "$code-review" })).toBeNull();
 });
 

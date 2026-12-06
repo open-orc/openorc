@@ -1,17 +1,17 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, TextInput, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { newId, useRpc } from "../client";
 import { startCloudReview, useCloudReview } from "../cloud/cloud-review";
 import { SheetHeader } from "../ui/SheetHeader";
 import { useSheetBottom } from "../ui/sheet-bottom";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { Field, SheetPill } from "./SheetParts";
 
 /** A field grows with what is written up to six of its 20 pt lines, then scrolls. */
 const FIELD_MAX = 20 * 6 + 24;
 const back = () => router.back();
-const fieldClass = "px-4 py-3 font-sans text-md leading-5 text-ink";
+const fieldClass = "px-4 py-3 text-md leading-5 text-ink";
 
 /** While an action of the thread is on its way, the sheet holds: its fields, its close button and swiping down. */
 function useHeld(threadId: string): boolean {
