@@ -1,4 +1,5 @@
 import { isVisualizationTool } from "@openorc/protocol";
+import { computerCall } from "./computer-presentation.js";
 
 /** The icon a tool call shows, by name; each app draws the names with its own icon set. */
 export type ToolIconName = "Check" | "FileText" | "Globe" | "Hammer" | "Search" | "WorkCommand" | "WorkDelegate" | "WorkEdit" | "WorkMessage" | "WorkRead" | "WorkSearch";
@@ -44,6 +45,7 @@ const namedTools: [RegExp, (str: (key: string) => string, input: unknown) => Too
   [/thread_start$/, (str) => ({ icon: "WorkDelegate", verb: "Started thread", object: str("title") || firstLine(str("prompt")), tone: "task" })],
   [/^browser$/, (str) => browsed(str("action"), str("url"))],
   [/^device$/, (str) => ({ icon: "Hammer", verb: DEVICE[str("action")] ?? "Used a device", object: "", tone: "neutral" })],
+  [/^computer$/, (_str, input) => ({ icon: "Hammer", ...computerCall((input ?? {}) as Record<string, unknown>), tone: "neutral" })],
   [/^exitplanmode$/i, () => ({ icon: "Check", verb: "Proposed a plan", object: "", tone: "plan" })],
   [/^enterplanmode$/i, () => ({ icon: "Check", verb: "Started planning", object: "", tone: "plan" })],
   [/task_start$/, (str) => ({ icon: "WorkDelegate", verb: "Started task", object: str("title") || str("id"), tone: "task" })],

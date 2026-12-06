@@ -53,6 +53,13 @@ export function usePreference<M extends keyof typeof preferenceQueries>(method: 
   };
 }
 
+/** Where a save stands, as SaveStatus words it. */
+export function saveState(save: { isPending: boolean; isError: boolean; isSuccess: boolean }): "saving" | "error" | "saved" | "idle" {
+  if (save.isPending) return "saving";
+  if (save.isError) return "error";
+  return save.isSuccess ? "saved" : "idle";
+}
+
 export function SaveStatus({ status, retry }: { status: string; retry: () => void }) {
   return (
     <div className="settings-feedback" role="status" aria-live="polite">

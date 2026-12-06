@@ -21,6 +21,7 @@ import { AppearanceSettings } from "./settings-appearance";
 import { ClaudeAccountSettings } from "./settings-claude-accounts";
 import { ConnectorSettings } from "./settings-connectors";
 import { CloudSettings } from "./settings-cloud";
+import { ComputerSettings } from "./settings-computer";
 import { DeviceSettings } from "./settings-devices";
 import { GitHubSettings } from "./settings-github";
 import { PhoneSettings } from "./settings-phone";
@@ -130,6 +131,8 @@ function SectionSettings({ id, active, info, description }: { id: SettingsSectio
       return <ConnectorSettings active={active} description={description} />;
     case "devices":
       return <DeviceSettings active={active} />;
+    case "computer":
+      return <ComputerSettings active={active} />;
     case "appearance":
       return <AppearanceSettings />;
     case "general":
