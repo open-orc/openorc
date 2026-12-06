@@ -317,7 +317,14 @@ function QuietAccounts({ accounts, onOpenUsage }: { accounts: QuietAccount[]; on
       <ul aria-labelledby={labelId}>
         {accounts.map((account) => (
           <li key={account.id}>
-            <TextButton tone="muted" className="limits-quiet-account" disabled={!account.url} aria-label={`Open ${account.name} usage`} onClick={() => onOpenUsage(account.url, account.refresh)}>
+            <TextButton
+              tone="muted"
+              className="limits-quiet-account"
+              data-usage-provider={account.provider}
+              disabled={!account.url}
+              aria-label={`Open ${account.name} usage`}
+              onClick={() => onOpenUsage(account.url, account.refresh)}
+            >
               <HarnessLogo id={account.provider === "anthropic-api" ? "claude" : account.provider} size={14} tint={account.tint} className="shrink-0" />
               {account.name}
               <ExternalLink size={12} aria-hidden="true" />

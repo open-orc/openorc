@@ -25,9 +25,9 @@ export function readingOf(status: UsageAccountReport["status"], cloud: boolean):
 }
 
 /** Amber for an exhausted or out-of-date limit, and for one nearly used up. */
-function limitTone(window: AllowanceWindow, shown: number, stale: boolean): "warn" | "low" | undefined {
+function limitTone(window: AllowanceWindow, shown: number | null, stale: boolean): "warn" | "low" | undefined {
   if (window.exhausted || stale) return "warn";
-  return shown <= 10 ? "low" : undefined;
+  return shown !== null && shown <= 10 ? "low" : undefined;
 }
 
 /**
@@ -53,12 +53,14 @@ function CreditCell({ credit, roomy }: { credit: ProviderCredit; roomy: boolean 
 }
 
 /** A limit: its disc and the share left, over when it resets, or over its own name where the column's head does not name it. */
-function LimitCell({ window, caption, left, now, reading, roomy }: { window: AllowanceWindow; caption: string | undefined; left: number; now: number; reading: Reading; roomy: boolean }) {
-  const shown = Math.round(left);
+function LimitCell({ window, caption, now, reading, roomy }: { window: AllowanceWindow; caption: string | undefined; now: number; reading: Reading; roomy: boolean }) {
+  const left = percentLeft(window);
+  const shown = left === null ? null : Math.round(left);
   const stale = reading === "outdated" || (reading === "local" && allowanceState(window, now).stale);
   const reset = resetWords(window, now, stale, reading);
-  const showCaption = caption && (roomy || !stale);
-  const showReset = reset && (roomy || !showCaption);
+  const showBoth = roomy || left === null;
+  const showCaption = caption && (showBoth || !stale);
+  const showReset = reset && (showBoth || !showCaption);
   return (
     <td
       className="usage-table-cell"
@@ -66,8 +68,8 @@ function LimitCell({ window, caption, left, now, reading, roomy }: { window: All
       data-tip={[caption, window.resetsAt === null ? null : formatUsageTime(window.resetsAt)].filter(Boolean).join(" · ") || undefined}
     >
       <span className="usage-table-limit">
-        <AmountShare fraction={left / 100} size={USAGE_ICON} />
-        <span className="usage-table-value tabular">{shown}% left</span>
+        {left !== null && <AmountShare fraction={left / 100} size={USAGE_ICON} />}
+        <span className="usage-table-value tabular">{shown === null ? "Not reported" : `${shown}% left`}</span>
         {showCaption && <span className="usage-table-reset">{caption}</span>}
         {showReset && <span className="usage-table-reset usage-table-date">{reset}</span>}
       </span>
@@ -81,13 +83,12 @@ function LimitCell({ window, caption, left, now, reading, roomy }: { window: All
  */
 export function AmountCell({ amount, now, reading, roomy = false }: { amount: UsageAmount | null | undefined; now: number; reading: Reading; roomy?: boolean }) {
   if (amount === undefined) return <td className="usage-table-cell" />;
-  if (amount && "credit" in amount) return <CreditCell credit={amount.credit} roomy={roomy} />;
-  const left = amount ? percentLeft(amount.limit) : null;
-  if (!amount || left === null)
+  if (amount === null)
     return (
       <td className="usage-table-cell" data-empty>
         Not reported
       </td>
     );
-  return <LimitCell window={amount.limit} caption={amount.caption} left={left} now={now} reading={reading} roomy={roomy} />;
+  if ("credit" in amount) return <CreditCell credit={amount.credit} roomy={roomy} />;
+  return <LimitCell window={amount.limit} caption={amount.caption} now={now} reading={reading} roomy={roomy} />;
 }
