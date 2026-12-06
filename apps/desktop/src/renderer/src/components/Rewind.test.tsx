@@ -354,11 +354,13 @@ it("puts the message into the thread's saved draft when its conversation has gon
   // Another thread opens: the conversation, its composer and the rewind's dialog all go.
   composer.current = null;
   view.unmount();
-  const shot = "/tmp/attachments/0f8fad5b-d9cb-469f-a165-70867728950e-shot.png";
+  const shot = "C:\\Users\\me\\AppData\\Roaming\\OpenOrc\\attachments\\0f8fad5b-d9cb-469f-a165-70867728950e.png";
   await act(async () => answer({ draft: { text: "Second\n\nQueued", attachments: [shot] } }));
 
   const key = conversationDraftKey(claude.id);
   expect(readDraft(key, { text: "" }).text).toBe("Half typed\nSecond\n\nQueued");
-  expect(readDraft(`${key}.attachments`, { attachments: [] as unknown[] }).attachments).toEqual([{ path: shot, url: `openorc-asset://attachments/${shot.split("/").pop()}`, name: "shot.png" }]);
+  expect(readDraft(`${key}.attachments`, { attachments: [] as unknown[] }).attachments).toEqual([
+    { path: shot, url: "openorc-asset://attachments/0f8fad5b-d9cb-469f-a165-70867728950e.png", name: "0f8fad5b-d9cb-469f-a165-70867728950e.png" },
+  ]);
   expect(append).not.toHaveBeenCalled();
 });

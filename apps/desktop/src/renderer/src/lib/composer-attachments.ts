@@ -1,4 +1,4 @@
-import { attachmentName } from "@openorc/client";
+import { attachmentFile, attachmentName } from "@openorc/client";
 import { useCallback, useId, useSyncExternalStore } from "react";
 import { readDraft, writeDraft } from "./drafts";
 import { importImage } from "./image-imports";
@@ -16,8 +16,7 @@ export interface Attachment {
 
 /** A local queued message retains its existing asset path when it returns to the composer. */
 export function returnedAttachment(path: string): Attachment {
-  const stored = path.split(/[\/]/).pop() ?? path;
-  return { path, url: isImagePath(path) ? `openorc-asset://attachments/${stored}` : null, name: attachmentName(path) };
+  return { path, url: isImagePath(path) ? `openorc-asset://attachments/${attachmentFile(path)}` : null, name: attachmentName(path) };
 }
 
 type AttachmentState = { attachments: Attachment[]; uploading: number; error: string | null };

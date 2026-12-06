@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachmentName } from "./attachment-name.js";
+import { attachmentFile, attachmentName } from "./attachment-name.js";
 
 describe("attachmentName", () => {
   it("drops the folder and the id OpenOrc stored the file under", () => {
@@ -9,5 +9,12 @@ describe("attachmentName", () => {
 
   it("keeps a name stored without an id", () => {
     expect(attachmentName("/Users/me/report.md")).toBe("report.md");
+  });
+});
+
+describe("attachmentFile", () => {
+  it("drops the folder on either kind of path", () => {
+    expect(attachmentFile("C:\\data\\attachments\\0f8fad5b-d9cb-469f-a165-70867728950e.png")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e.png");
+    expect(attachmentFile("/data/attachments/0f8fad5b-d9cb-469f-a165-70867728950e.png")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e.png");
   });
 });
