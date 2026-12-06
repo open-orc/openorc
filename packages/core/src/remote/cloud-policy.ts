@@ -1,4 +1,4 @@
-import type { HostedThreads } from "@openorc/hosted";
+import { originFingerprint, type HostedThreads } from "@openorc/hosted";
 import { CLOUD_THREAD_READS, CLOUD_THREAD_WRITES, type CloudRemoteMethod, type RoutedMethod, type RpcParams, type RpcResults, type SpacesStatus } from "@openorc/protocol";
 import type { PhoneShaping } from "./phone-words.js";
 import { NOT_FROM_PHONE } from "./policy.js";
@@ -57,7 +57,14 @@ const same = <T>(result: T): T => result;
 function phoneSpaces(status: SpacesStatus, { words }: PhoneShaping): SpacesStatus {
   if (status.state === "loading") return { ...status, error: status.error === null ? null : words(status.error) };
   if (status.state !== "ready") return status;
-  return { ...status, apiOrigin: "", invitations: [], create: { allowed: false, reason: null }, error: status.error === null ? null : words(status.error) };
+  return {
+    ...status,
+    apiOrigin: "",
+    originId: originFingerprint(status.apiOrigin),
+    invitations: [],
+    create: { allowed: false, reason: null },
+    error: status.error === null ? null : words(status.error),
+  };
 }
 
 /**

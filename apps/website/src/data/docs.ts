@@ -523,6 +523,7 @@ export const docGroups: DocGroup[] = [
           { id: "skills", title: "Skills" },
           { id: "connectors", title: "Connectors" },
           { id: "devices", title: "Devices" },
+          { id: "computer-use", title: "Computer use" },
           { id: "appearance", title: "Appearance" },
           { id: "general", title: "General" },
           { id: "memory", title: "Memory & models" },

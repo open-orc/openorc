@@ -1,9 +1,27 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { syncWindowAppearance } from "../lib/window-appearance";
 import { AppearanceSettings } from "./settings-appearance";
 
 vi.mock("../lib/color", () => ({ toHex: (color: string) => color }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it.each([true, false])("reflects native material support (%s) in the default OpenOrc transparency switch", async (supported) => {
+  const sync = vi.fn().mockResolvedValue({ supported, enabled: supported, reducedTransparency: false });
+  vi.stubGlobal("openorc", { syncWindowAppearance: sync });
+  syncWindowAppearance("dark", "openorc");
+  await Promise.resolve();
+  render(<AppearanceSettings />);
+
+  const toggle = screen.getByRole<HTMLInputElement>("switch", { name: /Transparent sidebar/ });
+  expect(sync).toHaveBeenCalledWith(expect.objectContaining({ transparent: true }));
+  expect(toggle.checked).toBe(supported);
+  expect(toggle.disabled).toBe(!supported);
+  expect(document.documentElement.dataset.transparentSidebar).toBe(String(supported));
+});
 
 it("picks the interface font from a list and applies it", () => {
   render(<AppearanceSettings />);

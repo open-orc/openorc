@@ -8,13 +8,13 @@ import { docHref } from "../../data/docs";
 <DocsLayout slug="pull-requests">
   <section aria-labelledby="open">
     <h2 id="open">Open pull requests</h2>
-    <p><strong>Pull requests</strong> lists your projects' pull requests on GitHub and lets you review them without leaving OpenOrc. It reads everything through your own GitHub CLI, <code>gh</code>. Your review stays a draft in OpenOrc, and nothing reaches GitHub until you submit it.</p>
+    <p><strong>Pull requests</strong> lists your projects' pull requests on GitHub and lets you review them without leaving OpenOrc. It reads GitHub with the sign-in of your own GitHub CLI, <code>gh</code>. Your review stays a draft in OpenOrc, and nothing reaches GitHub until you submit it.</p>
     <p>Click <strong>Pull requests</strong> in the sidebar.</p>
   </section>
 
   <section aria-labelledby="browse">
     <h2 id="browse">Browse and filter</h2>
-    <p>The page's title names the project it lists, or <strong>All projects</strong>: every project whose remote is on github.com, each under its own heading. After it comes the view, such as <strong>All pull requests</strong>.</p>
+    <p>The page's title names the project it lists, or <strong>All projects</strong>: every project whose remote is on github.com, each under its own heading. After it comes the view: <strong>Pull requests</strong> while it lists everything, or the name of the view showing.</p>
     <div class="docs-table">
       <table>
         <thead>
@@ -43,21 +43,27 @@ import { docHref } from "../../data/docs";
         </tbody>
       </table>
     </div>
-    <p>Each row shows the title and its labels, then the number, the author, and the branch it merges from and into. At its end are a status, the lines added and removed, the number of comments, and when it last changed. The status is <strong>Open</strong>, <strong>Draft</strong>, <strong>Approved</strong>, <strong>Changes requested</strong>, <strong>Review required</strong>, <strong>Merged</strong>, or <strong>Closed</strong>. It names the reviewer while a model reviews, and counts your draft comments while a review of yours waits to be posted.</p>
-    <p>A status is amber when the next move is yours, and those rows lead their project with a button for the move: <strong>Review</strong>, <strong>Finish review</strong>, or <strong>Open thread</strong>. Beside <strong>Review</strong>, a button named after the model or Orcling you last reviewed with starts that review at once. Point at a row for <strong>Copy link</strong> and <strong>Open in new tab</strong>. Each project lists up to 50 pull requests.</p>
-    <p class="docs-source">Source: <code>apps/desktop/src/renderer/src/views/PullRequestList.tsx</code>, <code>components/PullRequestPalette.tsx</code>, <code>PullRequestViewMenu.tsx</code>, <code>lib/pull-requests.ts</code>, <code>packages/git/src/github.ts</code></p>
+    <p>Each row shows the title, and under it the number, the author, the branch it merges from and into, and its labels. At its end are a status, the lines added and removed, the number of comments, and when it last changed. A narrow window drops the size, then the comments, and then moves the status under the title. The status is <strong>Open</strong>, <strong>Draft</strong>, <strong>Approved</strong>, <strong>Changes requested</strong>, <strong>Review required</strong>, <strong>Merged</strong>, or <strong>Closed</strong>. It names the reviewer while a model reviews, and counts your draft comments while a review of yours waits to be posted. A row leaves out a status its tab already names, such as <strong>Open</strong> under <strong>Open</strong>.</p>
+    <p>A status is amber when the next move is yours, and those rows lead their project with a button for the move: <strong>Review</strong>, <strong>Finish review</strong>, or <strong>Open thread</strong>. Point at a row for <strong>Copy link</strong> and <strong>Open in new tab</strong>. Each project lists up to 50 pull requests.</p>
+    <p>Beside a thread, the side panel's <strong>Pull requests</strong> tool lists the open pull requests of that thread's project, the ones waiting on you first. Click one to read and review it there, beside the thread; <strong>Pull requests</strong> above it goes back to the list. The tool shows when the project's remote is on github.com.</p>
+    <p class="docs-source">Source: <code>apps/desktop/src/renderer/src/views/PullRequestList.tsx</code>, <code>components/PullRequestRows.tsx</code>, <code>panels/PullRequestsPanel.tsx</code>, <code>components/PullRequestPalette.tsx</code>, <code>PullRequestViewMenu.tsx</code>, <code>lib/pull-requests.ts</code>, <code>packages/git/src/github.ts</code></p>
   </section>
 
   <section aria-labelledby="read">
     <h2 id="read">Read a pull request</h2>
-    <p>Click a row to open it. The header shows its title, state, author, branches, line counts and number of files. Switch between <strong>Changes</strong>, the diff as GitHub shows it, and <strong>Description</strong>, the author's text. <strong>Open on GitHub</strong> opens it in your browser, and <strong>Refresh</strong> loads it again.</p>
+    <p>Click a row to open it. The pull request is one page that scrolls. It starts with the title, state, author, branches, and its size in commits, files and lines; choose the size to jump to the files. The author's description follows, and a long one shows its start until you choose <strong>Show more</strong>.</p>
+    <p>Pictures and videos attached on GitHub show in the description and in comments. Click a picture to see it full size, and play a video where it stands. OpenOrc loads them through your <code>gh</code> sign-in, so a private repository's attachments show too. A picture hosted anywhere else stays a link, so reading a pull request never calls an address its author chose.</p>
+    <p><strong>Activity</strong> has a line for each thing that happened, oldest first: commits pushed, comments, reviews, and the merge. Choose a line to read the comment or review, or to list its commits.</p>
+    <p>Beside the description, <strong>Checks</strong> says how the newest commit's checks stand and opens to each one, and it opens by itself while a check has failed or still runs. It also says when the branch conflicts with the one it merges into. Below are the <strong>Reviewers</strong> with what each decided, then the assignees, labels and milestone when the pull request has them. In a narrow window, and in the side panel, these move above the description.</p>
+    <p><strong>Files changed</strong> is the diff as GitHub shows it, with every file open. Click a file's name to fold it. <strong>Open on GitHub</strong> opens the pull request in your browser, and <strong>Refresh</strong> loads it again.</p>
+    <p>Conversations already on GitHub show under the lines they are about, with every reply. One that is resolved folds to its first words where it stands, and one about lines that have changed since folds above its file's code; click either to read the rest. Conversations on files the pull request no longer changes are listed before the files, under <strong>On files no longer changed</strong>. To answer a conversation, open it on GitHub from its corner.</p>
   </section>
 
   <section aria-labelledby="draft">
     <h2 id="draft">Draft a review</h2>
     <p>You can write comments yourself whichever reviewer is chosen:</p>
     <ol class="docs-steps">
-      <li>On <strong>Changes</strong>, click a line number. Drag or shift-click across line numbers to comment on several lines.</li>
+      <li>Under <strong>Files changed</strong>, click a line number. Drag or shift-click across line numbers to comment on several lines.</li>
       <li>Write the comment and choose <strong>Add comment</strong>.</li>
       <li>Repeat for each finding.</li>
     </ol>
@@ -67,11 +73,11 @@ import { docHref } from "../../data/docs";
   <section aria-labelledby="model">
     <h2 id="model">Let a model review</h2>
     <ol class="docs-steps">
-      <li>Set <strong>Reviewer</strong> to <strong>Model</strong>.</li>
+      <li>Under <strong>Review</strong>, choose <strong>Model</strong>.</li>
       <li>Pick a model, or an <a href={docHref("orclings")}>Orcling</a> to review with its own model. For a Claude model, in a project that uses more than one Claude account, the picker also lists the accounts, and the review runs on the one you pick.</li>
       <li>Choose <strong>Start review</strong>.</li>
     </ol>
-    <p>The model reviews in a thread of its own, named <code>Review #&lt;number&gt;: &lt;title&gt;</code>. It works on a separate copy of the pull request on no branch, so your checkout isn't touched. The copy is readied like a new worktree, with your copied files, submodules, and the project's setup script, and the review starts in the mode your new threads start in, so the model can type-check, lint, test, and run the change before it writes its findings. A pull request from a fork is reviewed in Plan mode instead, where its code is read and not run; you can change the mode in the review thread. It records each finding as a draft comment on the changed line and finishes with a summary. Its comments join your draft, labeled with the model's name. A link beside <strong>Reviewer</strong> opens the review thread. It says the model is reviewing while it works, and reads <strong>Review conversation</strong> once it is done.</p>
+    <p>The model reviews in a thread of its own, named <code>Review #&lt;number&gt;: &lt;title&gt;</code>. It works on a separate copy of the pull request on no branch, so your checkout isn't touched. The copy is readied like a new worktree, with your copied files, submodules, and the project's setup script, and the review starts in the mode your new threads start in, so the model can type-check, lint, test, and run the change before it writes its findings. A pull request from a fork whose owner can't push to the repository is reviewed in Plan mode instead, where its code is read and not run; you can change the mode in the review thread. It records each finding as a draft comment on the changed line and finishes with a summary. Its comments join your draft, labeled with the model's name. A link under <strong>Review</strong> opens the review thread. It says the model is reviewing while it works, and reads <strong>Review conversation</strong> once it is done.</p>
     <p>After the author pushes again, choose <strong>Review again</strong>. The same thread continues on the new commits, checks whether its earlier findings were addressed and comments only on what is left or new. A draft with comments on the older commits has to be posted or discarded first. If you resolved the review thread, the next review starts a fresh one. So does a review on another Claude account than the thread's, which starts its thread on that account; while <strong>Keep accounts separate</strong> is on, post or discard a draft written on the thread's account first.</p>
     <p>The model can read the draft and reword or remove its comments, yours included, when you ask it to in the review thread. What it changes in its copy stays there. OpenOrc tells it not to fix the pull request, commit, push, or post to GitHub: its comments and summary are drafts, and you decide what to submit.</p>
     <p>For a project that is only on OpenOrc Cloud, with no folder on this computer, the review runs in a cloud thread, and the picker offers the models OpenOrc Cloud runs. OpenOrc Cloud keeps the draft. An Orcling can't review there.</p>

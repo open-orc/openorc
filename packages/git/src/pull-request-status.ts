@@ -1,4 +1,4 @@
-import type { PrState, PullRequestChecks, PullRequestReviewDecision, ThreadPullRequest } from "@openorc/protocol";
+import type { PrState, PullRequestCheck, PullRequestCheckState, PullRequestChecks, PullRequestReviewDecision, ThreadPullRequest } from "@openorc/protocol";
 import { GitError, run } from "./exec.js";
 
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"]);
@@ -7,19 +7,43 @@ const DECISIONS: Record<string, PullRequestReviewDecision> = { APPROVED: "approv
 const METHODS: Record<string, string> = { MERGE: "--merge", SQUASH: "--squash", REBASE: "--rebase" };
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
+type RollupItem = Record<string, unknown>;
+const isRun = (item: RollupItem): boolean => item.__typename === "CheckRun";
+
+/** How one check stands. One that was skipped, or left neutral, reads as skipped. */
+function checkState(item: RollupItem): PullRequestCheckState {
+  if (isRun(item) ? item.status !== "COMPLETED" : RUNNING.has(text(item.state))) return "running";
+  const outcome = text(isRun(item) ? item.conclusion : item.state);
+  if (FAILED.has(outcome)) return "failed";
+  if (outcome === "SUCCESS") return "passed";
+  return outcome === "CANCELLED" ? "cancelled" : "skipped";
+}
+
+/** How long a finished run took; null for one still going, and for a status, which has no end. */
+function checkDuration(item: RollupItem): number | null {
+  const took = Date.parse(text(item.completedAt)) - Date.parse(text(item.startedAt));
+  return Number.isFinite(took) && took >= 0 ? took : null;
+}
+
 /**
  * A commit's checks as `statusCheckRollup` lists them. GitHub lists two kinds: a run, finished once its status says
  * so, and a status another service set.
  */
+export function pullRequestCheckList(rollup: unknown): PullRequestCheck[] {
+  const items = Array.isArray(rollup) ? (rollup as RollupItem[]) : [];
+  return items.map((item) => ({
+    name: text(item.name) || text(item.context) || "A check",
+    workflow: text(item.workflowName) || null,
+    state: checkState(item),
+    url: text(item.detailsUrl) || text(item.targetUrl) || null,
+    durationMs: checkDuration(item),
+  }));
+}
+
+/** How those checks stand together: how many there are, the failed ones by name, how many still run. */
 export function pullRequestChecks(rollup: unknown): PullRequestChecks {
-  const items = Array.isArray(rollup) ? (rollup as Record<string, unknown>[]) : [];
-  const checks: PullRequestChecks = { total: items.length, failed: [], running: 0 };
-  for (const item of items) {
-    const isRun = item.__typename === "CheckRun";
-    if (isRun ? item.status !== "COMPLETED" : RUNNING.has(text(item.state))) checks.running += 1;
-    else if (FAILED.has(text(isRun ? item.conclusion : item.state))) checks.failed.push(text(item.name) || text(item.context) || "A check");
-  }
-  return checks;
+  const list = pullRequestCheckList(rollup);
+  return { total: list.length, failed: list.filter((check) => check.state === "failed").map((check) => check.name), running: list.filter((check) => check.state === "running").length };
 }
 
 /** What gh said in place of an answer, in its own last words. */

@@ -52,7 +52,14 @@ vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 let configLayers: { name: { type: string }; disabledReason?: string }[] | undefined;
 
 /** Scripted app-server transport; the adapter and JSON-RPC client run unchanged. */
-function server(permissionMode: PermissionPreset = "autonomous", overrides: Partial<RunSpec> = {}, onApproval: CodexAdapterOptions["onApproval"] = async () => "deny", requirePaginatedResume = false) {
+function server(
+  permissionMode: PermissionPreset = "autonomous",
+  overrides: Partial<RunSpec> = {},
+  onApproval: CodexAdapterOptions["onApproval"] = async () => "deny",
+  requirePaginatedResume = false,
+  threadReady?: Promise<void>,
+  warmNotification: "started" | "deferred" | "completed" = "started",
+) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -84,7 +91,9 @@ function server(permissionMode: PermissionPreset = "autonomous", overrides: Part
       return;
     }
     calls.push(req);
-    queueMicrotask(() => {
+    void (async () => {
+      await Promise.resolve();
+      if (req.method === "thread/start") await threadReady;
       if (requirePaginatedResume && ["thread/resume", "thread/fork"].includes(req.method) && req.params.excludeTurns !== true) {
         stdout.write(
           JSON.stringify({
@@ -106,7 +115,12 @@ function server(permissionMode: PermissionPreset = "autonomous", overrides: Part
         notify("turn/started", { threadId: "thread-1", turn: { id: "compact-1" } });
         notify("item/started", { threadId: "thread-1", turnId: "compact-1", item: { id: "compact-item", type: "contextCompaction" } });
       }
-      if (req.method === "turn/start") notify("turn/started", { threadId: "thread-1", turn: { id: `work-${++turn}` } });
+      if (req.method === "turn/start") {
+        const id = `work-${++turn}`;
+        result = { turn: { id } };
+        if (turn === 1 || warmNotification === "started") notify("turn/started", { threadId: "thread-1", turn: { id } });
+        else if (warmNotification === "completed") notify("turn/completed", { threadId: "thread-1", turn: { id, status: "completed" } });
+      }
       if (req.method === "turn/interrupt") {
         const reply = () => {
           const error = typeof req.params.turnId !== "string" ? "Invalid request: missing field `turnId`" : interruption.error;
@@ -125,7 +139,7 @@ function server(permissionMode: PermissionPreset = "autonomous", overrides: Part
         return;
       }
       stdout.write(JSON.stringify({ id: req.id, result }) + "\n");
-    });
+    })();
   });
   const finish = (id: string) => {
     if (id === "compact-1") {
@@ -137,6 +151,28 @@ function server(permissionMode: PermissionPreset = "autonomous", overrides: Part
   const handle = new CodexAdapter({ onApproval }).start({ runId: "run-1", agent: "codex", cwd: process.cwd(), prompt: "Hello", permissionMode, ...overrides }, launch);
   return { calls, responses, handle, finish, notify, request, proc, steering, interruption };
 }
+
+it("holds a send 150ms after launch until the cold thread has accepted its opening turn", async () => {
+  let allowStart!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    allowStart = resolve;
+  });
+  const s = server("autonomous", {}, async () => "deny", false, ready);
+  try {
+    await vi.waitFor(() => expect(s.calls.some((call) => call.method === "thread/start")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const followup = s.handle.send("Second");
+    expect(s.calls.filter((call) => call.method.startsWith("turn/"))).toEqual([]);
+    allowStart();
+    await followup;
+    const turns = s.calls.filter((call) => call.method.startsWith("turn/"));
+    expect(turns.map((call) => call.method)).toEqual(["turn/start", "turn/steer"]);
+    expect(turns[1]?.params).toMatchObject({ expectedTurnId: "work-1", input: [{ text: "Second" }] });
+  } finally {
+    s.handle.close();
+    await s.handle.wait();
+  }
+});
 
 it.each([false, true])("continues a paginated Codex thread without full-history hydration (fork=%s)", async (forkSession) => {
   const s = server("autonomous", { resumeSessionId: "existing", forkSession }, async () => "deny", true);
@@ -792,6 +828,24 @@ it("adds no child-stop notices or parent steers when stopping the whole parent",
     await Promise.all([s.handle.stopSubagent("a", "parent-stop"), s.handle.stopSubagent("b", "parent-stop"), s.handle.interrupt()]);
     expect(events.filter((event) => event.type === "subagent.updated" && event.notice)).toEqual([]);
     expect(s.calls.filter((call) => call.method === "turn/steer")).toEqual([]);
+  } finally {
+    s.handle.close();
+    await s.handle.wait();
+  }
+});
+
+it.each(["deferred", "completed"] as const)("uses the acknowledged warm turn when its notification is %s", async (notification) => {
+  const s = server("autonomous", {}, async () => "deny", false, undefined, notification);
+  try {
+    await vi.waitFor(() => expect(s.handle.canSteer).toBe(true));
+    s.finish("work-1");
+    await s.handle.send("Begin warm turn");
+    await s.handle.send("Correction");
+    expect(s.calls.filter((call) => call.method.startsWith("turn/")).map((call) => [call.method, call.params.expectedTurnId])).toEqual([
+      ["turn/start", undefined],
+      ["turn/start", undefined],
+      notification === "deferred" ? ["turn/steer", "work-2"] : ["turn/start", undefined],
+    ]);
   } finally {
     s.handle.close();
     await s.handle.wait();

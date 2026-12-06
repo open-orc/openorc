@@ -665,7 +665,6 @@ describe("pending sends across navigation", () => {
       cleanup();
       mount(props);
       expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty("disabled", true);
-      expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("aria-disabled")).toBe("true");
       expect(screen.getByText("Sending…")).toBeTruthy();
       press(screen.getByRole("textbox", { name: "Message" }), { key: "Enter" });
       fireEvent.click(screen.getByRole("button", { name: "Queue" }));

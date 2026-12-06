@@ -19,6 +19,7 @@ export const {
   useRpcs,
   useRpcMutation,
   ensureRpc,
+  prefetchRpc,
   invalidateTags,
   runs,
   useRun,

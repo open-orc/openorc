@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
-import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { openorcGround } from "@openorc/client/theme";
+import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, nativeTheme, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 import { appOrigin, isExternalWebUrl, permitted } from "./app-origin";
 import electronUpdater from "electron-updater";
 import { AppUpdates } from "./app-updates";
@@ -21,7 +22,7 @@ import { imageAssetResponse } from "./image-assets";
 import { installFileViewer } from "./file-viewer";
 import { installImageContextMenu } from "./image-context-menu";
 import { installLinkNavigation } from "./link-navigation";
-import { installWindowAppearance, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
+import { installWindowAppearance, sidebarMaterialOptions, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
 import { installProjectIcons, type ProjectFolder } from "./project-icon-ipc";
 import { closeAllPanes, executeBrowserCommand, installBrowserPane } from "./browser-pane";
 import { installBrowserBridge } from "./browser-bridge";
@@ -256,9 +257,8 @@ function createWindow(route?: string): BrowserWindow {
     minHeight: 600,
     show: false,
     ...titleBar(process.platform),
-    // Must equal the default palette's dark --bg (codex). The compositor paints this into
-    // newly exposed area during a live resize, and the main process cannot read CSS vars.
-    backgroundColor: "#1a1a1a",
+    ...sidebarMaterialOptions(),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? openorcGround.dark : openorcGround.light,
     webPreferences: {
       preload: join(here, "../preload/index.js"),
       sandbox: true,

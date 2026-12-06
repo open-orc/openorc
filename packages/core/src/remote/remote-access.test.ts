@@ -152,7 +152,7 @@ describe("phone access", () => {
     const system = vi.spyOn(core.system, "infoFor").mockResolvedValue({ dataDir, harnesses, gh: { installed: false, path: null } });
     const plans: Record<string, string> = { codex: "Pro", claude: "Max" };
     // The reports as the Mac's own Settings > Usage gets them: an email, a reset token, the CLI's words, a config folder.
-    const usage = vi.spyOn(core.providerUsage, "read").mockImplementation(async (provider, claudeAccountId) => ({
+    const usage = vi.spyOn(core.providerUsage, "shared").mockImplementation(async (provider, claudeAccountId) => ({
       provider,
       ...(claudeAccountId ? { claudeAccountId } : {}),
       status: "available",

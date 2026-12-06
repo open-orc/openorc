@@ -1,6 +1,7 @@
 import { composerActivity, workspaceLabel } from "@openorc/client";
 import { placeOf, WORKSPACE_ID, type ThreadSummary } from "@openorc/protocol";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,6 +11,8 @@ import { SendButton } from "../composer/SendButton";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useDictatedSend } from "../dictation/use-composer-dictation";
 import { Cloud, FolderOpen, Globe } from "../generated/icons";
+import { useSplit } from "../layout";
+import { cn } from "../ui/cn";
 import { Measure } from "../ui/pane";
 import { WorkingMark } from "../ui/StateMark";
 import { Text } from "../ui/Text";
@@ -39,6 +42,8 @@ function ParentPlace({ parent }: { parent: ThreadSummary }) {
 
 function SubthreadForm({ parent }: { parent: ThreadSummary }) {
   const insets = useSafeAreaInsets();
+  const phone = !useSplit();
+  const [editing, setEditing] = useState(false);
   const navigation = useNavigation();
   const composerId = `new-subthread:${parent.id}`;
   const form = useNewSubthread(parent);
@@ -62,7 +67,7 @@ function SubthreadForm({ parent }: { parent: ThreadSummary }) {
             </Text>
             <ParentPlace parent={parent} />
           </View>
-          <View className="gap-2 px-3">
+          <View className={cn("gap-2", phone && !editing ? "px-6" : "px-3")}>
             {form.error ? (
               <Text accessibilityRole="alert" className="px-1 text-sm text-bad">
                 {form.error}
@@ -79,15 +84,16 @@ function SubthreadForm({ parent }: { parent: ThreadSummary }) {
               settings={form.settings}
               draft={{ text: form.draft.prompt, images: form.draft.images }}
               uploading={form.uploading}
-              placeholder="Ask OpenOrc to build, fix bugs, explore"
+              placeholder={phone ? "Ask OpenOrc" : "Ask OpenOrc to build, fix bugs, explore"}
+              surface={phone ? "phone" : "plane"}
               autoFocus
+              onEditingChange={setEditing}
               onText={form.setText}
               onRemoveImage={form.removeImage}
               onAttach={form.chooseImages}
-            >
-              {activity ? <Text className="text-sm text-ink-4">{activity}</Text> : null}
-              <SendButton state="send" label="Start" disabled={!form.controls.canSend} onPress={startSpoken} onDimPress={form.explainDim} />
-            </ComposerPlane>
+              activity={activity}
+              primaryAction={<SendButton state="send" label="Start" disabled={!form.controls.canSend} onPress={startSpoken} onDimPress={form.explainDim} />}
+            />
           </View>
         </View>
       </KeyboardStickyView>

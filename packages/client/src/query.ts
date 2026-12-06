@@ -122,6 +122,8 @@ export function createQueries(connection: CoreConnection, invalidationBatchMs: n
     useRpcMutation: <M extends RpcMethod>(method: M) => useRpcMutationOf(q, method),
     /** A read as useRpc would hold it: from the cache when there, otherwise loaded into it. */
     ensureRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.ensureQueryData<RpcResults[M]>(rpcQuery(q, method, params, {})),
+    /** A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is. */
+    prefetchRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.prefetchQuery<RpcResults[M]>(rpcQuery(q, method, params, {})),
   };
 }
 

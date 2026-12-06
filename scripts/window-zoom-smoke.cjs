@@ -7,8 +7,9 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function launch() {
   const dir = await fs.mkdtemp("/tmp/openorc-window-zoom-");
+  await require("./build-transcript-fixture.cjs")(dir, "sidebar-projects-ui.tsx");
   const ts = require("typescript");
-  for (const name of ["update-menu", "view-menu"]) {
+  for (const name of ["update-menu", "edit-menu", "view-menu"]) {
     const source = await fs.readFile(path.join(desktop, "src/main", `${name}.ts`), "utf8");
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     await fs.writeFile(path.join(dir, `${name}.js`), compiled.outputText);
@@ -74,17 +75,53 @@ async function check() {
   assert.equal(window.webContents.getZoomFactor(), 3, "Maximum zoom is 300%");
   invoke("Actual Size");
   const second = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-  await second.loadURL("data:text/html,<title>Second app zoom fixture</title><h1>Second window</h1>");
+  await second.loadFile(path.join(dir, "index.html"), { query: { width: "380" } });
   await focus(second);
   invoke("Zoom In");
   assert.ok(second.webContents.getZoomFactor() > 1, "The focused app window receives the zoom command");
   assert.equal(window.webContents.getZoomFactor(), 1, "Another app window is unaffected");
+  await checkSidebarCap(second);
   dispose();
-  console.log("PASS: native app zoom with app/Preview focus, reset, 50–300% bounds, independent Preview zoom, and multiple windows");
+  console.log("PASS: native app zoom with app/Preview focus, reset, 50–300% bounds, independent Preview zoom, multiple windows, and the capped sidebar");
   preview.webContents.close();
   second.destroy();
   window.destroy();
   app.exit(0);
+}
+
+async function checkSidebarCap(win) {
+  const read = (code) => win.webContents.executeJavaScript(code);
+  win.webContents.debugger.attach();
+  await win.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-reduced-motion", value: "no-preference" },
+      { name: "prefers-reduced-transparency", value: "no-preference" },
+      { name: "forced-colors", value: "none" },
+    ],
+  });
+  win.setContentSize(1140, 760);
+  win.webContents.setZoomFactor(3);
+  await read(`new Promise(resolve => {
+    function ready() {
+      const sidebar = document.querySelector(".workspace-navigation");
+      if (innerWidth === 380 && sidebar?.getBoundingClientRect().width === 340) resolve();
+      else requestAnimationFrame(ready);
+    }
+    ready();
+  })`);
+  // A settled 900px window also passes with a lagging clip. Test the frame on which the cap shrinks.
+  const clip = await read(`document.documentElement.dataset.transparentSidebar = "true";
+    window.sidebarResize = new Promise(resolve => {
+      window.addEventListener("resize", () => {
+        const edge = document.querySelector(".workspace-navigation").getBoundingClientRect().right;
+        resolve({ edge, workVisible: !!document.elementFromPoint(edge + 4, innerHeight / 2)?.closest(".work-row") });
+      }, { once: true });
+    });
+    getComputedStyle(document.querySelector(".work-row")).clipPath`);
+  assert.equal(clip, "inset(0px 0px 0px 340px)");
+  win.setContentSize(900, 760);
+  assert.deepEqual(await read("window.sidebarResize"), { edge: 260, workVisible: true }, "The work column reaches the capped sidebar during resize");
+  win.webContents.debugger.detach();
 }
 
 (process.versions.electron ? check() : launch()).catch((error) => {

@@ -8,6 +8,7 @@
  * They sit in the spacing scale because size-* reads no height token; there h-, min-h- and size-touch are all 44 pt.
  */
 @theme {
+  --font-native: "System";
   --spacing-touch: 44px;
   --spacing-touch-row: 52px;
   /*

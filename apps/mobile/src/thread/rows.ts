@@ -10,6 +10,7 @@ import {
   visualizationFromTool,
   workParts,
   workTiming,
+  lastRecordedTurn,
   workTurns,
   type Block,
 } from "@openorc/client";
@@ -365,12 +366,13 @@ export interface TranscriptActivity {
  */
 export function transcriptRows(blocks: Block[], { live, working }: TranscriptActivity, runId: string, memo: RowMemo, { voices, senders }: TurnNames = NO_NAMES, notes: NotePlaces = NO_NOTES): Row[] {
   const turns = workTurns(blocks);
+  const liveId = live ? lastRecordedTurn(turns) : undefined;
   const next: RowMemo["turns"] = new Map();
   const rows: Row[] = [...topNoteRows(memo, notes)];
   // Each turn names its agent only where it changed from the turn before; the first, from the thread's own.
   let spoken = voices.own;
-  turns.forEach((turn, index) => {
-    const turnLive = live && index === turns.length - 1;
+  turns.forEach((turn) => {
+    const turnLive = turn.id === liveId;
     const voice = voiceOf(voices, runOf(turn.blocks, runId));
     const names = { voice: voice && turnShowsVoice(voice, spoken) ? voice : null, senders };
     spoken = voice;

@@ -1,7 +1,7 @@
 import { answeredName, type TeamChatTarget } from "@openorc/client";
 import type { TeamChatOrclingPick } from "@openorc/protocol";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { teamChat } from "../client";
@@ -13,7 +13,7 @@ import { OrclingFace } from "../orclings/OrclingFace";
 import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
 import { Measure } from "../ui/pane";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 
 /** Four rows and half of the next, so a longer list shows it scrolls. */
 const LIST_MAX = 44 * 4.5 + 12;
@@ -123,7 +123,7 @@ export function ChatComposer({
               onFocus={onFocus}
               placeholder={`Message ${title}…`}
               accessibilityLabel="Message"
-              className={cn("min-h-touch py-2.5 font-sans text-md leading-5 text-ink", !dictation.phase && "flex-1")}
+              className={cn("min-h-touch py-2.5 text-md leading-5 text-ink", !dictation.phase && "flex-1")}
               placeholderTextColorClassName="accent-ink-4"
               style={{ maxHeight: 120 }}
             />
