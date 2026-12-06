@@ -19,7 +19,7 @@ function DraftCommentRow({ comment, reviewKey, author }: { comment: PullRequestD
     edit.mutate({ ...reviewKey, id: comment.id, body }, { onSuccess: () => setBody(null) });
   };
   return (
-    <li className="group px-4 py-1.5 text-sm">
+    <li className="pull-edge group py-1.5 text-sm">
       <div className="flex items-center gap-2 text-xs text-ink-4">
         <span className="truncate font-mono">{reviewCommentPlace(comment)}</span>
         <span className="shrink-0">{author}</span>
@@ -274,7 +274,7 @@ export function PullRequestReviewBar({ projectId, pull, review }: { projectId: s
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5">
+      <div className="pull-edge flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5">
         {comments.length > 0 ? (
           <TextButton className="inline-flex items-center gap-1 text-sm text-ink-2" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             {listOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -294,8 +294,8 @@ export function PullRequestReviewBar({ projectId, pull, review }: { projectId: s
             ) : null}
           </span>
         ) : null}
-        <span className="flex-1" />
-        <span className="flex items-center gap-2">
+        {/* The buttons keep the bar's end, on a line of their own where the words leave no room. */}
+        <span className="ml-auto flex items-center gap-2">
           {drafted ? (
             <Button size="xl" onClick={() => setDialog("discard")}>
               Discard draft

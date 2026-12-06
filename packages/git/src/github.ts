@@ -19,7 +19,7 @@ import type {
 import { PullRequestProjectRef, SearchName } from "@openorc/protocol";
 import os from "node:os";
 import { git, run, GitError } from "./exec.js";
-import { ACTIVITY_FIELDS, pullRequestActivity, type RawActivity } from "./pull-request-activity.js";
+import { ACTIVITY_FIELDS, FACES_QUERY, pullRequestActivity, pullRequestFaces, type RawActivity } from "./pull-request-activity.js";
 
 /** Runs the user's own gh in a repository and returns what it printed. A failure rejects with a GhError. */
 export type GhRunner = (cwd: string, args: string[], input?: string) => Promise<string>;
@@ -568,11 +568,24 @@ export class GitHubPulls {
   }
 
   /** Its commits, checks, reviewers, posted reviews and comments. */
+  /** The token gh signs in to github.com with, or null when it is signed out. GitHub wants it for a private repository's attachments. */
+  async token(at: PullsAt): Promise<string | null> {
+    return this.gh(cwdOf(at), ["auth", "token", "--hostname", "github.com"]).then(
+      (out) => out.trim() || null,
+      () => null,
+    );
+  }
+
   async activity(at: PullsAt, number: number): Promise<PullRequestActivity> {
+    // The pictures are asked for beside it; without them the page shows each person's initial.
+    const faces = this.api(at, ["graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", `number=${number}`, "-f", `query=${FACES_QUERY}`]).then(
+      (answer) => pullRequestFaces(JSON.parse(answer)),
+      () => ({}),
+    );
     const out = await this.gh(cwdOf(at), ["pr", "view", String(number), ...repoFlag(at), "--json", ACTIVITY_FIELDS]).catch((error: unknown) => {
       throw ghFailure(error, `Pull request #${number}`);
     });
-    return pullRequestActivity(JSON.parse(out) as RawActivity);
+    return pullRequestActivity(JSON.parse(out) as RawActivity, await faces);
   }
 
   /**

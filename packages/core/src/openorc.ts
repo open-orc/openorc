@@ -106,6 +106,7 @@ import { invalidateOnLifecycle } from "./services/preview.js";
 import { ProjectService } from "./services/projects.js";
 import { ProviderLog } from "./services/provider-log.js";
 import { ProviderUsageService } from "./services/provider-usage.js";
+import { pullRequestMedia } from "./services/pull-request-media.js";
 import { PullRequestService } from "./services/pull-requests.js";
 import { inUnvettedCopy } from "./services/review-copies.js";
 import { ReviewService } from "./services/review.js";
@@ -752,7 +753,7 @@ export class OpenOrc {
         invalidate,
       }),
       createProjectsHandlers({ db: this.db, projectService: this.projects, invalidate, transport: this.options.transport }),
-      createPullRequestHandlers({ pullRequests: this.pullRequests }),
+      createPullRequestHandlers({ pullRequests: this.pullRequests, media: pullRequestMedia(this.options.dataDir, this.pullRequests, this.files) }),
       createReviewerAppHandlers({ reviewerApp: this.reviewerApp }),
       createThreadQueriesHandlers({ threadService: this.threads, db: this.db, ledger: this.ledger, imports: this.imports }),
       createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports }),

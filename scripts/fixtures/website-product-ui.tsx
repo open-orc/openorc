@@ -915,6 +915,7 @@ function pageStates({ mode, now, project, orclings, patch }: { mode: string; now
         mergeable: true,
         assignees: ["you"],
         milestone: "Onboarding v2",
+        faces: {},
         merged: null,
       };
     if (method === "pulls.review.get") return null;

@@ -52,8 +52,36 @@ function reviewers(raw: RawActivity): PullRequestReviewerVerdict[] {
   return [...reviewed, ...asked.map((login) => ({ login, verdict: null }))];
 }
 
+/**
+ * Everyone a pull request's page shows a face for, each with their picture: gh's own view of a pull request names
+ * people and leaves their pictures out. A team is asked to review by its slug.
+ */
+export const FACES_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      author { ...face }
+      assignees(first: 50) { nodes { ...face } }
+      participants(first: 100) { nodes { ...face } }
+      reviewRequests(first: 50) { nodes { requestedReviewer { ...face ... on Team { slug avatarUrl(size: 64) } } } }
+      comments(first: 100) { nodes { author { ...face } } }
+      reviews(first: 100) { nodes { author { ...face } } }
+    }
+  }
+}
+fragment face on Actor { login avatarUrl(size: 64) }`;
+
+/** Each picture in the faces query's answer, by its owner's login or its team's slug, wherever in the answer it stands. */
+export function pullRequestFaces(answer: unknown, faces: Record<string, string> = {}): Record<string, string> {
+  if (!answer || typeof answer !== "object") return faces;
+  const { login, slug, avatarUrl } = answer as { login?: unknown; slug?: unknown; avatarUrl?: unknown };
+  const name = typeof login === "string" ? login : slug;
+  if (typeof name === "string" && typeof avatarUrl === "string") faces[name] = avatarUrl;
+  for (const within of Object.values(answer)) pullRequestFaces(within, faces);
+  return faces;
+}
+
 /** A pull request's activity as gh's JSON describes it, in the app's own terms. A review still being written on GitHub is left out. */
-export function pullRequestActivity(raw: RawActivity): PullRequestActivity {
+export function pullRequestActivity(raw: RawActivity, faces: Record<string, string>): PullRequestActivity {
   return {
     commits: (raw.commits ?? []).map((commit) => ({
       sha: commit.oid,
@@ -71,6 +99,7 @@ export function pullRequestActivity(raw: RawActivity): PullRequestActivity {
     mergeable: mergeable[raw.mergeable ?? ""] ?? null,
     assignees: (raw.assignees ?? []).map(who),
     milestone: raw.milestone?.title ?? null,
+    faces,
     merged: raw.mergedAt ? { at: Date.parse(raw.mergedAt), by: raw.mergedBy ? who(raw.mergedBy) : null } : null,
   };
 }

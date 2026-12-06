@@ -9,6 +9,7 @@ import { TopBar } from "../components/TopBar";
 import { Button, Empty, IconButton, Tooltip } from "../components/ui";
 import { cn } from "../lib/cn";
 import { focusedProject, useLayout } from "../lib/layout";
+import { openPullRequest } from "../lib/router";
 import {
   activeView,
   builtInViews,
@@ -201,6 +202,7 @@ export function PullRequestList() {
           query={list.query}
           tab={list.state}
           empty={<NothingFound list={list} onClear={() => change({ filters: noPullRequestFilters, query: "" })} />}
+          onOpen={openPullRequest}
         />
       </div>
       {saving ? (

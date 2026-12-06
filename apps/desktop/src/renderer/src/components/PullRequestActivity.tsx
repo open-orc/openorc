@@ -4,17 +4,17 @@ import type { PullRequestActivity as Activity, PullRequestCommit, PullRequestDet
 import { ChevronRight, GitCommitHorizontal } from "./icons";
 import { PersonFace } from "./PullRequestPalette";
 import { PullStateGlyph } from "./PullStateGlyph";
-import { RichText } from "./RichText";
+import { PullRequestText } from "./PullRequestText";
 import { cn } from "../lib/cn";
 import { activityEntries, excerpt, verdictWords, type ActivityEntry } from "../lib/pull-request-activity";
 
 const verdictTone: Partial<Record<Extract<ActivityEntry, { kind: "review" }>["verdict"], string>> = { approved: "text-ok", changes_requested: "text-warn" };
 
 /** What an entry's line leads with: the person's face, or the glyph of what happened. */
-function EntryMark({ entry }: { entry: ActivityEntry }) {
+function EntryMark({ entry, picture }: { entry: ActivityEntry; picture: string | undefined }) {
   if (entry.kind === "commits") return <GitCommitHorizontal size={16} className="text-ink-4" />;
   if (entry.kind === "merged") return <PullStateGlyph state="merged" size={16} />;
-  return <PersonFace login={entry.who} size={18} />;
+  return <PersonFace login={entry.who} size={18} picture={picture} />;
 }
 
 /** What the person did, in the third ink; a verdict that moves the pull request takes its tone. */
@@ -48,24 +48,24 @@ function Commits({ commits, pullUrl }: { commits: PullRequestCommit[]; pullUrl: 
 }
 
 /** What a line opens to, on a piece under its words: the commits one by one, or what was written. */
-function EntryBody({ entry, pullUrl }: { entry: ActivityEntry; pullUrl: string }) {
+function EntryBody({ entry, projectId, pullUrl }: { entry: ActivityEntry; projectId: string; pullUrl: string }) {
   if (entry.kind === "commits") return <Commits commits={entry.commits} pullUrl={pullUrl} />;
   if (entry.kind === "merged") return null;
   return (
-    <div className="pull-activity-piece surface-card text-prose text-ink prose-chat">
-      <RichText>{entry.body}</RichText>
+    <div className="pull-activity-piece surface-card">
+      <PullRequestText projectId={projectId}>{entry.body}</PullRequestText>
     </div>
   );
 }
 
-function ActivityLine({ entry, pull }: { entry: ActivityEntry; pull: PullRequestDetail }) {
+function ActivityLine({ entry, projectId, pull, picture }: { entry: ActivityEntry; projectId: string; pull: PullRequestDetail; picture: string | undefined }) {
   const [open, setOpen] = useState(false);
   const hint = entryHint(entry);
   const opens = entry.kind === "commits" || hint !== "";
   const line = (
     <>
       <span className="pull-activity-mark">
-        <EntryMark entry={entry} />
+        <EntryMark entry={entry} picture={picture} />
       </span>
       <span className="pull-activity-words">
         <span className="text-ink">{entry.who ?? "Someone"}</span> {entryVerb(entry, pull.baseRefName)}
@@ -87,7 +87,7 @@ function ActivityLine({ entry, pull }: { entry: ActivityEntry; pull: PullRequest
       {open ? (
         <div className="pull-activity-body">
           <div className="pull-activity-opened">
-            <EntryBody entry={entry} pullUrl={pull.url} />
+            <EntryBody entry={entry} projectId={projectId} pullUrl={pull.url} />
           </div>
         </div>
       ) : null}
@@ -99,7 +99,7 @@ function ActivityLine({ entry, pull }: { entry: ActivityEntry; pull: PullRequest
  * What has happened on the pull request since it was opened, oldest first, a line for each: a run of commits, a
  * comment, a review, its merge. A line opens to what it holds.
  */
-export function PullRequestActivity({ pull, activity }: { pull: PullRequestDetail; activity: Activity }) {
+export function PullRequestActivity({ projectId, pull, activity }: { projectId: string; pull: PullRequestDetail; activity: Activity }) {
   const entries = activityEntries(activity);
   if (entries.length === 0) return null;
   return (
@@ -107,7 +107,7 @@ export function PullRequestActivity({ pull, activity }: { pull: PullRequestDetai
       <h2 className="pull-section-name">Activity</h2>
       <ul className="pull-activity">
         {entries.map((entry) => (
-          <ActivityLine key={`${entry.kind}:${entry.id}`} entry={entry} pull={pull} />
+          <ActivityLine key={`${entry.kind}:${entry.id}`} entry={entry} projectId={projectId} pull={pull} picture={entry.who ? activity.faces[entry.who] : undefined} />
         ))}
       </ul>
     </section>

@@ -97,6 +97,12 @@ function CommitsContent({ context, page, onNavigate }: ContentProps & { page: Ex
   return source ? <CommitsPanel source={source} commit={commit} onOpen={open} /> : null;
 }
 
+/** The project's pull requests, or the one the page names. Like a commit and its list, the two are pages of the same tab. */
+function PullsContent({ context, page, onNavigate }: ContentProps & { page: Extract<PanelPage, { kind: "tool" }> }) {
+  const open = (next: number | null) => onNavigate({ kind: "tool", tool: "pulls", ...(next ? { pull: next } : {}) });
+  return <PullRequestsPanel key={context.project.id} project={context.project} pull={page.pull ?? null} onOpen={open} />;
+}
+
 export function PanelContent({ context, page, onNavigate }: ContentProps) {
   const availability = useHostedCapabilities(context.kind === "thread" ? context.thread : null);
   const unavailable = hostedUnavailablePanel(context, page, availability.reason);
@@ -110,7 +116,7 @@ export function PanelContent({ context, page, onNavigate }: ContentProps) {
     case "commits":
       return <CommitsContent context={context} page={page} onNavigate={onNavigate} />;
     case "pulls":
-      return <PullRequestsPanel key={context.project.id} project={context.project} />;
+      return <PullsContent context={context} page={page} onNavigate={onNavigate} />;
     case "memory":
       return <MemoryPanel context={context} />;
     case "task":

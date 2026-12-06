@@ -74,8 +74,9 @@ export function checksSummary(checks: readonly PullRequestCheck[]): { tone: Chec
   if (failed > 0) return { tone: "bad", words: `${failed} of ${checks.length} failed` };
   if (running > 0) return { tone: "live", words: `${running} of ${checks.length} running` };
   if (passed === 0) return { tone: "muted", words: "None ran" };
-  const rest = checks.length - passed;
-  return { tone: "ok", words: rest > 0 ? `${passed} passed, ${rest} skipped` : `${passed} passed` };
+  const cancelled = count("cancelled");
+  const skipped = count("skipped");
+  return { tone: "ok", words: [`${passed} passed`, cancelled > 0 ? `${cancelled} cancelled` : null, skipped > 0 ? `${skipped} skipped` : null].filter(Boolean).join(", ") };
 }
 
 /** How long a check took: "42s", "3m 05s". */

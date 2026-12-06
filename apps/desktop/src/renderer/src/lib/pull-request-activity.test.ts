@@ -4,7 +4,7 @@ import { activityEntries, checkDuration, checksSummary, excerpt, orderedChecks }
 
 const commit = (sha: string, author: string, committedAt: number) => ({ sha, headline: sha, author, committedAt });
 const check = (name: string, state: PullRequestCheckState): PullRequestCheck => ({ name, workflow: null, state, url: null, durationMs: null });
-const empty: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: null, assignees: [], milestone: null, merged: null };
+const empty: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: null, assignees: [], milestone: null, faces: {}, merged: null };
 
 describe("activityEntries", () => {
   it("tells what happened oldest first, with one line for a run of one author's commits", () => {
@@ -40,6 +40,7 @@ describe("checksSummary", () => {
     expect(checksSummary([check("a", "failed"), check("b", "running"), check("c", "passed")])).toEqual({ tone: "bad", words: "1 of 3 failed" });
     expect(checksSummary([check("a", "running"), check("b", "passed")])).toEqual({ tone: "live", words: "1 of 2 running" });
     expect(checksSummary([check("a", "passed"), check("b", "skipped")])).toEqual({ tone: "ok", words: "1 passed, 1 skipped" });
+    expect(checksSummary([check("a", "passed"), check("b", "cancelled"), check("c", "skipped")])).toEqual({ tone: "ok", words: "1 passed, 1 cancelled, 1 skipped" });
     expect(checksSummary([check("a", "skipped")])).toEqual({ tone: "muted", words: "None ran" });
   });
 

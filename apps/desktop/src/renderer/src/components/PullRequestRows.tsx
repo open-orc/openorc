@@ -13,7 +13,7 @@ import { cn } from "../lib/cn";
 import { orclingById, useOrclings } from "../lib/orclings";
 import { formatCount } from "../lib/project-activity";
 import { draftAuthor, matchesPullRequest, pullRequestTone, pullRequestToneLabel, pullRow, type PullRow } from "../lib/pull-requests";
-import { openPullRequest, openThread } from "../lib/router";
+import { openThread } from "../lib/router";
 import { core } from "../lib/rpc";
 import { useSpaceRpc as useRpc } from "../lib/space-queries";
 import { useCopy } from "../lib/use-copy";
@@ -45,7 +45,7 @@ function PullStatusCell({ row, tab }: { row: PullRow; tab: PullRequestStateFilte
   );
 }
 
-function PullMoveCell({ pull, projectId, row }: { pull: PullRequestSummary; projectId: string; row: PullRow }) {
+function PullMoveCell({ row, onOpen }: { row: PullRow; onOpen: () => void }) {
   const move = row.move;
   if (!move) return <span className="pull-row-move" />;
   const key = (label: string, onClick: () => void) => (
@@ -55,8 +55,8 @@ function PullMoveCell({ pull, projectId, row }: { pull: PullRequestSummary; proj
   );
   return (
     <span className="pull-row-move">
-      {move.kind === "review" ? key("Review", () => openPullRequest(projectId, pull.number)) : null}
-      {move.kind === "finish" ? key("Finish review", () => openPullRequest(projectId, pull.number)) : null}
+      {move.kind === "review" ? key("Review", onOpen) : null}
+      {move.kind === "finish" ? key("Finish review", onOpen) : null}
       {move.kind === "open-thread" ? key("Open thread", () => openThread(move.threadId)) : null}
     </span>
   );
@@ -67,13 +67,13 @@ function PullMoveCell({ pull, projectId, row }: { pull: PullRequestSummary; proj
  * each in a column the whole list shares, where it stands with the person as a dot and a word, its size, comments and
  * age, then the person's next move when it is theirs. Its link's actions take the age's place on hover.
  */
-function PullRequestRow({ pull, projectId, row, tab }: { pull: PullRequestSummary; projectId: string; row: PullRow; tab: PullRequestStateFilter }) {
+function PullRequestRow({ pull, row, tab, onOpen }: { pull: PullRequestSummary; row: PullRow; tab: PullRequestStateFilter; onOpen: () => void }) {
   const tone = pullRequestTone(pull);
   const status = row.status.kind === "reviewing" ? `${row.status.who} is reviewing` : row.status.word;
   const comments = `${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`;
   return (
     <div className="pull-row-item">
-      <button type="button" onClick={() => openPullRequest(projectId, pull.number)} className="pull-row" aria-label={`${pull.title}, #${pull.number}, ${status}, ${comments}`}>
+      <button type="button" onClick={onOpen} className="pull-row" aria-label={`${pull.title}, #${pull.number}, ${status}, ${comments}`}>
         <span className="pull-row-mark" data-tip={pullRequestToneLabel[tone]}>
           <PullStateGlyph state={tone} size={15} />
         </span>
@@ -116,7 +116,7 @@ function PullRequestRow({ pull, projectId, row, tab }: { pull: PullRequestSummar
           <ExternalLink size={14} />
         </IconButton>
       </span>
-      <PullMoveCell pull={pull} projectId={projectId} row={row} />
+      <PullMoveCell row={row} onOpen={onOpen} />
     </div>
   );
 }
@@ -152,6 +152,8 @@ function PullRequestLabels({ labels }: { labels: PullRequestLabel[] }) {
 }
 
 type PullEntry = { pull: PullRequestSummary; row: PullRow };
+/** Where a row's pull request opens: its own screen, or the panel the list stands in. */
+type OpenPull = (projectId: string, number: number) => void;
 export type ProjectPulls = { project: Project; rows: PullEntry[] | undefined; error: Error | null; loading: boolean; retry: () => void };
 
 const listQuery = (project: Project, state: PullRequestStateFilter, narrowing: PullRequestNarrowing, enabled: boolean) => {
@@ -211,11 +213,11 @@ export function usePullEntries(scoped: Project[], state: PullRequestStateFilter,
  * One project's pull requests. A list of several projects names each one as a
  * group that folds away like a task group, and keeps its failures to itself.
  */
-function ProjectSection({ entry, query, tab, named }: { entry: ProjectPulls; query: string; tab: PullRequestStateFilter; named: boolean }) {
+function ProjectSection({ entry, query, tab, named, onOpen }: { entry: ProjectPulls; query: string; tab: PullRequestStateFilter; named: boolean; onOpen: OpenPull }) {
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
   const rows = (entry.rows ?? []).filter(({ pull }) => matchesPullRequest(pull, query));
-  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} projectId={entry.project.id} row={row} tab={tab} />);
+  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} row={row} tab={tab} onOpen={() => onOpen(entry.project.id, pull.number)} />);
   if (entry.error) {
     body = (
       <p className="pull-group-note">
@@ -259,7 +261,8 @@ export function pullRequestsUnavailable(input: { ghInstalled: boolean | undefine
 
 /**
  * The pull requests of each project, under the project's name when there are several, or why there are none to show.
- * `query` keeps the rows a search matches, `tab` is the state they are listed under, and `empty` stands in when none is left.
+ * `query` keeps the rows a search matches, `tab` is the state they are listed under, `empty` stands in when none is left,
+ * and `onOpen` opens a row's pull request.
  */
 export function PullRequestRows({
   loading,
@@ -268,6 +271,7 @@ export function PullRequestRows({
   query,
   tab,
   empty,
+  onOpen,
 }: {
   loading: boolean;
   reason: { title: string; body: string } | null;
@@ -275,6 +279,7 @@ export function PullRequestRows({
   query: string;
   tab: PullRequestStateFilter;
   empty: ReactNode;
+  onOpen: OpenPull;
 }) {
   if (loading) return <div className="document-skeleton" aria-label="Loading pull requests" />;
   if (reason) return <Empty title={reason.title}>{reason.body}</Empty>;
@@ -291,7 +296,7 @@ export function PullRequestRows({
   return (
     <div className="pull-list">
       {entries.map((entry) => (
-        <ProjectSection key={entry.project.id} entry={entry} query={query} tab={tab} named={entries.length > 1} />
+        <ProjectSection key={entry.project.id} entry={entry} query={query} tab={tab} named={entries.length > 1} onOpen={onOpen} />
       ))}
     </div>
   );

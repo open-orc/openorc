@@ -46,7 +46,7 @@ const pull = {
   body: "",
   labels: [],
 } as unknown as PullRequestDetail;
-const activity: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: true, assignees: [], milestone: null, merged: null };
+const activity: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: true, assignees: [], milestone: null, faces: {}, merged: null };
 
 let head: string;
 beforeEach(() => {

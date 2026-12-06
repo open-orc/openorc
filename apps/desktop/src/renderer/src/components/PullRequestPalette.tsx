@@ -12,11 +12,16 @@ import { mergedChoices, reactionSortOptions, sortLabel, sortOptions } from "../l
 import { floatingGround } from "../lib/use-anchor-ground";
 import "./pull-request-marks.css";
 
-/** A person's face: their initial on the strong fill. */
-export function PersonFace({ login, size = 18 }: { login: string; size?: number }) {
+/**
+ * A person's face: their picture, where GitHub named one, over their initial on the strong fill, which shows until the
+ * picture arrives and stays when there is none.
+ */
+export function PersonFace({ login, size = 18, picture }: { login: string; size?: number; picture?: string | undefined }) {
+  const [shown, setShown] = useState<"waiting" | "arrived" | "missing">("waiting");
   return (
     <span aria-hidden="true" className="pull-face" style={{ width: size, height: size, fontSize: Math.round(size * 0.45) }}>
-      {personInitial(login)}
+      {picture && shown === "arrived" ? null : personInitial(login)}
+      {picture && shown !== "missing" ? <img key={picture} src={picture} alt="" onLoad={() => setShown("arrived")} onError={() => setShown("missing")} /> : null}
     </span>
   );
 }

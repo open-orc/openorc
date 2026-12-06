@@ -1,10 +1,21 @@
 /* One pull request as one page: its lead scrolls with its files, in the files' own scroller. Every column of words
-   starts 16 in from the work column's edge, under the top bar's title, and ends 16 from its end: the lead's words, a
-   file row's fold, and the counts at a file row's end. A file row's fill stands 8 in, as a list row's does. */
+   starts one distance in from the column's edge and ends as far from its end: the lead's words, a file row's fold,
+   the counts at a file row's end, and the draft's bar. On its own screen that is 16, under the top bar's title;
+   beside a thread it is the panel bar's 20. A file row's fill stands 8 short of it, as a list row's does. */
 .pull-page {
   min-height: 0;
   flex: 1;
-  padding-inline: 8px;
+  padding-inline: calc(var(--pull-edge, 16px) - 8px);
+}
+.pull-edge {
+  padding-inline: var(--pull-edge, 16px);
+}
+.pull-panel {
+  --pull-edge: 20px;
+}
+/* A panel's bar already stands over the page, so its heading starts closer under it. */
+.pull-panel .pull-lead {
+  padding-top: 12px;
 }
 .pull-page .diff-file-header {
   padding-inline: 8px;
@@ -53,6 +64,53 @@
 }
 .pull-description-cut {
   mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+}
+/* What was written ends on its last line, so the space under it is the page's own. */
+.pull-text > div > :last-child {
+  margin-bottom: 0;
+}
+
+/* A picture or a film from the text: as wide as its column lets it be, on the soft fill until it has arrived. */
+.pull-media,
+.pull-media-loading {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+/* A hairline holds a picture whose own ground is the page's. */
+.pull-media {
+  max-height: 560px;
+  outline: var(--seam) solid var(--line);
+  outline-offset: calc(-1 * var(--seam));
+}
+.pull-media-loading {
+  width: 320px;
+  aspect-ratio: 16 / 10;
+}
+video.pull-media,
+.pull-media-open,
+.pull-media-loading {
+  margin-block: 8px;
+}
+.pull-media-open {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-lg);
+  cursor: zoom-in;
+}
+/* Pictures set side by side in a table share its width, as on GitHub, where each would else ask for its own. Their
+   captions wrap inside their share, and a row of pictures takes no fill under the pointer. */
+.pull-text [data-streamdown="table"]:has(.pull-media, .pull-media-loading) {
+  width: 100%;
+  table-layout: fixed;
+}
+.pull-text [data-streamdown="table"]:has(.pull-media, .pull-media-loading) :is(th, td) {
+  min-width: 0;
+  white-space: normal;
+}
+.pull-text [data-streamdown="table"]:has(.pull-media, .pull-media-loading) tbody tr:hover {
+  background: transparent;
 }
 
 /* The facts stay in view while a long description passes, until the files begin. */
@@ -109,10 +167,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Labels stand on a row's own height, so their words line up with the facts beside them. */
 .pull-fact-labels {
   display: flex;
+  min-height: 30px;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  align-items: center;
+  gap: 4px 16px;
   font-size: var(--text-sm);
 }
 /* A label: its GitHub color as a dot, then its name. */
@@ -272,7 +333,7 @@ button.pull-activity-line:hover {
   border-radius: var(--radius-sm);
 }
 
-/* A narrow work column stacks the page: the facts side by side above the description. */
+/* A narrow column stacks the page: the facts side by side above the description. */
 @container (max-width: 900px) {
   .pull-overview-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -284,6 +345,38 @@ button.pull-activity-line:hover {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 24px 40px;
+  }
+}
+/* Narrower still, as beside a thread, each fact is one row: its name, then what it holds on the name's line. */
+@container (max-width: 560px) {
+  .pull-overview-grid {
+    margin-top: 20px;
+    row-gap: 24px;
+  }
+  .pull-facts {
+    display: flex;
+    gap: 4px;
+  }
+  .pull-fact {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: start;
+  }
+  .pull-fact-name {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    margin-bottom: 0;
+  }
+  .pull-fact > :not(.pull-fact-name) {
+    grid-column: 2;
+  }
+  .pull-section {
+    margin-top: 32px;
+  }
+  .pull-files-name {
+    margin-top: 32px;
   }
 }
 

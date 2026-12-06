@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ClaudeAccountId } from "./claude-accounts.js";
 import type { AgentKind } from "./events.js";
 import { ModelExecutionSettings } from "./execution-target.js";
+import type { SignedFileUrl } from "./files.js";
 
 /**
  * Which pull requests a list shows by state: open ones (drafts among them), drafts alone, merged ones, ones closed
@@ -202,6 +203,24 @@ export interface PullRequestCheck {
 }
 
 /** What has happened on a pull request and how it stands, as its page on GitHub tells it. */
+/**
+ * GitHub's own addresses for pictures and films: what people attach to a comment, a file read raw from a repository,
+ * and its content hosts. The host ends at the first slash, so nothing can be tucked in before it.
+ */
+const GITHUB_MEDIA_URL = /^https:\/\/(?:github\.com\/(?:user-attachments\/assets\/|[\w.-]+\/[\w.-]+\/(?:assets|raw)\/)|(?:[a-z0-9-]+\.)+githubusercontent\.com\/)/i;
+
+/**
+ * Whether a URL in a pull request's text is on GitHub's own hosts for pictures and films. Only these are ever fetched:
+ * a description is written by anyone, and any other address could be one that watches who opens it.
+ */
+export const isPullRequestMediaUrl = (url: string): boolean => GITHUB_MEDIA_URL.test(url);
+
+/** A picture or a film from a pull request's text, kept on this computer once fetched. `url` is how the window loads it. */
+export interface PullRequestMedia {
+  kind: "image" | "video";
+  url: SignedFileUrl;
+}
+
 export interface PullRequestActivity {
   commits: PullRequestCommit[];
   comments: PullRequestComment[];
@@ -213,6 +232,8 @@ export interface PullRequestActivity {
   mergeable: boolean | null;
   assignees: string[];
   milestone: string | null;
+  /** Where GitHub serves each person's picture, by the name they go by here. Someone GitHub named no picture for is left out. */
+  faces: Record<string, string>;
   /** When it was merged and by whom; null while it isn't. */
   merged: { at: number; by: string | null } | null;
 }
@@ -320,6 +341,7 @@ export const pullRequestRpcParams = {
   "pulls.diff": z.object(PullRequestRef).strict(),
   /** Its commits, checks, reviewers, posted reviews and comments, read from GitHub in one request. */
   "pulls.activity": z.object(PullRequestRef).strict(),
+  "pulls.media": z.object({ projectId: z.string().min(1), url: z.string().max(2048) }).strict(),
   /** The local draft review, or null when there is none. */
   "pulls.review.get": z.object(PullRequestRef).strict(),
   /** Adds your comment to the draft. `commitId` is the commit whose diff you commented on. */
@@ -365,6 +387,7 @@ export interface PullRequestRpcResults {
   "pulls.get": PullRequestDetail;
   "pulls.diff": { patch: string; headSha: string };
   "pulls.activity": PullRequestActivity;
+  "pulls.media": PullRequestMedia;
   "pulls.review.get": PullRequestReview | null;
   "pulls.review.comment": PullRequestDraftComment;
   "pulls.review.editComment": PullRequestDraftComment;

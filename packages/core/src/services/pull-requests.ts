@@ -187,6 +187,11 @@ export class PullRequestService {
     return this.github.diff(await this.repository(key.projectId), key.number);
   }
 
+  /** The person's GitHub token for a project's repository, or null when gh is signed out. */
+  async token(projectId: string): Promise<string | null> {
+    return this.github.token(await this.repository(projectId));
+  }
+
   async activity(key: PullReviewKey): Promise<PullRequestActivity> {
     return this.github.activity(await this.repository(key.projectId), key.number);
   }
