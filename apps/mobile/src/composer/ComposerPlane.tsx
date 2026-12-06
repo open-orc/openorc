@@ -142,35 +142,44 @@ function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, pl
   const lineHeight = 22 * Math.min(fontScale, CHROME_SCALE);
   const hitInset = Math.max(0, (44 - lineHeight) / 2);
   const expandedMin = phone ? 30 : undefined;
+  // The input keeps its placeholder for screen readers. At rest a label fits the same words between the buttons.
+  const restingHint = collapsed && !draft.text;
   return (
-    <TextInput
-      ref={dictation.input}
-      multiline
-      maxFontSizeMultiplier={collapsed ? CHROME_SCALE : 0}
-      hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
-      autoFocus={autoFocus}
-      editable={!dictation.phase}
-      onChangeText={onText}
-      selection={picker.selection}
-      onSelectionChange={({ nativeEvent }) => {
-        dictation.onSelection(nativeEvent.selection);
-        picker.onSelectionChange(nativeEvent.selection.end);
-      }}
-      onFocus={() => onFocusChange(true)}
-      onBlur={() => onFocusChange(false)}
-      placeholder={placeholder}
-      accessibilityLabel="Message"
-      className={cn("min-w-0 flex-1 p-0 text-ink", phone ? "text-lg" : "text-md leading-5", phone && !collapsed && "mx-2")}
-      textAlign={collapsed && !draft.text ? "center" : "left"}
-      placeholderTextColorClassName="accent-ink-4"
-      style={{
-        maxHeight: collapsed ? lineHeight : PROMPT_MAX * fontScale,
-        minHeight: collapsed ? lineHeight : expandedMin,
-        textAlignVertical: "top",
-      }}
-    >
-      {promptRuns(picker.segments, draft.tags ?? [], face.bold)}
-    </TextInput>
+    <View className="min-w-0 flex-1 flex-row items-center self-stretch">
+      <TextInput
+        ref={dictation.input}
+        multiline
+        maxFontSizeMultiplier={collapsed ? CHROME_SCALE : 0}
+        hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
+        autoFocus={autoFocus}
+        editable={!dictation.phase}
+        onChangeText={onText}
+        selection={picker.selection}
+        onSelectionChange={({ nativeEvent }) => {
+          dictation.onSelection(nativeEvent.selection);
+          picker.onSelectionChange(nativeEvent.selection.end);
+        }}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => onFocusChange(false)}
+        placeholder={placeholder}
+        accessibilityLabel="Message"
+        className={cn("min-w-0 flex-1 p-0 text-ink", phone ? "text-lg" : "text-md leading-5", phone && !collapsed && "mx-2")}
+        textAlign={restingHint ? "center" : "left"}
+        placeholderTextColorClassName={restingHint ? "accent-transparent" : "accent-ink-4"}
+        style={{
+          maxHeight: collapsed ? lineHeight : PROMPT_MAX * fontScale,
+          minHeight: collapsed ? lineHeight : expandedMin,
+          textAlignVertical: "top",
+        }}
+      >
+        {promptRuns(picker.segments, draft.tags ?? [], face.bold)}
+      </TextInput>
+      {restingHint ? (
+        <Text aria-hidden pointerEvents="none" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} ellipsizeMode="tail" className="absolute inset-x-0 text-center text-lg text-ink-4">
+          {placeholder}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
