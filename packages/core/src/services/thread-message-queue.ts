@@ -1,4 +1,5 @@
-import { audit, orclings, redact, threadQueue, threads, type Db } from "@openorc/db";
+import { LiveInputUnavailable } from "@openorc/agents";
+import { audit, orclings, redact, runs as runRepo, threadQueue, threads, type Db } from "@openorc/db";
 import type { QueuedMessage, Run, Thread, ThreadMessage } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
 import type { Logger } from "../transport.js";
@@ -211,6 +212,20 @@ export class ThreadMessageQueue {
       unprompted,
       promptMessageId: messageId,
     });
+  }
+
+  /** A message from the person into a run: into the running turn when it can take one, else queued for the thread. */
+  async sendToRun(runId: string, text: string, attachments?: string[], messageId?: string): Promise<void> {
+    const threadId = runRepo.get(this.db, runId)?.threadId;
+    const arrived = threadId ? this.arrive(threadId) : null;
+    try {
+      await this.runs.send(runId, text, { attachments, messageId });
+    } catch (error) {
+      if (!(error instanceof LiveInputUnavailable) || !threadId) throw error;
+      this.queue(threadId, text, attachments ?? []);
+    } finally {
+      arrived?.();
+    }
   }
 
   /**

@@ -666,6 +666,7 @@ export class ThreadService {
   sendQueued(...args: Parameters<ThreadMessageQueue["sendQueued"]>) {
     return this.messageQueue.sendQueued(...args);
   }
+  readonly sendToRun = (...args: Parameters<ThreadMessageQueue["sendToRun"]>) => this.messageQueue.sendToRun(...args);
   send(...args: Parameters<ThreadMessageQueue["send"]>) {
     return this.messageQueue.send(...args);
   }
