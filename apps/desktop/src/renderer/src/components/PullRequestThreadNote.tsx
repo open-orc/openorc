@@ -2,7 +2,7 @@ import { useState } from "react";
 import { relativeTime } from "@openorc/client";
 import { reviewCommentLines, type PullRequestThread } from "@openorc/protocol";
 import { ChevronRight, ExternalLink } from "./icons";
-import { PersonFace } from "./PullRequestPalette";
+import { PullRequestFace } from "./PullRequestFace";
 import { PullRequestText } from "./PullRequestText";
 import { IconButton } from "./ui";
 import { cn } from "../lib/cn";
@@ -48,7 +48,7 @@ export function PullRequestThreadNote({ projectId, thread, faces, named = false 
         ? thread.comments.map((comment, index) => (
             <div key={comment.id}>
               <div className="pull-thread-who">
-                <PersonFace login={comment.author} size={18} picture={faces[comment.author]} />
+                <PullRequestFace projectId={projectId} login={comment.author} size={18} picture={faces[comment.author]} />
                 <span className="text-ink">{comment.author}</span>
                 <span className="tabular">{relativeTime(comment.createdAt)}</span>
                 {index === 0 ? (
