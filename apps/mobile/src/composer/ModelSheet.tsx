@@ -2,14 +2,14 @@ import { modelChoiceFor, pickerCatalog, pickerSettings, catalogModel, type Model
 import { effortLabel, harnessShortName, type AgentKind, type ModelOption } from "@openorc/protocol";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, Switch, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronLeft, ChevronRight, Search, Zap } from "../generated/icons";
 import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
 import { ListPressable } from "../ui/ListPressable";
 import { useColors } from "../ui/mode";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { useClaudeAccountChoice, useComposerModels } from "./claude-account";
 import { useCloudAccountChoice } from "./cloud-account";
 import { AccountMenu } from "./AccountMenu";
@@ -194,7 +194,7 @@ function ModelSearch({ query, onQuery, agent }: { query: string; onQuery: (query
         placeholder={agent ? `Search ${harnessShortName(agent)} models` : "Search models"}
         placeholderTextColorClassName="accent-ink-4"
         accessibilityLabel="Search models"
-        className="flex-1 p-0 font-sans text-md text-ink"
+        className="flex-1 p-0 text-md text-ink"
       />
     </View>
   );

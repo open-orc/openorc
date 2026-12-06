@@ -11,7 +11,7 @@ export function ThreadTools({ threadId }: { threadId: string }) {
     <div className="thread-rail-tools" role="group" aria-label="Thread tools">
       {activeTab ? <PanelSideSwitch docked="right" /> : null}
       <Tooltip label={toggleLabel}>
-        <IconButton aria-label={toggleLabel} aria-pressed={activeTab !== null} onClick={() => useLayout.getState().toggleThreadPanel(threadId)}>
+        <IconButton aria-label={toggleLabel} aria-controls="work-panel" aria-pressed={activeTab !== null} onClick={() => useLayout.getState().toggleThreadPanel(threadId)}>
           <PanelIcon side={side} size={16} />
         </IconButton>
       </Tooltip>

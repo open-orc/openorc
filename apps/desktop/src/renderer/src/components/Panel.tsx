@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ResizeHandle } from "./ResizeHandle";
 import { PANE_MS } from "../lib/motion";
 import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
@@ -18,7 +18,7 @@ export { tabsFor, type PanelContext } from "./panel-tools";
 const BrowserPanel = lazy(() => import("../panels/BrowserPanel").then((m) => ({ default: m.BrowserPanel })));
 const DevicePanel = lazy(() => import("../panels/DevicePanel").then((m) => ({ default: m.DevicePanel })));
 
-function useMountedThroughClose(open: boolean): boolean {
+function useMountedThroughClose(open: boolean) {
   const [mounted, setMounted] = useState(open);
   useEffect(() => {
     if (open) {
@@ -28,7 +28,7 @@ function useMountedThroughClose(open: boolean): boolean {
     const timer = setTimeout(() => setMounted(false), PANE_MS);
     return () => clearTimeout(timer);
   }, [open]);
-  return open || mounted;
+  return [open || mounted, setMounted] as const;
 }
 
 type Workspace = ReturnType<typeof usePanelWorkspace>;
@@ -91,11 +91,12 @@ function PanelBody({ context, workspace, open }: { context: PanelContext; worksp
 }
 
 export function Panel({ context }: { context: PanelContext }) {
+  const panel = useRef<HTMLElement>(null);
   const open = useLayout((s) => s.panelOpen);
   const expanded = useLayout((s) => s.panelExpanded) && open;
   const sidebarOpen = useLayout((s) => s.sidebarOpen);
   const side = useLayout((s) => s.panelSide);
-  const mounted = useMountedThroughClose(open);
+  const [mounted, setMounted] = useMountedThroughClose(open);
   const workspace = usePanelWorkspace(context);
   useFilesHost(panelFileScope(context));
   const windowsControls = useWindowsControls();
@@ -109,8 +110,21 @@ export function Panel({ context }: { context: PanelContext }) {
     // A Terminal tab's own shell has no other tab to come back to, so it ends with its tab.
     for (const page of closed.entries) if (page.kind === "tool" && page.shell) window.openorc.terminal.kill(terminalId(context, page));
     sessions.close(scope, id);
-    if (tabs.length === 1) return useLayout.getState().setPanel(false);
+    const ownsPanel = () => panel.current?.dataset.panelScope === scope;
+    if (!ownsPanel() || !useLayout.getState().panelOpen) return;
+    if (tabs.length === 1) {
+      const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
+      // The session now holds a fresh launcher. Skip the slide so it first appears on reopen.
+      setMounted(false);
+      useLayout.getState().setPanel(false);
+      requestAnimationFrame(() => {
+        if (!ownsPanel()) return;
+        if (!useLayout.getState().panelOpen && (document.activeElement === document.body || document.activeElement?.closest("#work-panel[inert]"))) toggle?.focus({ preventScroll: true });
+      });
+      return;
+    }
     requestAnimationFrame(() => {
+      if (!ownsPanel() || !useLayout.getState().panelOpen) return;
       const active = usePanelSessions.getState().sessions[scope]?.activeId;
       if (active) document.getElementById(`panel-tab-${active}`)?.focus();
     });
@@ -121,7 +135,11 @@ export function Panel({ context }: { context: PanelContext }) {
     <>
       {open && !expanded ? <ResizeHandle edge="panel" /> : null}
       <aside
+        ref={panel}
+        id="work-panel"
+        data-panel-scope={scope}
         className="panel-shell shrink-0 h-full"
+        style={mounted ? undefined : { transition: "none" }}
         data-open={open}
         data-side={side}
         data-expanded={expanded || undefined}

@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { app, nativeImage } from "electron";
@@ -33,8 +34,16 @@ function shrink(png: Buffer, scale: number) {
 
 /** The engine for this system, or null where the app carries none. */
 export function createComputerEngine(): ComputerEngineHost | null {
+  const home = join(app.getPath("userData"), "computer");
+  // Main holds the profile lock. Any sessions here belong to a previous launch.
+  try {
+    rmSync(join(home, "sessions"), { recursive: true, force: true });
+  } catch (error) {
+    console.error("[computer] Could not clear previous sessions", error);
+    return null;
+  }
   const folder = engineFolder();
   const binary = folder ? engineBinary(folder) : null;
   if (!binary) return null;
-  return new ComputerEngineHost({ binary, home: join(app.getPath("userData"), "computer"), env: engineEnvironment(binary), shrink });
+  return new ComputerEngineHost({ binary, home, env: engineEnvironment(binary), shrink });
 }

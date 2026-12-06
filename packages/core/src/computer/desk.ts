@@ -6,16 +6,22 @@ export interface Target {
   window?: string;
 }
 
+/** Menubar snapshots and searches contain only refs from that surface. A rooted read alone does not identify the surface. */
+type LookSource = "selector" | "owner" | "menubar";
+
 const targetKey = (target: Target): string => `${target.app}\n${target.window ?? ""}`;
 
 /** How many looks a conversation keeps short names for. Older refs are answered with "look again". */
 const KEPT_LOOKS = 40;
+const KEPT_OUTLINES = 8;
 
-/** `a`, `b` … `z`, `aa`, `ab` …: the short name of a conversation's nth look. */
-function aliasFor(index: number): string {
-  let name = "";
-  for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(97 + (n % 26)) + name;
-  return name;
+/** Short names shared across desks so a recreated desk cannot give an old ref a new meaning. */
+export function* lookAliases(): Generator<string, never> {
+  for (let index = 0; ; index++) {
+    let name = "";
+    for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(97 + (n % 26)) + name;
+    yield name;
+  }
 }
 
 /**
@@ -23,17 +29,24 @@ function aliasFor(index: number): string {
  * outline of each window, which the next look is compared with.
  */
 export class Desk {
-  private readonly looks = new Map<string, { id: string; target: Target }>();
+  private readonly looks = new Map<string, { id: string; target: Target; menubar: boolean }>();
   private readonly aliases = new Map<string, string>();
   private readonly outlines = new Map<string, OutlineLine[]>();
-  private count = 0;
+
+  constructor(private readonly names = lookAliases()) {}
 
   /** The short name for an engine snapshot, the same one each time it comes back. */
-  alias(snapshotId: string, target: Target): string {
+  alias(snapshotId: string, target: Target, source: LookSource = "selector"): string {
     const known = this.aliases.get(snapshotId);
-    if (known) return known;
-    const alias = aliasFor(this.count++);
-    this.looks.set(alias, { id: snapshotId, target });
+    if (known) {
+      // A rooted snapshot can identify the window of a ref first returned by an app-wide find.
+      const look = this.looks.get(known)!;
+      if (source !== "selector") look.target = target;
+      if (source === "menubar") look.menubar = true;
+      return known;
+    }
+    const alias = this.names.next().value;
+    this.looks.set(alias, { id: snapshotId, target, menubar: source === "menubar" });
     this.aliases.set(snapshotId, alias);
     if (this.looks.size > KEPT_LOOKS) this.forgetOldest();
     return alias;
@@ -50,8 +63,16 @@ export class Desk {
 
   /** Where a ref's control is, when a look of this conversation gave it. */
   targetOf(ref: string): Target | null {
+    return this.lookOf(ref)?.target ?? null;
+  }
+
+  isMenubarRef(ref: string): boolean {
+    return this.lookOf(ref)?.menubar === true;
+  }
+
+  private lookOf(ref: string) {
     const alias = ref.startsWith("@") ? this.aliases.get(/^@([^:]+):/.exec(ref)?.[1] ?? "") : /^([a-z]+)\d+$/.exec(ref)?.[1];
-    return (alias ? this.looks.get(alias)?.target : null) ?? null;
+    return alias ? this.looks.get(alias) : undefined;
   }
 
   lastOutline(target: Target): OutlineLine[] | null {
@@ -59,7 +80,10 @@ export class Desk {
   }
 
   keepOutline(target: Target, lines: OutlineLine[]): void {
-    this.outlines.set(targetKey(target), lines);
+    const key = targetKey(target);
+    this.outlines.delete(key);
+    this.outlines.set(key, lines);
+    if (this.outlines.size > KEPT_OUTLINES) this.outlines.delete(this.outlines.keys().next().value!);
   }
 
   private forgetOldest(): void {

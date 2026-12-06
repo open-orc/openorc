@@ -1,8 +1,11 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { ComputerEngineHost, engineBinary, engineEnvironment, windowFrame, type ComputerEngineOptions } from "./computer-engine";
+import { createComputerEngine } from "./computer-host";
+
+vi.mock("electron", () => ({ app: { getPath: () => folder, isPackaged: false } }));
 
 /** A program that speaks the engine's protocol, answers each call with how it was started, and logs each call it gets. */
 const STAND_IN = `#!/usr/bin/env node
@@ -43,19 +46,32 @@ function standIn(options: Pick<ComputerEngineOptions, "idleMs" | "shrink"> = {},
   return { host, home: join(folder, "home"), calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
 }
 
+it("clears both ended and interrupted sessions at startup before any conversation runs", () => {
+  folder = mkdtempSync(join(tmpdir(), "computer-engine-"));
+  const home = join(folder, "computer");
+  const sessions = join(home, "sessions");
+  for (const [name, manifest] of [
+    ["ended", '{"ended_at":1}'],
+    ["interrupted", "{}"],
+  ] as const) {
+    const session = join(sessions, name);
+    mkdirSync(session, { recursive: true });
+    writeFileSync(join(session, "session.json"), manifest);
+    writeFileSync(join(session, "refmap.json"), "window contents");
+  }
+  writeFileSync(join(home, "settings"), "keep");
+  createComputerEngine();
+  expect(existsSync(sessions)).toBe(false);
+  expect(readFileSync(join(home, "settings"), "utf8")).toBe("keep");
+});
+
 it.skipIf(process.platform === "win32")("gives each conversation a session, with one process for quiet calls and one for real input", async () => {
   const { host, home, calls } = standIn();
   expect(await host.run("thread:a", { tool: "snapshot", args: { app: "Notes" } })).toEqual({ ok: true, data: { args: { app: "Notes" }, home } });
   expect(statSync(home).mode & 0o777).toBe(0o700);
   expect(await host.run("thread:a", { tool: "click", args: {}, real: true })).toEqual({ ok: false, error: { code: "STALE_REF", message: "gone" } });
   await host.run("app", { tool: "status", args: {} });
-  expect(calls()).toEqual([
-    "mcp | desktop_session_gc",
-    "mcp | desktop_session_start",
-    "--session run-1 mcp | desktop_snapshot",
-    "--session run-1 --headed mcp | desktop_click",
-    "mcp | desktop_status",
-  ]);
+  expect(calls()).toEqual(["mcp | desktop_session_start", "--session run-1 mcp | desktop_snapshot", "--session run-1 --headed mcp | desktop_click", "mcp | desktop_status"]);
 });
 
 it.skipIf(process.platform === "win32")("passes a capture on with its size, or as the smaller picture it is given a way to make", async () => {

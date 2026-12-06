@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Profiler, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { OnlineTaskView } from "./TaskView";
 import { TaskListView } from "../../views/TaskList";
 import { NewTask } from "../../views/NewTask";
@@ -11,15 +11,15 @@ import { onlineReference, onlineTask } from "../../lib/test-fixtures/online-task
 import { clearOnlineTaskListState } from "../../lib/task-list-state";
 import { taskAccess } from "../../lib/test-fixtures/task-access";
 import { organizationContentGate } from "../../lib/organization-content-gate";
+import type { spaceNavigation } from "../../lib/space-navigation";
 
-const navigation = vi.hoisted(() => ({
+const navigation = vi.hoisted<Pick<ReturnType<typeof spaceNavigation.getState>, "current" | "key" | "ownership" | "inventory">>(() => ({
   current: "org:studio",
   key: "account-a",
   ownership: "everyone",
-  inventory: [{ id: "org:studio", accountId: "account-a", personal: false, projects: [], threads: [], taskIds: [] }],
+  inventory: [],
 }));
 vi.mock("../../lib/space-navigation", () => ({ useSpaceNavigation: <T,>(select: (state: typeof navigation) => T) => select(navigation), spaceNavigation: { getState: () => navigation } }));
-vi.mock("../../lib/rpc", () => ({ core: { call: vi.fn(), onReady: vi.fn(), onPush: () => () => {} } }));
 // The Tasks page beside the task holds the board's pane, whose head reads the window's controls.
 vi.mock("../../lib/window", () => ({ useTrafficLights: () => false, useWindowsControls: () => false }));
 vi.mock("../TopBar", () => ({
@@ -41,6 +41,8 @@ beforeEach(() => {
   localStorage.clear();
   clearOnlineTaskListState(["org:studio"]);
   navigation.current = "org:studio";
+  navigation.key = "account-a";
+  navigation.inventory = [{ id: navigation.current, accountId: navigation.key, personal: false, projects: [], threads: [], taskIds: [] }];
   task = onlineTask({
     assignee: { userId: "account-a", memberId: "member-a", name: "Alex", image: null, available: true },
     assignmentRevision: 3,
@@ -58,7 +60,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.mocked(core.call).mockImplementation(async (method, params) => {
+  vi.spyOn(core, "call").mockImplementation(async (method, params) => {
     if (method === "spaces.refresh") return { ...access, heardAt: Date.now() };
     if (method === "tasks.online.state") return { state: "ready", ...onlineReference, execution: false, personal: false };
     if (method === "tasks.online.list") {
@@ -83,7 +85,7 @@ afterEach(() => {
   cleanup();
   organizationContentGate.reset();
   queryClient.clear();
-  vi.resetAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 const wrap = (children: ReactNode) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -185,8 +187,8 @@ const local = {
   updatedAt: 1,
   completedAt: null,
 };
-/** Stands in the Personal space, with one task on this Mac and the cloud's list as `cloud` gives it. */
-function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevision: 1, tasks: [mine], cursor: null })) {
+/** Stands in the Personal space, with `here` as the tasks on this Mac and the cloud's list as `cloud` gives it. */
+function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevision: 1, tasks: [mine], cursor: null }), here: unknown[] = [local]) {
   navigation.inventory = [navigation.inventory[0]!, { id: "personal-a", accountId: "account-a", personal: true, projects: [], threads: [], taskIds: [] }];
   navigation.current = "personal-a";
   // As the server lists them: one Personal space, beside the organizations.
@@ -198,10 +200,20 @@ function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevi
     if (method === "tasks.online.get" || method === "tasks.online.seen") return { accessRevision: 1, task: mine };
     if (method === "tasks.online.attention") return { accessRevision: 1, count: 0 };
     if (method === "tasks.online.context") return { accessRevision: 1, task: mine, context: null };
-    if (method === "tasks.list") return [local];
+    if (method === "tasks.list") return here;
     if (method === "spaces.projects" || method === "projects.list") return [];
     throw new Error(`Unexpected RPC: ${method}`);
   });
+}
+
+function holdTaskRead(held: "spaces.refresh" | "tasks.online.state" | "spaces.projects" | "tasks.online.list") {
+  const reply = vi.mocked(core.call).getMockImplementation()!;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  vi.mocked(core.call).mockImplementation(async (method, params) => {
+    if (method === held) await promise;
+    return reply(method, params);
+  });
+  return resolve;
 }
 
 it("lists the person's own Personal cloud tasks beside this Mac's, with no assignment, and opens one with no assignee", async () => {
@@ -222,10 +234,19 @@ it("shows this Mac's tasks without waiting for the cloud's, and says so beside t
   let fail!: (error: Error) => void;
   let cloud = () => new Promise<unknown>((_resolve, reject) => (fail = reject));
   enterPersonal(() => cloud());
+  const releaseAccess = holdTaskRead("spaces.refresh");
+  const releaseAvailability = holdTaskRead("tasks.online.state");
   render(wrap(<TaskListView onNewTask={() => {}} />));
-  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
   expect(await screen.findByText("Tidy the README")).toBeTruthy();
   expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.state", expect.anything());
+  releaseAccess();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.state", { spaceId: personal.spaceId }));
+  expect(screen.getByText(local.title)).toBeTruthy();
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+  releaseAvailability();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(screen.getByText("Tidy the README")).toBeTruthy();
   fail(new Error("Out of reach"));
   expect((await screen.findByRole("alert")).textContent).toContain("Cloud tasks couldn’t load.");
   expect(screen.getByText("Tidy the README")).toBeTruthy();
@@ -233,6 +254,143 @@ it("shows this Mac's tasks without waiting for the cloud's, and says so beside t
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Draft the launch post")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+async function startCore(pid: number) {
+  const { port1, port2 } = new MessageChannel();
+  onTestFinished(() => {
+    port1.close();
+    port2.close();
+  });
+  fireEvent(window, new MessageEvent("message", { data: "openorc:port", source: window, ports: [port1] }));
+  port2.postMessage({ type: "ready", pid, mcpPort: pid });
+  await waitFor(() => expect(core.ready?.mcpPort).toBe(pid));
+}
+
+it("keeps Personal Tasks loading while the reconnected core rechecks access", async () => {
+  enterPersonal(undefined, []);
+  vi.stubGlobal("openorc", { connectBridge: vi.fn() });
+  core.connect();
+  await startCore(1);
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await screen.findByText(mine.title);
+
+  vi.mocked(core.call).mockClear();
+  const releaseAccess = holdTaskRead("spaces.refresh");
+  fireEvent(window, new MessageEvent("message", { data: "openorc:core-lost", source: window }));
+  await startCore(2);
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("spaces.refresh", {}));
+  expect(organizationContentGate.status(personal.spaceId).blocked).toBe("loading");
+  expect(screen.queryByText(mine.title)).toBeNull();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseAccess();
+  expect(await screen.findByText(mine.title)).toBeTruthy();
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+});
+
+it.each(["Personal", "organization"])("keeps an empty local list loading through %s access, availability, projects and cloud tasks", async (space) => {
+  if (space === "Personal") enterPersonal(undefined, []);
+  queryClient.setQueryData(["tasks.list", { spaceId: navigation.current }], []);
+  const releaseAccess = holdTaskRead("spaces.refresh");
+  const releaseAvailability = holdTaskRead("tasks.online.state");
+  const releaseProjects = holdTaskRead("spaces.projects");
+  const releaseList = holdTaskRead("tasks.online.list");
+  const renderedEmpty = vi.fn(() => screen.queryByText("No tasks yet") !== null);
+  render(
+    wrap(
+      <Profiler id="tasks" onRender={renderedEmpty}>
+        <TaskListView onNewTask={() => {}} />
+      </Profiler>,
+    ),
+  );
+
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("spaces.refresh", {}));
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.state", expect.anything());
+  expect(space === "Personal" ? screen.getByLabelText("Loading tasks") : screen.getByText("Loading organization…")).toBeTruthy();
+
+  releaseAccess();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.state", { spaceId: navigation.current }));
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseAvailability();
+  await waitFor(() => expect(queryClient.getQueryState(["online-tasks", onlineReference.accountId, navigation.current, "projects"])?.fetchStatus).toBe("fetching"));
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseProjects();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.objectContaining({ spaceId: navigation.current })));
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseList();
+  expect(await screen.findByText(space === "Personal" ? mine.title : task.title)).toBeTruthy();
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  expect(renderedEmpty).toHaveReturnedWith(false);
+  expect(renderedEmpty).not.toHaveReturnedWith(true);
+});
+
+it.each([
+  ["spaces.refresh", "signed-out"],
+  ["spaces.refresh", "unavailable"],
+  ["tasks.online.state", "unavailable"],
+] as const)("settles the Personal list to empty when %s answers %s", async (read, state) => {
+  enterPersonal(undefined, []);
+  const reply = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation(async (method, params) => (method === read ? { state } : reply(method, params)));
+  const release = holdTaskRead(read);
+  queryClient.setQueryData(["tasks.list", { spaceId: personal.spaceId }], []);
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith(read, expect.anything()));
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+  release();
+  expect(await screen.findByText("No tasks yet")).toBeTruthy();
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+});
+
+it("shows the signed-out local list without waiting for a space access check", async () => {
+  navigation.current = null;
+  navigation.key = null;
+  navigation.inventory = [];
+  const reply = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation(async (method, params) => (method === "spaces.refresh" ? { state: "signed-out" } : reply(method, params)));
+  const releaseAccess = holdTaskRead("spaces.refresh");
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  expect(await screen.findByText("No tasks yet")).toBeTruthy();
+  expect(core.call).toHaveBeenCalledWith("spaces.refresh", {});
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.state", expect.anything());
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  await act(async () => releaseAccess());
+});
+
+it("does not call a Personal list empty while the cloud's tasks are still being read", async () => {
+  let answer!: (page: unknown) => void;
+  enterPersonal(() => new Promise<unknown>((resolve) => (answer = resolve)), []);
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(await screen.findByLabelText("Loading tasks")).toBeTruthy();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  answer({ accessRevision: 1, tasks: [], cursor: null });
+  expect(await screen.findByText("No tasks yet")).toBeTruthy();
+});
+
+it("does not call an organization's list empty while its cloud tasks are still being read, when this Mac's only task there is off the shelf in view", async () => {
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  let fail!: (error: Error) => void;
+  vi.mocked(core.call).mockImplementation((method, params) => {
+    if (method === "tasks.list") return Promise.resolve([{ ...local, status: "done", completedAt: 2 }]);
+    if (method === "tasks.online.list") return new Promise((_resolve, reject) => (fail = reject));
+    return answer(method, params);
+  });
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(await screen.findByLabelText("Loading tasks")).toBeTruthy();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  fail(new Error("Out of reach"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Cloud tasks couldn’t load.");
+  expect(screen.getByText("No tasks yet")).toBeTruthy();
 });
 
 it("gives an organization's page to its cloud tasks when this Mac has none of its own to show", async () => {
