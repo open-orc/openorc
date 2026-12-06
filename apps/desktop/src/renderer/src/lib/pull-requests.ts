@@ -63,7 +63,8 @@ export function matchesPullRequest(pull: PullRequestSummary, query: string): boo
 
 /** What a pull request's row says of it, as a dot and a word. Amber only when the next move is the person's. */
 export type PullStatus =
-  | { kind: "word"; word: string; tone: "attention" | "ok" | "bad" | "live" | "muted" }
+  /** `state` is set when the word only names the state the pull request is in, as its glyph and its tab already do. */
+  | { kind: "word"; word: string; tone: "attention" | "ok" | "bad" | "live" | "muted"; state?: PullRequestTone }
   /** A model or an Orcling is drafting a review of it now, by the name its reviewer goes by. */
   | { kind: "reviewing"; who: string };
 
@@ -91,21 +92,25 @@ export interface PullRow {
   yourMove: boolean;
 }
 
+/** The dot beside a pull request's state when nothing more is known of it. */
+const stateDot: Record<PullRequestTone, Extract<PullStatus, { kind: "word" }>["tone"]> = { open: "muted", draft: "muted", merged: "live", closed: "bad" };
+
 /** One pull request's status and move, from what GitHub and this Mac say. A move the app cannot make is never offered. */
 export function pullRow(pull: Pick<PullRequestSummary, "state" | "isDraft" | "reviewDecision">, context: PullContext): PullRow {
   const at = (word: string, tone: Extract<PullStatus, { kind: "word" }>["tone"], move: PullMove | null = null, yourMove = false): PullRow => ({ status: { kind: "word", word, tone }, move, yourMove });
-  if (pull.state === "merged") return at("Merged", "live");
-  if (pull.state === "closed") return at("Closed", "bad");
+  const tone = pullRequestTone(pull);
+  const inState: PullRow = { status: { kind: "word", word: pullRequestToneLabel[tone], tone: stateDot[tone], state: tone }, move: null, yourMove: false };
+  if (pull.state !== "open") return inState;
   if (context.reviewing) return { status: { kind: "reviewing", who: context.reviewing }, move: null, yourMove: false };
   if (!context.yours && context.draftComments > 0) return at(`${context.draftComments} draft ${context.draftComments === 1 ? "comment" : "comments"}`, "attention", { kind: "finish" }, true);
   if (context.askedOfYou) return at("Review required", "attention", { kind: "review" }, true);
   if (context.yours && pull.reviewDecision === "changes_requested")
     return at("Changes requested", "attention", context.restingThread ? { kind: "open-thread", threadId: context.restingThread } : null, true);
-  if (pull.isDraft) return at("Draft", "muted");
+  if (pull.isDraft) return inState;
   if (pull.reviewDecision === "approved") return at("Approved", "ok");
   if (pull.reviewDecision === "changes_requested") return at("Changes requested", "muted");
   if (pull.reviewDecision === "review_required") return at("Review required", "muted");
-  return at("Open", "muted");
+  return inState;
 }
 
 /**

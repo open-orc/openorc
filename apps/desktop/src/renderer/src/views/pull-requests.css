@@ -1,53 +1,203 @@
-/* Pull request rows: rounded two-line rows on the tile with no rules between them. The state's glyph leads, then status
-   as a dot and a word, the size, comments and age, and the move in fixed columns, so each lines up down the page; hover
-   is the fill step. */
+/* Pull request rows: rounded two-line rows on the tile with no rules between them; hover is the fill step. The list is
+   one grid every row shares, so each fact stands in a column as wide as its widest entry: where it stands as a dot and
+   a word, lines added, lines removed, comments, age, and last the move. A list with no move to make has no column for
+   one, and the age ends the row. */
 .pull-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns:
+    [lead] calc(var(--list-bleed) + var(--list-lead))
+    [text] minmax(0, 1fr)
+    [status] auto
+    [added] auto
+    [removed] auto
+    [comments] auto
+    [time] auto
+    [move] auto;
+  align-content: start;
+  padding-bottom: 16px;
+  overflow-y: auto;
 }
-
+.pull-list > .list-group,
+.pull-group-rows,
+.pull-row-item,
+.pull-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+.pull-list .list-group-heading,
+.pull-group-note {
+  grid-column: 1 / -1;
+}
+.pull-group-note {
+  padding: 8px var(--list-bleed);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
 .pull-row-item {
-  /* The move's column: wide enough for "Finish review", or Review and the reviewer's key; empty on a row whose move
-     is not the person's. */
-  --pull-move: 188px;
-  position: relative;
-  display: flex;
-  min-width: 0;
   align-items: center;
-  gap: 12px;
-  padding-right: 12px;
   border-radius: var(--radius-lg);
   transition: background-color var(--duration-leave) var(--ease-out);
+}
+.pull-row-item + .pull-row-item {
+  margin-top: 2px;
 }
 .pull-row-item:hover {
   background: var(--surface-2);
 }
 .pull-row {
-  display: flex;
-  flex: 1;
-  min-width: 0;
+  grid-column: lead / move;
+  grid-row: 1;
+  align-items: center;
   min-height: 58px;
+  padding: 9px 0;
+  border-radius: inherit;
+  text-align: left;
+}
+/* Each fact names its column, so one that a narrow window hides leaves the others where they stand. */
+.pull-row > * {
+  min-width: 0;
+  grid-row: 1;
+}
+.pull-row-mark {
+  grid-column: lead;
+}
+.pull-row-text {
+  grid-column: text;
+}
+.pull-row-status {
+  grid-column: status;
+}
+.pull-row-added {
+  grid-column: added;
+}
+.pull-row-removed {
+  grid-column: removed;
+}
+.pull-row-comments {
+  grid-column: comments;
+}
+.pull-row-time {
+  grid-column: time;
+}
+
+/* As tall as the title's line, so the glyph sits on it, centred in the lead slot. */
+.pull-row-mark {
+  display: grid;
+  height: var(--leading-23);
+  align-self: start;
+  place-items: center;
+  padding-left: var(--list-bleed);
+}
+.pull-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--list-lead-gap);
+}
+/* The line under the title: number, author, branches and labels, each a step apart with nothing drawn between. Short
+   of room, the labels go first, each whole, and then the branches shorten. */
+.pull-row-facts {
+  display: flex;
+  min-width: 0;
   align-items: center;
   gap: 14px;
-  padding: 9px 0 9px 12px;
-  text-align: left;
+  overflow: hidden;
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  white-space: nowrap;
+}
+.pull-row-facts > :first-child {
+  flex-shrink: 0;
+}
+.pull-row-author {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+.pull-row-branch {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+.pull-row-branch > svg {
+  flex-shrink: 0;
+}
+/* One line of labels that wraps: a label with no room left drops to a line that is not shown, so none is cut short.
+   The empty lead lets the first label drop too. */
+.pull-row-labels {
+  display: flex;
+  min-width: 0;
+  height: var(--text-sm--line-height);
+  flex: 0 1000 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  overflow: hidden;
+}
+.pull-row-labels::before {
+  width: 0;
+  height: 100%;
+  margin-right: -10px;
+  content: "";
+}
+.pull-row-labels > * {
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.pull-row-status,
+.pull-row-added,
+.pull-row-removed,
+.pull-row-comments,
+.pull-row-time {
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .pull-row-status {
   display: inline-flex;
-  width: 184px;
-  flex-shrink: 0;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  font-size: var(--text-sm);
+  gap: 7px;
+  padding-left: 32px;
+  color: var(--ink-3);
+}
+.pull-row-added,
+.pull-row-removed,
+.pull-row-time {
+  text-align: right;
+}
+.pull-row-added {
+  padding-left: 32px;
+}
+.pull-row-removed {
+  padding-left: 10px;
+}
+.pull-row-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 24px;
+}
+.pull-row-time {
+  padding-left: 24px;
 }
 .pull-row-move {
   display: flex;
-  width: var(--pull-move);
-  flex-shrink: 0;
+  grid-column: move;
+  grid-row: 1;
   justify-content: flex-end;
   gap: 6px;
+  padding-right: var(--list-bleed);
+}
+.pull-row-move:not(:empty) {
+  padding-left: 16px;
 }
 .pull-row-reviewer {
   max-width: 88px;
@@ -55,16 +205,15 @@
   text-overflow: ellipsis;
 }
 
-/* Copy link and open in a new tab: shown on hover or keyboard focus, in the place of the time the row was updated,
-   which is the last column before the move's. */
+/* Copy link and open in a new tab: shown on hover or keyboard focus over the age, in its column. */
 .pull-row-actions {
-  position: absolute;
-  top: 50%;
-  right: calc(var(--pull-move) + 24px);
   display: flex;
+  grid-column: time;
+  grid-row: 1;
+  justify-self: end;
   gap: 2px;
+  margin-right: -6px;
   opacity: 0;
-  transform: translateY(-50%);
   transition: opacity var(--duration-leave) var(--ease-out);
 }
 .pull-row-item:hover > .pull-row-actions,
@@ -76,24 +225,39 @@
   visibility: hidden;
 }
 
-/* As tall as the title's line, so the glyph sits on it. */
-.pull-row-mark {
-  width: 16px;
-  height: 20px;
-  flex-shrink: 0;
-  align-self: flex-start;
-  display: grid;
-  place-items: center;
+/* A narrow work column keeps the title and the move: the size goes first, then the comments and the reviewer's key,
+   then the branches and labels, then the age. */
+@container (max-width: 960px) {
+  .pull-row-added,
+  .pull-row-removed {
+    display: none;
+  }
+}
+@container (max-width: 800px) {
+  .pull-row-comments,
+  .pull-row-reviewer-key {
+    display: none;
+  }
+}
+@container (max-width: 640px) {
+  .pull-row-branch,
+  .pull-row-labels {
+    display: none;
+  }
+}
+@container (max-width: 540px) {
+  .pull-row-time,
+  .pull-row-actions {
+    display: none;
+  }
 }
 
-/* A label after the title: its GitHub color as a dot, then its name, quieter than the title. */
+/* A label in a row's facts: its GitHub color as a dot, then its name in the facts' own ink. */
 .pull-label {
   display: inline-flex;
   max-width: 128px;
   align-items: center;
-  gap: 5px;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
+  gap: 6px;
 }
 .pull-label-dot {
   width: 7px;
@@ -141,12 +305,13 @@
   margin-left: -5px;
 }
 
-/* The title: "Pull requests / ★ Bug squad", the view's name opening its menu. */
+/* The title: "Pull requests / ★ Bug squad", the view's name opening its menu. Each name stands as far from a slash
+   as the scope before them does. */
 .pull-crumbs {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
 }
 .pull-crumb-root {
   flex-shrink: 0;
@@ -158,7 +323,7 @@
   height: 28px;
   align-items: center;
   gap: 6px;
-  margin-left: -2px;
+  margin-left: -6px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -190,28 +355,28 @@
   min-width: 248px;
 }
 
-/* State tabs on the left of one underlined row, the filter and sort tools on its right. */
+/* State tabs on the left of one underlined row, the filter and sort tools on its right. The row and its line start at
+   the rows' marks and end where their moves do. */
 .pull-toolbar {
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 4px 16px;
-  margin-bottom: 12px;
+  margin: 0 var(--list-bleed) 14px;
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .pull-state-tabs {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  gap: 0 22px;
+  gap: 0 24px;
 }
 .pull-state-tab {
   display: inline-flex;
   height: 40px;
   align-items: center;
-  gap: 7px;
-  padding: 0 1px;
+  gap: 6px;
   color: var(--ink-3);
   font-size: var(--text-base);
   box-shadow: inset 0 -2px 0 transparent;
@@ -236,11 +401,12 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
+/* The last tool's word ends on the row's end; its fill reaches past it. */
 .pull-toolbar-end {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
+  margin: 0 -9px 0 auto;
   padding-bottom: 6px;
 }
 .pull-tool {
@@ -276,7 +442,7 @@
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: 6px;
-  margin: -2px 0 12px;
+  margin: -2px var(--list-bleed) 14px;
 }
 .pull-token {
   display: inline-flex;

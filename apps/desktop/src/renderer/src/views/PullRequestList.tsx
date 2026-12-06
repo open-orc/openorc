@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Project, PullRequestCounts, PullRequestLabel, PullRequestNarrowing, PullRequestReview, PullRequestStateFilter, PullRequestSummary, ThreadSummary } from "@openorc/protocol";
-import { Check, ExternalLink, Link2, MessageSquare, RefreshCw } from "../components/icons";
+import { Check, ExternalLink, GitBranch, Link2, MessageSquare, RefreshCw } from "../components/icons";
 import { ListGroupHeading } from "../components/ListGroupHeading";
 import { OpenOrcMark } from "../components/OpenOrcMark";
 import { OrclingAvatar } from "../components/OrclingAvatar";
@@ -11,7 +11,7 @@ import { PullRequestEditActions, PullRequestViewMenu, SaveViewDialog } from "../
 import { PullStateGlyph } from "../components/PullStateGlyph";
 import { ScopedTitle } from "../components/ScopedTitle";
 import { TopBar } from "../components/TopBar";
-import { Button, Empty, IconButton, metaSlot, StatusDot, Tooltip } from "../components/ui";
+import { Button, Empty, IconButton, StatusDot, Tooltip } from "../components/ui";
 import { cn } from "../lib/cn";
 import { focusedProject, useLayout } from "../lib/layout";
 import {
@@ -46,6 +46,7 @@ import { orclingById, useOrclings } from "../lib/orclings";
 import { tagsFor, relativeTime } from "@openorc/client";
 import { useRpcMutation, useRpcs } from "../lib/client";
 import { useSpaceProjects, useSpaceRpc as useRpc } from "../lib/space-queries";
+import { formatCount } from "../lib/project-activity";
 import { useCopy } from "../lib/use-copy";
 import { core } from "../lib/rpc";
 import { openPullRequest, openThread } from "../lib/router";
@@ -70,7 +71,9 @@ function useReviewerName() {
   return (thread: ThreadSummary) => orclingById(orclings, thread.orclingId)?.name ?? draftAuthor({ agent: thread.agent, model: thread.model }, models);
 }
 
-function PullStatusCell({ row }: { row: PullRow }) {
+/** Where the pull request stands, as a dot and a word. A word that only names the state the tab already lists says nothing. */
+function PullStatusCell({ row, tab }: { row: PullRow; tab: PullRequestStateFilter }) {
+  if (row.status.kind === "word" && row.status.state === tab) return <span className="pull-row-status" />;
   if (row.status.kind === "reviewing")
     return (
       <span className="pull-row-status text-ink-3">
@@ -101,6 +104,7 @@ function PullMoveCell({ pull, projectId, row, reviewer }: { pull: PullRequestSum
       {move.kind === "review" && reviewer ? (
         <Button
           size="sm"
+          className="pull-row-reviewer-key"
           disabled={start.isPending}
           aria-label={`Review with ${reviewer.name}`}
           data-tip={`Review with ${reviewer.name}`}
@@ -117,10 +121,23 @@ function PullMoveCell({ pull, projectId, row, reviewer }: { pull: PullRequestSum
 }
 
 /**
- * One pull request: its state, title and labels, where it stands with the person as a dot and a word, its size,
- * comments and age, then the person's next move when it is theirs, and its link.
+ * One pull request on two lines: its state's glyph and title, over its number, author, branches and labels. Beside them,
+ * each in a column the whole list shares, where it stands with the person as a dot and a word, its size, comments and
+ * age, then the person's next move when it is theirs. Its link's actions take the age's place on hover.
  */
-function PullRequestRow({ pull, projectId, row, reviewer }: { pull: PullRequestSummary; projectId: string; row: PullRow; reviewer: ReturnType<typeof useLastReviewer> }) {
+function PullRequestRow({
+  pull,
+  projectId,
+  row,
+  tab,
+  reviewer,
+}: {
+  pull: PullRequestSummary;
+  projectId: string;
+  row: PullRow;
+  tab: PullRequestStateFilter;
+  reviewer: ReturnType<typeof useLastReviewer>;
+}) {
   const tone = pullRequestTone(pull);
   const status = row.status.kind === "reviewing" ? `${row.status.who} is reviewing` : row.status.word;
   const comments = `${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`;
@@ -130,30 +147,30 @@ function PullRequestRow({ pull, projectId, row, reviewer }: { pull: PullRequestS
         <span className="pull-row-mark" data-tip={pullRequestToneLabel[tone]}>
           <PullStateGlyph state={tone} size={15} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="truncate text-base text-ink" data-tip={pull.title}>
-              {pull.title}
+        <span className="pull-row-text">
+          <span className="truncate text-base text-ink" data-tip={pull.title}>
+            {pull.title}
+          </span>
+          <span className="pull-row-facts">
+            <span className="tabular">#{pull.number}</span>
+            <span className="pull-row-author">
+              <PersonFace login={pull.author} size={16} />
+              {pull.author}
+            </span>
+            <span className="pull-row-branch">
+              <GitBranch size={13} aria-hidden="true" />
+              <span className="truncate">
+                {pull.headRefName} → {pull.baseRefName}
+              </span>
             </span>
             <PullRequestLabels labels={pull.labels} />
           </span>
-          <span className="flex min-w-0 items-center gap-1.5 text-sm text-ink-4">
-            <span className="tabular">#{pull.number}</span>
-            <span aria-hidden="true">·</span>
-            <PersonFace login={pull.author} size={14} />
-            <span>{pull.author}</span>
-            <span aria-hidden="true">·</span>
-            <span className="truncate">
-              {pull.headRefName} → {pull.baseRefName}
-            </span>
-          </span>
         </span>
-        <PullStatusCell row={row} />
-        <span className="shrink-0 font-mono text-xs tabular">
-          <span className="text-ok">+{pull.additions}</span> <span className="text-bad">-{pull.deletions}</span>
-        </span>
-        {/* A slot of its own, so the counts line up down the list; none is shown for no comments, as GitHub does. */}
-        <span className={cn(metaSlot, "flex w-10 items-center justify-end gap-1 text-sm")} data-tip={pull.comments > 0 ? comments : undefined}>
+        <PullStatusCell row={row} tab={tab} />
+        <span className="pull-row-added">+{formatCount(pull.additions)}</span>
+        <span className="pull-row-removed">−{formatCount(pull.deletions)}</span>
+        {/* A column of its own, so the glyphs line up down the list; none is shown for no comments, as GitHub does. */}
+        <span className="pull-row-comments" data-tip={pull.comments > 0 ? comments : undefined}>
           {pull.comments > 0 ? (
             <>
               <MessageSquare size={13} aria-hidden="true" />
@@ -161,15 +178,15 @@ function PullRequestRow({ pull, projectId, row, reviewer }: { pull: PullRequestS
             </>
           ) : null}
         </span>
-        <span className={cn(metaSlot, "pull-row-time w-16 text-sm")}>{relativeTime(pull.updatedAt)}</span>
+        <span className="pull-row-time">{relativeTime(pull.updatedAt)}</span>
       </button>
-      <PullMoveCell pull={pull} projectId={projectId} row={row} reviewer={reviewer} />
       <span className="pull-row-actions">
         <CopyLinkButton pull={pull} />
         <IconButton size="sm" className="hover:bg-surface-3" aria-label={`Open #${pull.number} in new tab`} data-tip="Open in new tab" onClick={() => window.openorc.openExternal(pull.url)}>
           <ExternalLink size={14} />
         </IconButton>
       </span>
+      <PullMoveCell pull={pull} projectId={projectId} row={row} reviewer={reviewer} />
     </div>
   );
 }
@@ -184,15 +201,15 @@ function CopyLinkButton({ pull }: { pull: PullRequestSummary }) {
   );
 }
 
-/** The title line shows two labels, and how many more the pull request carries. */
+/** A row shows two labels, and how many more the pull request carries. */
 const SHOWN_LABELS = 2;
 
-/** Labels after the title: each its GitHub color as a dot beside its name. */
+/** Labels at the end of a row's facts: each its GitHub color as a dot beside its name. */
 function PullRequestLabels({ labels }: { labels: PullRequestLabel[] }) {
   if (labels.length === 0) return null;
   const rest = labels.length - SHOWN_LABELS;
   return (
-    <span className="flex shrink-0 items-center gap-2.5" data-tip={rest > 0 ? labels.map((label) => label.name).join(", ") : undefined}>
+    <span className="pull-row-labels" data-tip={rest > 0 ? labels.map((label) => label.name).join(", ") : undefined}>
       {labels.slice(0, SHOWN_LABELS).map((label) => (
         <span key={label.name} className="pull-label" data-tip={label.description || undefined}>
           <LabelDot color={label.color} className="pull-label-dot" />
@@ -204,13 +221,12 @@ function PullRequestLabels({ labels }: { labels: PullRequestLabel[] }) {
   );
 }
 
-/** The state tabs, each with its glyph and how many pull requests it holds under the filters set. */
+/** The state tabs, each a word and how many pull requests it holds under the filters set. */
 function StateTabs({ value, counts, onChange }: { value: PullRequestStateFilter; counts: PullRequestCounts | null; onChange: (state: PullRequestStateFilter) => void }) {
   return (
     <div role="group" aria-label="State" className="pull-state-tabs">
       {stateTabs.map((tab) => (
         <button key={tab.value} type="button" aria-pressed={value === tab.value} className="pull-state-tab" onClick={() => onChange(tab.value)}>
-          <PullStateGlyph state={tab.value} />
           {tab.label}
           {counts ? <span className="pull-state-count">{counts[tab.value]}</span> : null}
         </button>
@@ -287,21 +303,21 @@ function usePullEntries(scoped: Project[], state: PullRequestStateFilter, narrow
  * One project's pull requests. A list of several projects names each one as a
  * group that folds away like a task group, and keeps its failures to itself.
  */
-function ProjectSection({ entry, query, named, reviewer }: { entry: ProjectPulls; query: string; named: boolean; reviewer: ReturnType<typeof useLastReviewer> }) {
+function ProjectSection({ entry, list, named, reviewer }: { entry: ProjectPulls; list: PullRequestListState; named: boolean; reviewer: ReturnType<typeof useLastReviewer> }) {
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
-  const rows = (entry.rows ?? []).filter(({ pull }) => matchesPullRequest(pull, query));
-  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} projectId={entry.project.id} row={row} reviewer={reviewer} />);
+  const rows = (entry.rows ?? []).filter(({ pull }) => matchesPullRequest(pull, list.query));
+  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} projectId={entry.project.id} row={row} tab={list.state} reviewer={reviewer} />);
   if (entry.error) {
     body = (
-      <p className="px-3 py-2 text-sm text-ink-3">
+      <p className="pull-group-note">
         {entry.error.message}{" "}
         <button type="button" className="underline hover:text-ink" onClick={entry.retry}>
           Retry
         </button>
       </p>
     );
-  } else if (entry.loading) body = <p className="px-3 py-2 text-sm text-ink-3">Loading…</p>;
+  } else if (entry.loading) body = <p className="pull-group-note">Loading…</p>;
   else if (rows.length === 0) body = null;
   if (named && !body) return null;
   const waiting = rows.filter(({ row }) => row.yourMove).length;
@@ -319,7 +335,7 @@ function ProjectSection({ entry, query, named, reviewer }: { entry: ProjectPulls
           count={count}
         />
       ) : null}
-      <div id={`${id}-pulls`} hidden={collapsed}>
+      <div id={`${id}-pulls`} className="pull-group-rows" hidden={collapsed}>
         {body}
       </div>
     </section>
@@ -374,9 +390,9 @@ function ListBody({
   const nothing = settled && entries.every((entry) => !entry.error && !(entry.rows ?? []).some(({ pull }) => matchesPullRequest(pull, list.query)));
   if (nothing) return <NothingFound list={list} onClear={onClear} />;
   return (
-    <div className="pull-list flex-1 min-h-0 overflow-y-auto pb-4">
+    <div className="pull-list">
       {entries.map((entry) => (
-        <ProjectSection key={entry.project.id} entry={entry} query={list.query} named={entries.length > 1} reviewer={reviewer} />
+        <ProjectSection key={entry.project.id} entry={entry} list={list} named={entries.length > 1} reviewer={reviewer} />
       ))}
     </div>
   );
@@ -500,7 +516,7 @@ export function PullRequestList() {
           />
         </ScopedTitle>
       </TopBar>
-      <div className="page-column list-page">
+      <div className="page-column list-page list-page-wide">
         <div className="pull-toolbar">
           <StateTabs value={list.state} counts={counts} onChange={(state) => change({ state })} />
           <div className="pull-toolbar-end">

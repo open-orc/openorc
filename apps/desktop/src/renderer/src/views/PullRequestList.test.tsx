@@ -151,6 +151,15 @@ it("picks a state from tabs that count every project's pull requests", async () 
   expect(merged.getAttribute("aria-pressed")).toBe("true");
 });
 
+it("leaves a row's state unsaid under the tab that lists it, and titles the view of everything as the page", async () => {
+  page();
+  const row = await screen.findByRole("button", { name: /Create the welcome flow, #1, Open/ });
+  expect(within(row).queryByText("Open")).toBeNull();
+  expect(screen.getByRole("button", { name: "View: All pull requests" }).textContent).toBe("Pull requests");
+  fireEvent.click(await screen.findByRole("button", { name: "All 10" }));
+  await vi.waitFor(() => expect(within(screen.getByRole("button", { name: /Create the welcome flow, #1, Open/ })).getByText("Open")).toBeTruthy());
+});
+
 it("counts nothing on the tabs while a search is set, since it looks only through the pull requests loaded", async () => {
   sessionStorage.setItem("openorc.pull-list", JSON.stringify({ state: "open", query: "welcome", filters: {}, base: "builtin-all" }));
   page();
