@@ -1,6 +1,6 @@
 import { settings as storedSettings, type Db } from "@openorc/db";
 import { COMPUTER_QUERY_KEYS, ComputerSettings, type ComputerCommand, type ComputerEngine, type ComputerPermission, type ComputerResult, type ComputerStatus } from "@openorc/protocol";
-import { Desk } from "./desk.js";
+import { Desk, lookAliases } from "./desk.js";
 import { ComputerWork } from "./work.js";
 
 const SETTINGS_KEY = "computer.settings";
@@ -8,6 +8,7 @@ const SETTINGS_KEY = "computer.settings";
 const SETTINGS_SURFACE = "app";
 export const COMPUTER_OFF = "Computer use is off. The user can turn it on in Settings, Computer use.";
 const TURN_STOPPED = "The turn was stopped.";
+const KEPT_DESKS = 32;
 
 interface ComputerServiceOptions {
   db: Db;
@@ -27,7 +28,9 @@ function permissionsOf(status: EngineStatus): ComputerPermission[] {
 
 /** Computer use as the core holds it: the switch, what the system allows, and each conversation's work with the engine. */
 export class ComputerService {
-  private readonly desks = new Map<string, Desk>();
+  private readonly idle = new Map<string, Desk>();
+  private readonly active = new Map<string, { desk: Desk; result: Promise<ComputerResult> }>();
+  private readonly names = lookAliases();
 
   constructor(private readonly options: ComputerServiceOptions) {}
 
@@ -86,11 +89,9 @@ export class ComputerService {
     const engine = this.options.engine;
     if (!engine) throw new Error("This build cannot operate the computer it runs on.");
     if (!this.settings().enabled) throw new Error(COMPUTER_OFF);
-    let desk = this.desks.get(surface);
-    if (!desk) {
-      desk = new Desk();
-      this.desks.set(surface, desk);
-    }
+    const previous = this.active.get(surface);
+    const desk = previous?.desk ?? this.idle.get(surface) ?? new Desk(this.names);
+    this.idle.delete(surface);
     const refusal = (): string | null => {
       if (!this.settings().enabled) return COMPUTER_OFF;
       return stopped() ? TURN_STOPPED : null;
@@ -99,6 +100,14 @@ export class ComputerService {
       const why = refusal();
       return why ? { ok: false, error: { code: "STOPPED", message: why } } : engine(surface, call);
     }, desk);
-    return work.run(command);
+    const run = () => work.run(command);
+    const result = previous ? previous.result.then(run, run) : run();
+    this.active.set(surface, { desk, result });
+    return result.finally(() => {
+      if (this.active.get(surface)?.result !== result) return;
+      this.active.delete(surface);
+      this.idle.set(surface, desk);
+      if (this.idle.size > KEPT_DESKS) this.idle.delete(this.idle.keys().next().value!);
+    });
   }
 }
