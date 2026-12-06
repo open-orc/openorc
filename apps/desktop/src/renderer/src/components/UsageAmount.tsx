@@ -57,8 +57,8 @@ function LimitCell({ window, caption, left, now, reading, roomy }: { window: All
   const shown = Math.round(left);
   const stale = reading === "outdated" || (reading === "local" && allowanceState(window, now).stale);
   const reset = resetWords(window, now, stale, reading);
-  const named = roomy ? [caption, reset].filter(Boolean).join(" · ") : caption;
-  const under = named && !stale ? named : reset;
+  const showCaption = caption && (roomy || !stale);
+  const showReset = reset && (roomy || !showCaption);
   return (
     <td
       className="usage-table-cell"
@@ -68,7 +68,8 @@ function LimitCell({ window, caption, left, now, reading, roomy }: { window: All
       <span className="usage-table-limit">
         <AmountShare fraction={left / 100} size={USAGE_ICON} />
         <span className="usage-table-value tabular">{shown}% left</span>
-        {under ? <span className="usage-table-reset">{under}</span> : null}
+        {showCaption && <span className="usage-table-reset">{caption}</span>}
+        {showReset && <span className="usage-table-reset usage-table-date">{reset}</span>}
       </span>
     </td>
   );
@@ -76,8 +77,7 @@ function LimitCell({ window, caption, left, now, reading, roomy }: { window: All
 
 /**
  * One amount in a table of accounts: a limit or a balance. A limit the account does not report says so, and a cell
- * past a row's amounts stays empty. A `roomy` table has the width for a named limit's reset beside its name, and for a
- * balance's own name.
+ * past a row's amounts stays empty. A `roomy` table gives a named limit its own reset line and shows a balance's name.
  */
 export function AmountCell({ amount, now, reading, roomy = false }: { amount: UsageAmount | null | undefined; now: number; reading: Reading; roomy?: boolean }) {
   if (amount === undefined) return <td className="usage-table-cell" />;

@@ -1,4 +1,4 @@
-import { limitModel, percentLeft, sessionWindow, weeklyWindow, type AllowanceWindow, type ProviderCredit, type ProviderUsage } from "@openorc/protocol";
+import { limitModel, percentLeft, sessionWindow, weeklyWindow, windowLabel, type AllowanceWindow, type ProviderCredit, type ProviderUsage } from "@openorc/protocol";
 import type { UsageAccountReport } from "./account-usage-data";
 
 /** What one cell of the usage table holds: a limit's share left, or a balance. A caption names a limit its column's head does not. */
@@ -37,16 +37,16 @@ export interface UsageRow<A extends UsageRowAccount = UsageAccountReport> {
 const unread = (account: UsageRowAccount) => account.status === "disconnected" || account.status === "error";
 
 /** A limit's name under its amount: a week for one model alone goes by the model, as in "Opus week". */
-function limitCaption(limit: AllowanceWindow): string {
+function limitCaption(limit: AllowanceWindow, account: UsageRowAccount): string {
   const model = limitModel(limit);
-  return model ? `${model} week` : limit.label;
+  return model ? `${model} week` : windowLabel(limit.label, account.provider, account.plan);
 }
 
 /**
  * The amounts one pool of an account's models holds, in order, and whether its first two are the 5-hour and weekly
  * limits. Budgets, limits for single models and balances are neither: they follow, each under its own name, the
- * balances with the account's first pool. fx always lists them; other accounts only where the table lists `every` one,
- * and then without a limit whose share is unknown, which its own column already says.
+ * balances with the account's first pool. fx includes named limits with an unknown share. For other accounts the page
+ * includes only named limits with a reported share.
  */
 function poolAmounts(account: UsageRowAccount, windows: AllowanceWindow[], first: boolean, every: boolean): { amounts: (UsageAmount | null)[]; headed: boolean } {
   const fx = account.provider === "fx";
@@ -55,7 +55,7 @@ function poolAmounts(account: UsageRowAccount, windows: AllowanceWindow[], first
   const headed = Boolean(session || week) || (!fx && windows.length > 0);
   const limits = headed ? [session && { limit: session }, week && { limit: week }] : [];
   if (!fx && !every) return { amounts: limits, headed };
-  const named = windows.filter((window) => window !== session && window !== week && (fx || percentLeft(window) !== null)).map((limit) => ({ limit, caption: limitCaption(limit) }));
+  const named = windows.filter((window) => window !== session && window !== week && (fx || percentLeft(window) !== null)).map((limit) => ({ limit, caption: limitCaption(limit, account) }));
   const balances = first ? account.credits.map((credit) => ({ credit })) : [];
   return { amounts: [...limits, ...named, ...balances], headed };
 }
