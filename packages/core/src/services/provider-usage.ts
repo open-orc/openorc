@@ -419,11 +419,25 @@ export class ProviderUsageService {
     return next;
   }
 
-  /** The account's last report while it is younger than `maxAgeMs` and from the current environment, or a fresh read. */
+  /**
+   * The account's last report while it is younger than `maxAgeMs` and from the current environment, or a fresh read.
+   * A report that failed is read again, so a screen's Retry is a real one.
+   */
   recent(provider: ProviderUsage["provider"], claudeAccountId: string | undefined, maxAgeMs: number, fxModel?: string): Promise<ProviderUsage> {
+    const kept = this.kept(provider, claudeAccountId, maxAgeMs, fxModel);
+    return kept && kept.status !== "error" ? Promise.resolve(kept) : this.refresh(provider, claudeAccountId, { fxModel, codexAllowancesOnly: provider === "codex" });
+  }
+
+  /** As `recent`, and a report that failed is shared too: for a list of every account, whose every ask would otherwise start the CLI of each one that cannot be read. */
+  shared(provider: ProviderUsage["provider"], claudeAccountId: string | undefined, maxAgeMs: number): Promise<ProviderUsage> {
+    const kept = this.kept(provider, claudeAccountId, maxAgeMs);
+    return kept ? Promise.resolve(kept) : this.recent(provider, claudeAccountId, maxAgeMs);
+  }
+
+  private kept(provider: ProviderUsage["provider"], claudeAccountId: string | undefined, maxAgeMs: number, fxModel?: string): ProviderUsage | null {
     const kept = this.latest.get(usageKey(provider, this.accountId(provider, claudeAccountId), fxModel));
-    const fresh = kept && kept.usage.status !== "error" && this.now() - kept.usage.checkedAt < maxAgeMs && kept.revision === this.environment?.().revision;
-    return fresh ? Promise.resolve(kept.usage) : this.refresh(provider, claudeAccountId, { fxModel, codexAllowancesOnly: provider === "codex" });
+    const fresh = kept && this.now() - kept.usage.checkedAt < maxAgeMs && kept.revision === this.environment?.().revision;
+    return fresh ? kept.usage : null;
   }
 
   async redeemCodex(input: ResetInput): Promise<ResetResult> {

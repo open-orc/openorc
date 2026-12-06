@@ -40,7 +40,9 @@ function useLimitAccounts(active: boolean) {
   const memory = useRpc("memory.settings.get", {});
   const listed = enabled.flatMap<Listed>((id) =>
     id === "claude"
-      ? (claude.data?.accounts ?? [CLI_LOGIN]).filter((account) => account.enabled).map((account) => ({ provider: id, claudeAccountId: account.id, name: `Claude · ${account.name}`, tint: account.color }))
+      ? (claude.data?.accounts ?? [CLI_LOGIN])
+          .filter((account) => account.enabled)
+          .map((account) => ({ provider: id, claudeAccountId: account.id, name: `Claude · ${account.name}`, tint: account.color }))
       : [{ provider: id, name: harnessCatalog[id].name }],
   );
   if (memory.data?.hasApiKey || memory.data?.provider === "apikey") listed.push({ provider: "anthropic-api", name: "Anthropic API" });
@@ -70,9 +72,16 @@ function useLimitAccounts(active: boolean) {
   return { accounts, memory };
 }
 
+/** An agent whose CLI reports no limits says so in its report's message, which the line under the table already says for it. */
+const sameAsQuiet = (account: LimitAccount) => account.provider !== "anthropic-api" && !harnessCatalog[account.provider].reportsLimits;
+
 /** An account that answered with nothing to show or act on: it is named in one line under the table instead of taking a row. */
 const silent = (account: LimitAccount) =>
-  (account.status === "available" || account.status === "unavailable") && !account.windows.length && !account.credits.length && !account.report?.message && !account.report?.resets;
+  (account.status === "available" || account.status === "unavailable") &&
+  !account.windows.length &&
+  !account.credits.length &&
+  !account.report?.resets &&
+  (!account.report?.message || sameAsQuiet(account));
 
 /**
  * Every account's limits in one table, the model chip's table at the page's width: accounts with amounts first, those

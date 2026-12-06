@@ -103,6 +103,22 @@ it("keeps Codex usage open through a failed read and retries the weekly allowanc
   expect(readCodex).toHaveBeenCalledTimes(2);
 });
 
+it("says a Claude account is being read, then that it could not be, and reads it again on Retry", async () => {
+  const first = Promise.withResolvers<ProviderUsage>();
+  const readClaude = vi
+    .fn<() => Promise<ProviderUsage>>()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ ...codex, provider: "claude" });
+  readUsage = (provider, accountId) => (provider === "claude" && accountId === "work" ? readClaude() : Promise.resolve(codex));
+  render(meter("claude", "work"));
+  expect(await screen.findByRole("button", { name: "Reading Claude · Work usage" })).toBeTruthy();
+  await act(async () => first.resolve({ ...codex, provider: "claude", status: "error", windows: [], refreshedAt: null }));
+  fireEvent.click(await screen.findByRole("button", { name: "Couldn’t read Claude · Work usage" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry Claude · Work usage" }));
+  expect(await screen.findByRole("button", { name: "Claude · Work: 64% left this week" })).toBeTruthy();
+  expect(readClaude).toHaveBeenCalledTimes(2);
+});
+
 it("marks the last weekly reading out of date when a refresh loses its connection", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Codex: 64% left this week" }));

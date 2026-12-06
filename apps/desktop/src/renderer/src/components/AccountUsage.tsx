@@ -258,12 +258,16 @@ function LocalAccountUsage({ choice }: { choice: ModelChoice | null }) {
   const usage = useRpc("providers.usage", usageParams(account ?? { provider: "claude" }), {
     enabled: Boolean(account),
     staleTime: USAGE_MAX_AGE_MS,
-    refetchInterval: ({ state }) => (account?.provider === "codex" && (state.status === "error" || state.data?.status === "error") ? USAGE_MAX_AGE_MS : false),
+    // A read that failed is made again after a minute, for as long as the meter is on screen.
+    refetchInterval: ({ state }) => (state.status === "error" || state.data?.status === "error" ? USAGE_MAX_AGE_MS : false),
   });
   const cost = useConversationCost(account);
   if (!account) return null;
   const status = usageReadStatus(usage);
-  const mark = account.provider === "codex" && (status === "loading" || status === "error") ? codexReadMark(status) : accountMark(account, usage.data, cost);
+  const failed = usage.isError || usage.data?.status === "error";
+  // An agent that reports no limits has nothing worth a mark until its conversation has a cost.
+  const reading = failed || (status === "loading" && harnessCatalog[account.provider].reportsLimits);
+  const mark = reading ? readMark(account, status === "loading") : accountMark(account, usage.data, cost);
   if (!mark) return null;
   return (
     <Popover.Root>
@@ -284,8 +288,9 @@ function LocalAccountUsage({ choice }: { choice: ModelChoice | null }) {
   );
 }
 
-function codexReadMark(status: "loading" | "error"): UsageMark {
-  const label = status === "loading" ? "Reading Codex usage" : "Couldn’t read Codex usage";
+/** The mark while an account's usage is being read, and once a read of it has failed. */
+function readMark(account: UsageAccount, reading: boolean): UsageMark {
+  const label = `${reading ? "Reading" : "Couldn’t read"} ${account.name} usage`;
   return { tooltip: label, label, low: false, mark: <Signal size={MARK} /> };
 }
 

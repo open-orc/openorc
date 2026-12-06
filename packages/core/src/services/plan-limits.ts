@@ -6,13 +6,13 @@ import type { ProviderUsageService } from "./provider-usage.js";
  * How old a report a phone may be answered with. A phone reads its limits each time Settings opens and again after
  * every reconnect, and each fresh read starts the provider's CLI (Claude's takes about 4 s cold). The shares move
  * slowly and the desktop's own Usage view rereads after a minute too, so within one minute every phone, and the
- * desktop's last read, share one report per account.
+ * desktop's last read, share one report per account, a failed one included.
  */
 export const PLAN_LIMITS_MAX_AGE_MS = 60_000;
 
 interface Sources {
   db: Db;
-  usage: Pick<ProviderUsageService, "recent">;
+  usage: Pick<ProviderUsageService, "shared">;
   /** The Mac's harness checks, so a harness it does not have shows no card. */
   availability: () => Promise<readonly HarnessAvailability[]>;
 }
@@ -24,15 +24,15 @@ export async function readPlanLimits({ db, usage, availability }: Sources): Prom
   const installed = new Set((await availability()).filter((row) => row.state !== "not_found").map((row) => row.id));
   const claude = installed.has("claude") ? claudeAccounts.list(db).filter((account) => account.enabled) : [];
   const accounts: Account[] = [
-    ...(installed.has("codex") ? [{ id: "codex", provider: "codex" as const, name: "Codex", read: () => usage.recent("codex", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
+    ...(installed.has("codex") ? [{ id: "codex", provider: "codex" as const, name: "Codex", read: () => usage.shared("codex", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
     ...claude.map((account) => ({
       id: `claude:${account.id}`,
       provider: "claude" as const,
       name: claude.length > 1 ? `Claude · ${account.name}` : "Claude",
-      read: () => usage.recent("claude", account.id, PLAN_LIMITS_MAX_AGE_MS),
+      read: () => usage.shared("claude", account.id, PLAN_LIMITS_MAX_AGE_MS),
     })),
-    ...(installed.has("antigravity") ? [{ id: "antigravity", provider: "antigravity" as const, name: "Antigravity", read: () => usage.recent("antigravity", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
-    ...(installed.has("fx") ? [{ id: "fx", provider: "fx" as const, name: "fx", read: () => usage.recent("fx", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
+    ...(installed.has("antigravity") ? [{ id: "antigravity", provider: "antigravity" as const, name: "Antigravity", read: () => usage.shared("antigravity", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
+    ...(installed.has("fx") ? [{ id: "fx", provider: "fx" as const, name: "fx", read: () => usage.shared("fx", undefined, PLAN_LIMITS_MAX_AGE_MS) }] : []),
   ];
   return Promise.all(
     accounts.map(({ read, ...account }) =>

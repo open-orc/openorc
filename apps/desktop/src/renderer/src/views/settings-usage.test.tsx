@@ -124,7 +124,9 @@ it("refreshes only the opened provider once on return and does not infer a Claud
 });
 
 it("keeps a reset that waits on the person in sight on the account's row", async () => {
-  mocks.call.mockImplementation(async (method, input) => (method === "memory.settings.get" ? {} : { ...report, provider: input.provider, resets: input.provider === "codex" ? report.resets : undefined }));
+  mocks.call.mockImplementation(async (method, input) =>
+    method === "memory.settings.get" ? {} : { ...report, provider: input.provider, resets: input.provider === "codex" ? report.resets : undefined },
+  );
   mount(<ProviderUsageOverview active />);
   expect(await within(await rowOf("Codex")).findByText("2 resets available")).toBeTruthy();
 });
@@ -145,6 +147,19 @@ it("distinguishes a failed provider read from an account reporting no limits", a
   fireEvent.click(within(codex).getByRole("button", { name: "Try again" }));
   expect(await within(quiet).findByText("Codex")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("names an agent that reports no limits in the line under the table, and gives a row to one that says what to do", async () => {
+  mocks.call.mockImplementation(async (method, input) => {
+    if (method === "memory.settings.get") return {};
+    const words = input.provider === "codex" ? "No Codex account was reported. Run codex login, then refresh." : "Pi reports token usage and cost in each conversation.";
+    return { ...report, provider: input.provider, status: "unavailable", message: words, resets: undefined };
+  });
+  mount(<ProviderUsageOverview active />);
+  const quiet = await screen.findByRole("list", { name: "No limits reported" });
+  expect(await within(quiet).findByText("Pi")).toBeTruthy();
+  expect(within(quiet).queryByText("Codex")).toBeNull();
+  expect(await rowOf("Codex")).toBeTruthy();
 });
 
 it("keeps unknown amounts unknown and marks retained quota values out of date after a refresh fails", async () => {

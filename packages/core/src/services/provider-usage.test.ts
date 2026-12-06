@@ -214,6 +214,16 @@ describe("usage refresh", () => {
     expect((await service.recent("codex", undefined, 60_000)).status).toBe("available");
     expect(read).toHaveBeenCalledTimes(2);
   });
+  it("shares a failed report with a list of every account, and reads again for a screen", async () => {
+    const { service, read } = setup();
+    read.mockRejectedValueOnce(new Error("offline"));
+    const failed = await service.read("codex");
+    expect(await service.shared("codex", undefined, 60_000)).toBe(failed);
+    expect(await service.shared("codex", undefined, 60_000)).toBe(failed);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect((await service.recent("codex", undefined, 60_000)).status).toBe("available");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
   it("shows reported Codex allowances without offering a reset when the profile lookup failed", async () => {
     const { service, read } = setup();
     const bucket = { planType: "pro", primary: { ...window, windowDurationMins: 10080 } };
