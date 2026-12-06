@@ -20,9 +20,6 @@
 .list-page .list-group-header {
   gap: var(--list-lead-gap);
 }
-.list-page .list-group-header > :first-child:not(span.truncate) {
-  display: grid;
+.list-page .list-group-lead {
   width: var(--list-lead);
-  flex-shrink: 0;
-  place-items: center;
 }

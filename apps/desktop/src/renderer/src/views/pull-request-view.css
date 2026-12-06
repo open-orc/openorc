@@ -1,0 +1,284 @@
+/* One pull request as one page: its lead scrolls with its files, in the files' own scroller. Every column of words
+   starts 16 in from the work column's edge, under the top bar's title, and ends 16 from its end: the lead's words, a
+   file row's fold, and the counts at a file row's end. A file row's fill stands 8 in, as a list row's does. */
+.pull-page {
+  min-height: 0;
+  flex: 1;
+  padding-inline: 8px;
+}
+.pull-page .diff-file-header {
+  padding-inline: 8px;
+}
+.pull-lead {
+  padding: 28px 8px 0;
+}
+
+/* The overview holds a reading column, 760 at most, and the facts at the column's end, under the top bar's buttons.
+   A very wide window stops them drifting apart at 1240. */
+.pull-overview {
+  max-width: 1240px;
+}
+.pull-heading-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+.pull-heading-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.pull-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 760px) 280px;
+  grid-template-areas: "main facts";
+  align-items: start;
+  justify-content: space-between;
+  column-gap: 56px;
+  margin-top: 32px;
+}
+.pull-overview-main {
+  grid-area: main;
+  min-width: 0;
+}
+/* A long description shows its start and fades into the ground; opened, it grows to its whole height. */
+.pull-description {
+  overflow: hidden;
+  transition: max-height var(--duration-resize) var(--ease-out);
+}
+.pull-description-cut {
+  mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+}
+
+/* The facts stay in view while a long description passes, until the files begin. */
+.pull-facts {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  grid-area: facts;
+  min-width: 0;
+  flex-direction: column;
+  gap: 26px;
+}
+.pull-fact-name {
+  margin-bottom: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+/* A fact's row: its mark in an 18px slot, its words, and what it came to at the row's end. */
+.pull-fact-row {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+/* A row that opens something takes the fill step under the pointer, reaching 8 past its words. */
+.pull-fact-press {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--duration-leave) var(--ease-out);
+}
+.pull-fact-press:hover {
+  background: var(--surface-2);
+}
+.pull-fact-mark {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  place-items: center;
+}
+.pull-fact-end {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  margin-left: auto;
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pull-fact-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: var(--text-sm);
+}
+.pull-reviewer {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* What a row opens to grows from under it. */
+.pull-fact-opened,
+.pull-activity-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--duration-resize) var(--ease-out);
+}
+@starting-style {
+  .pull-fact-opened,
+  .pull-activity-body {
+    grid-template-rows: 0fr;
+  }
+}
+.pull-fact-opened > *,
+.pull-activity-opened {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A part of the page under the description: its name, then its lines. */
+.pull-section {
+  margin-top: 40px;
+}
+.pull-section-name {
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+}
+
+/* Activity: a line for each thing that happened, its mark in an 18px slot, who and what in one run of words, when at
+   the line's end, and the fold of a line that opens. */
+.pull-activity-line {
+  display: flex;
+  width: calc(100% + 16px);
+  min-height: 32px;
+  align-items: center;
+  gap: 10px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  text-align: left;
+  transition: background-color var(--duration-leave) var(--ease-out);
+}
+button.pull-activity-line:hover {
+  background: var(--surface-2);
+}
+.pull-activity-mark {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  place-items: center;
+}
+.pull-activity-words {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-activity-hint {
+  margin-left: 12px;
+  color: var(--ink-4);
+}
+.pull-activity-time {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pull-activity-fold {
+  display: grid;
+  width: 14px;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--ink-4);
+}
+/* What a line holds sits under its words. */
+.pull-activity-opened {
+  padding-left: 28px;
+}
+.pull-activity-piece {
+  margin: 6px 0 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-xl);
+}
+/* A commit's age stands in the lines' own column, short of their fold. */
+.pull-commits {
+  padding: 2px 24px 10px 0;
+}
+.pull-commit {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+.pull-commit:hover > :nth-child(2) {
+  color: var(--ink);
+}
+
+/* The files' name, which the heading's size jumps to. */
+.pull-files-name {
+  margin: 44px 0 8px;
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  scroll-margin-top: 16px;
+}
+.pull-files-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 24px;
+  font-size: var(--text-sm);
+}
+/* Three file rows' worth of quiet bars while the changes load. */
+.pull-files-loading {
+  height: 92px;
+  margin-top: 10px;
+  background: linear-gradient(var(--surface-2) 0 0) 0 0 / 46% 16px, linear-gradient(var(--surface-2) 0 0) 0 36px / 62% 16px, linear-gradient(var(--surface-2) 0 0) 0 72px / 38% 16px;
+  background-repeat: no-repeat;
+  border-radius: var(--radius-sm);
+}
+
+/* A narrow work column stacks the page: the facts side by side above the description. */
+@container (max-width: 900px) {
+  .pull-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "facts" "main";
+    row-gap: 32px;
+  }
+  .pull-facts {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 24px 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-description,
+  .pull-fact-opened,
+  .pull-activity-body {
+    transition: none;
+  }
+}
+
+/* The draft's bar stands on a line across the work column, as the top bar stands over one. */
+.pull-review-bar {
+  box-shadow: inset 0 var(--seam) 0 var(--line);
+}

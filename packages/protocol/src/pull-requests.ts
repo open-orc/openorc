@@ -153,6 +153,70 @@ export interface PullRequestDetail extends Omit<PullRequestSummary, "comments"> 
   viewer: string | null;
 }
 
+/** A commit on a pull request's branch. `author` is a GitHub login, or the commit's own name when no account wrote it. */
+export interface PullRequestCommit {
+  sha: string;
+  headline: string;
+  author: string;
+  committedAt: number;
+}
+
+/** What a review posted on GitHub said of the pull request. */
+export type PullRequestVerdict = "approved" | "changes_requested" | "commented" | "dismissed";
+
+/** A review posted on GitHub: who gave it, their verdict, and what they wrote above its line comments. */
+export interface PullRequestPostedReview {
+  id: string;
+  author: string;
+  verdict: PullRequestVerdict;
+  body: string;
+  submittedAt: number;
+}
+
+/** A comment on a pull request's conversation. */
+export interface PullRequestComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: number;
+}
+
+/** Someone who reviewed or was asked to: their latest verdict, or null while their review is awaited. */
+export interface PullRequestReviewerVerdict {
+  login: string;
+  verdict: PullRequestVerdict | null;
+}
+
+export type PullRequestCheckState = "passed" | "failed" | "running" | "skipped" | "cancelled";
+
+/** One check on the newest commit: a workflow's run, or a status another service set. */
+export interface PullRequestCheck {
+  name: string;
+  /** The workflow a run belongs to; null for a status. */
+  workflow: string | null;
+  state: PullRequestCheckState;
+  /** Its page, where it has one. */
+  url: string | null;
+  /** How long a finished run took; null for one still running, and for a status. */
+  durationMs: number | null;
+}
+
+/** What has happened on a pull request and how it stands, as its page on GitHub tells it. */
+export interface PullRequestActivity {
+  commits: PullRequestCommit[];
+  comments: PullRequestComment[];
+  reviews: PullRequestPostedReview[];
+  /** Everyone but the author who reviewed or was asked to, those still awaited last. */
+  reviewers: PullRequestReviewerVerdict[];
+  checks: PullRequestCheck[];
+  /** Whether it merges into its base without conflicts; null while GitHub is still working that out. */
+  mergeable: boolean | null;
+  assignees: string[];
+  milestone: string | null;
+  /** When it was merged and by whom; null while it isn't. */
+  merged: { at: number; by: string | null } | null;
+}
+
 export type PullRequestSide = "old" | "new";
 
 /** A comment in a draft review, on one line or a range of lines in a single hunk, as GitHub's review comments are. */
@@ -254,6 +318,8 @@ export const pullRequestRpcParams = {
   "pulls.get": z.object(PullRequestRef).strict(),
   /** The pull request's changes as one unified diff, as GitHub shows them, and the head commit they are for. */
   "pulls.diff": z.object(PullRequestRef).strict(),
+  /** Its commits, checks, reviewers, posted reviews and comments, read from GitHub in one request. */
+  "pulls.activity": z.object(PullRequestRef).strict(),
   /** The local draft review, or null when there is none. */
   "pulls.review.get": z.object(PullRequestRef).strict(),
   /** Adds your comment to the draft. `commitId` is the commit whose diff you commented on. */
@@ -298,6 +364,7 @@ export interface PullRequestRpcResults {
   "pulls.branches": PullRequestBranches;
   "pulls.get": PullRequestDetail;
   "pulls.diff": { patch: string; headSha: string };
+  "pulls.activity": PullRequestActivity;
   "pulls.review.get": PullRequestReview | null;
   "pulls.review.comment": PullRequestDraftComment;
   "pulls.review.editComment": PullRequestDraftComment;

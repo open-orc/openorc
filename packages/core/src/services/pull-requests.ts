@@ -16,6 +16,7 @@ import {
   type ModelExecutionSettings,
   type Orcling,
   type Project,
+  type PullRequestActivity,
   type PullRequestBranches,
   type PullRequestDetail,
   type PullRequestDraftComment,
@@ -184,6 +185,10 @@ export class PullRequestService {
 
   async diff(key: PullReviewKey): Promise<{ patch: string; headSha: string }> {
     return this.github.diff(await this.repository(key.projectId), key.number);
+  }
+
+  async activity(key: PullReviewKey): Promise<PullRequestActivity> {
+    return this.github.activity(await this.repository(key.projectId), key.number);
   }
 
   /** Who keeps the draft of a project only OpenOrc Cloud has: OpenOrc Cloud. Null for a project with a folder here. */

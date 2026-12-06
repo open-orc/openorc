@@ -132,6 +132,7 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "pulls.branches": ["pulls"],
   "pulls.get": ["pulls"],
   "pulls.diff": ["pulls"],
+  "pulls.activity": ["pulls"],
   "pulls.review.get": ["pull-reviews"],
   "reviewerApp.get": ["reviewer-app"],
   // Orclings, their instructions and what they remember.

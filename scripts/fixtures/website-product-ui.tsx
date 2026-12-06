@@ -895,6 +895,28 @@ function pageStates({ mode, now, project, orclings, patch }: { mode: string; now
         viewer: "you",
       };
     if (method === "pulls.diff") return { patch, headSha: "a".repeat(40) };
+    if (method === "pulls.activity")
+      return {
+        commits: [
+          { sha: "c".repeat(40), headline: "Add the welcome screen", author: "rini", committedAt: hours(29) },
+          { sha: "d".repeat(40), headline: "Lead with one clear next step", author: "rini", committedAt: hours(3) },
+        ],
+        comments: [{ id: "comment-1", author: "theo", body: "The second step reads much better now.", createdAt: hours(2) }],
+        reviews: [{ id: "review-1", author: "theo", verdict: "commented", body: "Two small notes on the copy, nothing blocking.", submittedAt: hours(2) }],
+        reviewers: [
+          { login: "theo", verdict: "commented" },
+          { login: "you", verdict: null },
+        ],
+        checks: [
+          { name: "Typecheck and build", workflow: "CI", state: "passed", url: null, durationMs: 128000 },
+          { name: "Tests", workflow: "CI", state: "passed", url: null, durationMs: 214000 },
+          { name: "Lint", workflow: "CI", state: "passed", url: null, durationMs: 41000 },
+        ],
+        mergeable: true,
+        assignees: ["you"],
+        milestone: "Onboarding v2",
+        merged: null,
+      };
     if (method === "pulls.review.get") return null;
     if (method === "memory.list") return memories;
     if (method === "memory.search") return memories.filter((entry) => entry.title.toLowerCase().includes(String(params.query).toLowerCase()));

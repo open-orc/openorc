@@ -193,16 +193,10 @@
   grid-column: move;
   grid-row: 1;
   justify-content: flex-end;
-  gap: 6px;
   padding-right: var(--list-bleed);
 }
 .pull-row-move:not(:empty) {
   padding-left: 16px;
-}
-.pull-row-reviewer {
-  max-width: 88px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Copy link and open in a new tab: shown on hover or keyboard focus over the age, in its column. */
@@ -225,8 +219,8 @@
   visibility: hidden;
 }
 
-/* A narrow work column keeps the title and the move: the size goes first, then the comments and the reviewer's key,
-   then the branches and labels, then the age. */
+/* A narrow work column keeps the title and the move: the size goes first, then the comments, then the branches and
+   labels, then the age. */
 @container (max-width: 960px) {
   .pull-row-added,
   .pull-row-removed {
@@ -234,8 +228,7 @@
   }
 }
 @container (max-width: 800px) {
-  .pull-row-comments,
-  .pull-row-reviewer-key {
+  .pull-row-comments {
     display: none;
   }
 }

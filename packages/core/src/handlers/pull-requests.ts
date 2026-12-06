@@ -12,6 +12,7 @@ export function createPullRequestHandlers({ pullRequests }: Dependencies): Pick<
     "pulls.branches": ({ projectId, prefer }) => pullRequests.branches(projectId, prefer),
     "pulls.get": (key) => pullRequests.get(key),
     "pulls.diff": (key) => pullRequests.diff(key),
+    "pulls.activity": (key) => pullRequests.activity(key),
     // A project only OpenOrc Cloud has keeps its draft there; one with a folder here, in this Mac's ledger.
     "pulls.review.get": (key) => pullRequests.drafts(key.projectId)?.get(key) ?? pullRequests.review(key),
     "pulls.review.comment": ({ commitId, ...input }) => {

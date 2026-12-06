@@ -53,6 +53,12 @@
   line-height: var(--leading-18);
   text-align: left;
 }
+/* The slot a group's mark stands in, so a mark of any width leaves the name where it is. */
+.list-group-lead {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
 .list-group-chevron {
   flex-shrink: 0;
   color: var(--ink-4);

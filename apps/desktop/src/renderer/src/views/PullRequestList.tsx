@@ -4,7 +4,6 @@ import type { Project, PullRequestCounts, PullRequestLabel, PullRequestNarrowing
 import { Check, ExternalLink, GitBranch, Link2, MessageSquare, RefreshCw } from "../components/icons";
 import { ListGroupHeading } from "../components/ListGroupHeading";
 import { OpenOrcMark } from "../components/OpenOrcMark";
-import { OrclingAvatar } from "../components/OrclingAvatar";
 import { ProjectLogo } from "../components/ProjectIconPicker";
 import { LabelDot, PersonFace, PullRequestPalette, PullRequestSortMenu, PullRequestTokens } from "../components/PullRequestPalette";
 import { PullRequestEditActions, PullRequestViewMenu, SaveViewDialog } from "../components/PullRequestViewMenu";
@@ -29,9 +28,7 @@ import {
   pullRow,
   readDefaultViewId,
   readPullRequestViews,
-  readPullReviewer,
   rememberListState,
-  reviewSettings,
   startingListState,
   stateTabs,
   watchPullRequestViews,
@@ -44,7 +41,7 @@ import {
 } from "../lib/pull-requests";
 import { orclingById, useOrclings } from "../lib/orclings";
 import { tagsFor, relativeTime } from "@openorc/client";
-import { useRpcMutation, useRpcs } from "../lib/client";
+import { useRpcs } from "../lib/client";
 import { useSpaceProjects, useSpaceRpc as useRpc } from "../lib/space-queries";
 import { formatCount } from "../lib/project-activity";
 import { useCopy } from "../lib/use-copy";
@@ -53,16 +50,6 @@ import { openPullRequest, openThread } from "../lib/router";
 import { useModelCatalog } from "../lib/use-model-catalog";
 import "./pages.css";
 import "./pull-requests.css";
-
-/** The reviewer the person last chose, when it was a model or an Orcling: the key beside Review starts that review. */
-function useLastReviewer() {
-  const saved = readPullReviewer();
-  const orcling = orclingById(useOrclings(), saved.orclingId);
-  const models = useModelCatalog().data;
-  const settings = saved.kind === "model" ? reviewSettings(saved.choice) : null;
-  if (!settings) return null;
-  return { settings, orcling, name: orcling?.name ?? draftAuthor({ agent: settings.agent, model: settings.model }, models) };
-}
 
 /** Who drafts a review in this thread, by the name the review page gives them. */
 function useReviewerName() {
@@ -89,8 +76,7 @@ function PullStatusCell({ row, tab }: { row: PullRow; tab: PullRequestStateFilte
   );
 }
 
-function PullMoveCell({ pull, projectId, row, reviewer }: { pull: PullRequestSummary; projectId: string; row: PullRow; reviewer: ReturnType<typeof useLastReviewer> }) {
-  const start = useRpcMutation("pulls.review.start");
+function PullMoveCell({ pull, projectId, row }: { pull: PullRequestSummary; projectId: string; row: PullRow }) {
   const move = row.move;
   if (!move) return <span className="pull-row-move" />;
   const key = (label: string, onClick: () => void) => (
@@ -101,19 +87,6 @@ function PullMoveCell({ pull, projectId, row, reviewer }: { pull: PullRequestSum
   return (
     <span className="pull-row-move">
       {move.kind === "review" ? key("Review", () => openPullRequest(projectId, pull.number)) : null}
-      {move.kind === "review" && reviewer ? (
-        <Button
-          size="sm"
-          className="pull-row-reviewer-key"
-          disabled={start.isPending}
-          aria-label={`Review with ${reviewer.name}`}
-          data-tip={`Review with ${reviewer.name}`}
-          onClick={() => start.mutate({ projectId, number: pull.number, reviewer: reviewer.settings, ...(reviewer.orcling ? { orclingId: reviewer.orcling.id } : {}) })}
-        >
-          {reviewer.orcling ? <OrclingAvatar orcling={reviewer.orcling} size={16} /> : null}
-          <span className="pull-row-reviewer">{reviewer.name}</span>
-        </Button>
-      ) : null}
       {move.kind === "finish" ? key("Finish review", () => openPullRequest(projectId, pull.number)) : null}
       {move.kind === "open-thread" ? key("Open thread", () => openThread(move.threadId)) : null}
     </span>
@@ -125,19 +98,7 @@ function PullMoveCell({ pull, projectId, row, reviewer }: { pull: PullRequestSum
  * each in a column the whole list shares, where it stands with the person as a dot and a word, its size, comments and
  * age, then the person's next move when it is theirs. Its link's actions take the age's place on hover.
  */
-function PullRequestRow({
-  pull,
-  projectId,
-  row,
-  tab,
-  reviewer,
-}: {
-  pull: PullRequestSummary;
-  projectId: string;
-  row: PullRow;
-  tab: PullRequestStateFilter;
-  reviewer: ReturnType<typeof useLastReviewer>;
-}) {
+function PullRequestRow({ pull, projectId, row, tab }: { pull: PullRequestSummary; projectId: string; row: PullRow; tab: PullRequestStateFilter }) {
   const tone = pullRequestTone(pull);
   const status = row.status.kind === "reviewing" ? `${row.status.who} is reviewing` : row.status.word;
   const comments = `${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`;
@@ -186,7 +147,7 @@ function PullRequestRow({
           <ExternalLink size={14} />
         </IconButton>
       </span>
-      <PullMoveCell pull={pull} projectId={projectId} row={row} reviewer={reviewer} />
+      <PullMoveCell pull={pull} projectId={projectId} row={row} />
     </div>
   );
 }
@@ -303,11 +264,11 @@ function usePullEntries(scoped: Project[], state: PullRequestStateFilter, narrow
  * One project's pull requests. A list of several projects names each one as a
  * group that folds away like a task group, and keeps its failures to itself.
  */
-function ProjectSection({ entry, list, named, reviewer }: { entry: ProjectPulls; list: PullRequestListState; named: boolean; reviewer: ReturnType<typeof useLastReviewer> }) {
+function ProjectSection({ entry, list, named }: { entry: ProjectPulls; list: PullRequestListState; named: boolean }) {
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
   const rows = (entry.rows ?? []).filter(({ pull }) => matchesPullRequest(pull, list.query));
-  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} projectId={entry.project.id} row={row} tab={list.state} reviewer={reviewer} />);
+  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} projectId={entry.project.id} row={row} tab={list.state} />);
   if (entry.error) {
     body = (
       <p className="pull-group-note">
@@ -367,14 +328,12 @@ function ListBody({
   reason,
   entries,
   list,
-  reviewer,
   onClear,
 }: {
   loading: boolean;
   reason: { title: string; body: string } | null;
   entries: ProjectPulls[];
   list: PullRequestListState;
-  reviewer: ReturnType<typeof useLastReviewer>;
   onClear: () => void;
 }) {
   if (loading) return <div className="document-skeleton" aria-label="Loading pull requests" />;
@@ -392,7 +351,7 @@ function ListBody({
   return (
     <div className="pull-list">
       {entries.map((entry) => (
-        <ProjectSection key={entry.project.id} entry={entry} list={list} named={entries.length > 1} reviewer={reviewer} />
+        <ProjectSection key={entry.project.id} entry={entry} list={list} named={entries.length > 1} />
       ))}
     </div>
   );
@@ -476,7 +435,6 @@ export function PullRequestList() {
   const reason = unavailable({ ghInstalled: system.data?.gh.installed, projects: projectList.data ? scoped : [] });
   const offered = reason ? [] : scoped;
   const { reads, refreshing, entries } = usePullEntries(scoped, list.state, narrowing, !reason);
-  const reviewer = useLastReviewer();
   const countReads = useRpcs(
     "pulls.counts",
     scoped.map((project) => ({ projectId: project.id, ...counted })),
@@ -525,7 +483,7 @@ export function PullRequestList() {
           </div>
         </div>
         <PullRequestTokens target={target} onChange={change} labelColors={labelColors} projects={offered} />
-        <ListBody loading={!projectList.data || !system.data} reason={reason} entries={entries} list={list} reviewer={reviewer} onClear={() => change({ filters: noPullRequestFilters, query: "" })} />
+        <ListBody loading={!projectList.data || !system.data} reason={reason} entries={entries} list={list} onClear={() => change({ filters: noPullRequestFilters, query: "" })} />
       </div>
       {saving ? (
         <SaveViewDialog

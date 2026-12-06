@@ -1,4 +1,5 @@
 import type {
+  PullRequestActivity,
   PullRequestBranches,
   PullRequestCounts,
   PullRequestDetail,
@@ -18,6 +19,7 @@ import type {
 import { PullRequestProjectRef, SearchName } from "@openorc/protocol";
 import os from "node:os";
 import { git, run, GitError } from "./exec.js";
+import { ACTIVITY_FIELDS, pullRequestActivity, type RawActivity } from "./pull-request-activity.js";
 
 /** Runs the user's own gh in a repository and returns what it printed. A failure rejects with a GhError. */
 export type GhRunner = (cwd: string, args: string[], input?: string) => Promise<string>;
@@ -563,6 +565,14 @@ export class GitHubPulls {
     // A fork deleted since reads as the ghost's, as a deleted author does.
     const forkOwner = raw.isCrossRepository === true ? (raw.headRepositoryOwner?.login ?? "ghost") : null;
     return { ...pullRequestSummary(raw), body: raw.body ?? "", headSha: raw.headRefOid, baseSha: raw.baseRefOid, forkOwner, viewer };
+  }
+
+  /** Its commits, checks, reviewers, posted reviews and comments. */
+  async activity(at: PullsAt, number: number): Promise<PullRequestActivity> {
+    const out = await this.gh(cwdOf(at), ["pr", "view", String(number), ...repoFlag(at), "--json", ACTIVITY_FIELDS]).catch((error: unknown) => {
+      throw ghFailure(error, `Pull request #${number}`);
+    });
+    return pullRequestActivity(JSON.parse(out) as RawActivity);
   }
 
   /**

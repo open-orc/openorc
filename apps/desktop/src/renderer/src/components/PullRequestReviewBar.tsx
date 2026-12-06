@@ -19,7 +19,7 @@ function DraftCommentRow({ comment, reviewKey, author }: { comment: PullRequestD
     edit.mutate({ ...reviewKey, id: comment.id, body }, { onSuccess: () => setBody(null) });
   };
   return (
-    <li className="group px-6 py-1.5 text-sm">
+    <li className="group px-4 py-1.5 text-sm">
       <div className="flex items-center gap-2 text-xs text-ink-4">
         <span className="truncate font-mono">{reviewCommentPlace(comment)}</span>
         <span className="shrink-0">{author}</span>
@@ -266,7 +266,7 @@ export function PullRequestReviewBar({ projectId, pull, review }: { projectId: s
   const drafted = comments.length > 0 || Boolean(review?.summary.trim());
   const earlier = review !== null && comments.length > 0 && review.commitId !== pull.headSha;
   return (
-    <div className="shrink-0">
+    <div className="pull-review-bar shrink-0">
       {listOpen && comments.length > 0 ? (
         <ul className="max-h-60 overflow-y-auto border-b border-line py-1" aria-label="Draft comments">
           {comments.map((comment) => (
@@ -274,7 +274,7 @@ export function PullRequestReviewBar({ projectId, pull, review }: { projectId: s
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5 pr-4 pl-6">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5">
         {comments.length > 0 ? (
           <TextButton className="inline-flex items-center gap-1 text-sm text-ink-2" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             {listOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}

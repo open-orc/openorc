@@ -50,14 +50,17 @@ import { docHref } from "../../data/docs";
 
   <section aria-labelledby="read">
     <h2 id="read">Read a pull request</h2>
-    <p>Click a row to open it. The header shows its title, state, author, branches, line counts and number of files. Switch between <strong>Changes</strong>, the diff as GitHub shows it, and <strong>Description</strong>, the author's text. <strong>Open on GitHub</strong> opens it in your browser, and <strong>Refresh</strong> loads it again.</p>
+    <p>Click a row to open it. The pull request is one page that scrolls. It starts with the title, state, author, branches, and its size in commits, files and lines; choose the size to jump to the files. The author's description follows, and a long one shows its start until you choose <strong>Show more</strong>.</p>
+    <p><strong>Activity</strong> has a line for each thing that happened, oldest first: commits pushed, comments, reviews, and the merge. Choose a line to read the comment or review, or to list its commits.</p>
+    <p>Beside the description, <strong>Checks</strong> says how the newest commit's checks stand and opens to each one, and it opens by itself while a check has failed or still runs. It also says when the branch conflicts with the one it merges into. Below are the <strong>Reviewers</strong> with what each decided, then the assignees, labels and milestone when the pull request has them.</p>
+    <p><strong>Files changed</strong> is the diff as GitHub shows it. <strong>Open on GitHub</strong> opens the pull request in your browser, and <strong>Refresh</strong> loads it again.</p>
   </section>
 
   <section aria-labelledby="draft">
     <h2 id="draft">Draft a review</h2>
     <p>You can write comments yourself whichever reviewer is chosen:</p>
     <ol class="docs-steps">
-      <li>On <strong>Changes</strong>, click a line number. Drag or shift-click across line numbers to comment on several lines.</li>
+      <li>Under <strong>Files changed</strong>, click a line number. Drag or shift-click across line numbers to comment on several lines.</li>
       <li>Write the comment and choose <strong>Add comment</strong>.</li>
       <li>Repeat for each finding.</li>
     </ol>
@@ -67,11 +70,11 @@ import { docHref } from "../../data/docs";
   <section aria-labelledby="model">
     <h2 id="model">Let a model review</h2>
     <ol class="docs-steps">
-      <li>Set <strong>Reviewer</strong> to <strong>Model</strong>.</li>
+      <li>Under <strong>Review</strong>, choose <strong>Model</strong>.</li>
       <li>Pick a model, or an <a href={docHref("orclings")}>Orcling</a> to review with its own model. For a Claude model, in a project that uses more than one Claude account, the picker also lists the accounts, and the review runs on the one you pick.</li>
       <li>Choose <strong>Start review</strong>.</li>
     </ol>
-    <p>The model reviews in a thread of its own, named <code>Review #&lt;number&gt;: &lt;title&gt;</code>. It works on a separate copy of the pull request on no branch, so your checkout isn't touched. The copy is readied like a new worktree, with your copied files, submodules, and the project's setup script, and the review starts in the mode your new threads start in, so the model can type-check, lint, test, and run the change before it writes its findings. A pull request from a fork whose owner can't push to the repository is reviewed in Plan mode instead, where its code is read and not run; you can change the mode in the review thread. It records each finding as a draft comment on the changed line and finishes with a summary. Its comments join your draft, labeled with the model's name. A link beside <strong>Reviewer</strong> opens the review thread. It says the model is reviewing while it works, and reads <strong>Review conversation</strong> once it is done.</p>
+    <p>The model reviews in a thread of its own, named <code>Review #&lt;number&gt;: &lt;title&gt;</code>. It works on a separate copy of the pull request on no branch, so your checkout isn't touched. The copy is readied like a new worktree, with your copied files, submodules, and the project's setup script, and the review starts in the mode your new threads start in, so the model can type-check, lint, test, and run the change before it writes its findings. A pull request from a fork whose owner can't push to the repository is reviewed in Plan mode instead, where its code is read and not run; you can change the mode in the review thread. It records each finding as a draft comment on the changed line and finishes with a summary. Its comments join your draft, labeled with the model's name. A link under <strong>Review</strong> opens the review thread. It says the model is reviewing while it works, and reads <strong>Review conversation</strong> once it is done.</p>
     <p>After the author pushes again, choose <strong>Review again</strong>. The same thread continues on the new commits, checks whether its earlier findings were addressed and comments only on what is left or new. A draft with comments on the older commits has to be posted or discarded first. If you resolved the review thread, the next review starts a fresh one. So does a review on another Claude account than the thread's, which starts its thread on that account; while <strong>Keep accounts separate</strong> is on, post or discard a draft written on the thread's account first.</p>
     <p>The model can read the draft and reword or remove its comments, yours included, when you ask it to in the review thread. What it changes in its copy stays there. OpenOrc tells it not to fix the pull request, commit, push, or post to GitHub: its comments and summary are drafts, and you decide what to submit.</p>
     <p>For a project that is only on OpenOrc Cloud, with no folder on this computer, the review runs in a cloud thread, and the picker offers the models OpenOrc Cloud runs. OpenOrc Cloud keeps the draft. An Orcling can't review there.</p>

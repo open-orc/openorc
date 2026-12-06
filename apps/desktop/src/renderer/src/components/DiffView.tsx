@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { PatchDiff, Virtualizer, WorkerPoolContextProvider, type FileDiffOptions, type SelectedLineRange, type SelectionSide } from "@pierre/diffs/react";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import { commentAnchor, isOutdated, patchFiles, reviewCommentLines, reviewCommentSent, type CommentAnchor, type DiffLine, type DiffSide, type PatchFile, type ReviewComment } from "@openorc/protocol";
@@ -73,6 +73,8 @@ interface DiffViewProps {
   onRemoveComment?: (id: string) => void;
   commentState?: (id: string) => ReviewCommentState;
   onFirstPaint?: (ms: number) => void;
+  /** What the page says above its files, scrolling with them. The files may arrive after it. */
+  lead?: ReactNode;
 }
 
 function isDark(): boolean {
@@ -139,12 +141,18 @@ function initiallyExpanded(files: DiffFile[], comments: ReviewComment[]): Readon
  * of what changed; clicking a line number starts a comment, and comments
  * render inline.
  */
-export function DiffView({ patch, comments = [], commentRanges = false, draft = null, onRequestComment, onSubmitDraft, onCancelDraft, onRemoveComment, commentState, onFirstPaint }: DiffViewProps) {
+export function DiffView({ patch, comments = [], commentRanges = false, draft = null, onRequestComment, onSubmitDraft, onCancelDraft, onRemoveComment, commentState, onFirstPaint, lead }: DiffViewProps) {
   const choice = useTheme((s) => s.choice);
   const [dark, setDark] = useState(isDark());
   const mountedAt = useRef(performance.now());
   const files = useMemo(() => splitPatch(patch), [patch]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => initiallyExpanded(files, comments));
+  // Under a lead the surface can be up before its patch: the files first appear when the patch does.
+  const [arrived, setArrived] = useState(files.length > 0);
+  if (!arrived && files.length > 0) {
+    setArrived(true);
+    setExpanded(initiallyExpanded(files, comments));
+  }
   const box = useRef<HTMLDivElement | null>(null);
   const foldAnchor = useRef<{ header: HTMLButtonElement; scroller: HTMLElement; top: number } | null>(null);
   const [split, setSplit] = useState(false);
@@ -211,6 +219,7 @@ export function DiffView({ patch, comments = [], commentRanges = false, draft = 
     <WorkerPoolContextProvider poolOptions={{ workerFactory, poolSize: 2 }} highlighterOptions={highlighter}>
       <div ref={box} className="diff-view h-full min-w-0">
         <Virtualizer className="diffscroll h-full overflow-auto" config={{ overscrollSize: 800 }}>
+          {lead}
           {files.map((f) => {
             const open = expanded.has(f.path);
             return (
