@@ -51,6 +51,7 @@ vi.mock("../client", async () => {
   return cloud.phone.module;
 });
 vi.mock("react-native-keyboard-controller", () => ({
+  useKeyboardState: <T,>(select: (state: { isVisible: boolean }) => T) => select({ isVisible: true }),
   KeyboardStickyView: ({ children }: { children: ReactNode }) => <>{children}</>,
   useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }),
 }));

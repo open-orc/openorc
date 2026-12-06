@@ -2,7 +2,7 @@ import { projectGitView } from "@openorc/client";
 import type { Project } from "@openorc/protocol";
 import { router, useNavigation } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { ScrollView, TextInput, View, type TextInputInstance } from "react-native";
+import { ScrollView, View, type TextInputInstance } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { link, useRpc, useRpcMutation } from "../client";
@@ -13,7 +13,7 @@ import { failureMessage } from "../failure";
 import { Folder } from "../generated/icons";
 import { haptic } from "../ui/haptics";
 import { Measure } from "../ui/pane";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { boardPriority } from "./board";
 import { draftProject, newTaskInput, useTaskDraft } from "./new-task";
 import { PriorityMark, TaskStatusMark } from "./TaskMarks";
@@ -130,7 +130,7 @@ export function NewTaskScreen() {
             placeholder="Task title"
             placeholderTextColorClassName="accent-ink-4"
             accessibilityLabel="Task title"
-            className="p-0 font-sans text-2xl text-ink"
+            className="p-0 text-2xl text-ink"
           />
           {projects?.length && projectId ? <NewTaskProperties projects={projects} projectId={projectId} priority={draft.priority} onChange={change} /> : null}
         </View>
@@ -144,7 +144,7 @@ export function NewTaskScreen() {
           placeholderTextColorClassName="accent-ink-4"
           accessibilityLabel="Task description"
           textAlignVertical="top"
-          className="min-h-40 p-0 font-sans text-lg text-ink"
+          className="min-h-40 p-0 text-lg text-ink"
         />
       </ScrollView>
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>

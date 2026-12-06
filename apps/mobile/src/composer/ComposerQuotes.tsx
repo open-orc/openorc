@@ -1,9 +1,9 @@
 import type { Quote } from "@openorc/client";
 import { useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { Quote as QuoteIcon, X } from "../generated/icons";
 import { Passage } from "../thread/quoting";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 
 /** The whole passage shows up to this height in an open quote, then scrolls. */
 const PASSAGE_MAX = 132;
@@ -74,7 +74,7 @@ function ComposerQuote({ quote, open, onOpen, onNote, onRemove, onFocusChange }:
         }}
         placeholder="Add a note"
         accessibilityLabel="Note"
-        className="max-h-20 p-0 font-sans text-md leading-5 text-ink"
+        className="max-h-20 p-0 text-md leading-5 text-ink"
         placeholderTextColorClassName="accent-ink-4"
       />
     </View>

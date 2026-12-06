@@ -123,6 +123,7 @@
 /* Under the table: the way to Usage in Settings and, at the row's end, what the open conversation has cost. */
 .usage-table-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

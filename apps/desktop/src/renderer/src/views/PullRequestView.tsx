@@ -1,186 +1,19 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import type { PullRequestDetail, PullRequestReview } from "@openorc/protocol";
-import type { CommentDraft } from "../components/DiffView";
-import { ExternalLink, RefreshCw } from "../components/icons";
 import { PageCrumbs } from "../components/PageTitle";
-import { PullRequestReviewBar } from "../components/PullRequestReviewBar";
-import { PullRequestReviewer } from "../components/PullRequestReviewer";
-import { PullStateGlyph } from "../components/PullStateGlyph";
-import { RichText } from "../components/RichText";
+import { PullRequestActions, PullRequestPage } from "../components/PullRequestPage";
 import { TopBar } from "../components/TopBar";
-import { Badge, Button, Empty, IconButton, Segmented, Tooltip } from "../components/ui";
-import { cn } from "../lib/cn";
-import { diffComment, draftAuthor, pullRequestTone, pullRequestToneLabel, reviewDecisionLabel } from "../lib/pull-requests";
-import { invalidateTags, useRpc, useRpcMutation } from "../lib/client";
 import { useRouter } from "../lib/router";
-import { relativeTime } from "@openorc/client";
-import { useModelCatalog } from "../lib/use-model-catalog";
-import { useOrclings } from "../lib/orclings";
-import "./pull-requests.css";
 
-const DiffView = lazy(() => import("../components/DiffView").then((m) => ({ default: m.DiffView })));
-
-type Section = "changes" | "description";
-const sections = [
-  { value: "changes", label: "Changes" },
-  { value: "description", label: "Description" },
-] as const;
-
-/** The pull request's title over its state, drawn as its row draws it, and the review decision while it is still open. */
-function PullRequestHeading({ pull }: { pull: PullRequestDetail }) {
-  const tone = pullRequestTone(pull);
-  const decision = pull.state === "open" && pull.reviewDecision ? reviewDecisionLabel[pull.reviewDecision] : null;
-  return (
-    <div className="shrink-0 px-6 pt-5 pb-3">
-      <h1 className="text-title-sm text-ink break-words">
-        {pull.title} <span className="text-ink-4">#{pull.number}</span>
-      </h1>
-      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
-        <span className="inline-flex items-center gap-2 text-ink-2">
-          <PullStateGlyph state={tone} /> {pullRequestToneLabel[tone]}
-        </span>
-        <span className="min-w-0">
-          {pull.author} · <span className="font-mono text-ink-2">{pull.headRefName}</span> → <span className="font-mono text-ink-2">{pull.baseRefName}</span>
-        </span>
-        <span className="font-mono tabular">
-          <span className="text-ok">+{pull.additions}</span> <span className="text-bad">-{pull.deletions}</span>
-        </span>
-        <span>
-          {pull.changedFiles} file{pull.changedFiles === 1 ? "" : "s"} · updated {relativeTime(pull.updatedAt)}
-        </span>
-        {decision ? <Badge tone={decision.tone}>{decision.label}</Badge> : null}
-      </p>
-    </div>
-  );
-}
-
-/**
- * The diff with the draft review's comments on it. A comment is on the commit whose diff it was started on, even when
- * the diff refreshes to newer commits while it is being written.
- */
-function PullRequestChanges({ projectId, pull, review }: { projectId: string; pull: PullRequestDetail; review: PullRequestReview | null }) {
-  const key = { projectId, number: pull.number };
-  const diff = useRpc("pulls.diff", key);
-  const models = useModelCatalog();
-  const orclings = useOrclings();
-  const addComment = useRpcMutation("pulls.review.comment");
-  const removeComment = useRpcMutation("pulls.review.removeComment");
-  const [draft, setDraft] = useState<{ location: CommentDraft; commitId: string } | null>(null);
-  const drafts = review?.comments;
-  const comments = useMemo(() => (drafts ?? []).map(diffComment), [drafts]);
-  const authors = new Map((drafts ?? []).map((comment) => [comment.id, draftAuthor(comment.author, models.data, orclings)]));
-  const error = addComment.error ?? removeComment.error;
-  const submitDraft = (body: string) => {
-    if (!draft) return;
-    const { path, startLine, startSide, line, side, lineText } = draft.location;
-    addComment.mutate({ ...key, commitId: draft.commitId, path, startLine, startSide, line, side, lineText, body }, { onSuccess: () => setDraft(null) });
-  };
-
-  if (diff.error) {
-    return (
-      <Empty title="The changes couldn’t load" action={<Button onClick={() => void diff.refetch()}>Try again</Button>}>
-        {diff.error.message}
-      </Empty>
-    );
-  }
-  if (!diff.data) return <div className="document-skeleton" aria-label="Loading changes" />;
-  const { patch, headSha } = diff.data;
-  if (!patch.trim()) return <Empty title="No changes">This pull request changes no files.</Empty>;
-  return (
-    <>
-      <div className="flex-1 min-h-0 px-4">
-        <Suspense fallback={null}>
-          <DiffView
-            patch={patch}
-            comments={comments}
-            commentRanges
-            draft={draft?.location ?? null}
-            onRequestComment={(location) => setDraft({ location, commitId: headSha })}
-            onSubmitDraft={submitDraft}
-            onCancelDraft={() => setDraft(null)}
-            onRemoveComment={(id) => removeComment.mutate({ ...key, id })}
-            commentState={(id) => ({ label: "draft", author: authors.get(id) ?? "You", removeDisabled: removeComment.isPending })}
-          />
-        </Suspense>
-      </div>
-      {error ? (
-        <p role="alert" className="shrink-0 px-6 py-2 text-sm text-bad break-words">
-          {error.message}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-function PullRequestDescription({ body }: { body: string }) {
-  if (!body.trim()) return <Empty title="No description">The author left the description empty.</Empty>;
-  return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-      <div className="max-w-3xl text-prose text-ink prose-chat">
-        <RichText>{body}</RichText>
-      </div>
-    </div>
-  );
-}
-
-/**
- * One pull request: its changes and description, the reviewer who drafts the
- * review, and the draft itself. Nothing reaches GitHub until you submit.
- */
+/** One pull request as a screen of its own, under the way back to the list. */
 export function PullRequestView({ projectId, number }: { projectId: string; number: number }) {
   const navigate = useRouter((s) => s.navigate);
-  const pull = useRpc("pulls.get", { projectId, number });
-  const review = useRpc("pulls.review.get", { projectId, number });
-  const [section, setSection] = useState<Section>("changes");
-  const detail = pull.data;
-
-  let body;
-  if (pull.error) {
-    body = (
-      <Empty title="This pull request couldn’t load" action={<Button onClick={() => void pull.refetch()}>Try again</Button>}>
-        {pull.error.message}
-      </Empty>
-    );
-  } else if (!detail) body = <div className="document-skeleton" aria-label="Loading pull request" />;
-  else {
-    body = (
-      <>
-        <PullRequestHeading pull={detail} />
-        <div className="sub-header py-2">
-          <Segmented label="Pull request section" value={section} onChange={setSection} options={sections} />
-          <PullRequestReviewer projectId={projectId} pull={detail} review={review.data ?? null} />
-        </div>
-        {section === "changes" ? <PullRequestChanges projectId={projectId} pull={detail} review={review.data ?? null} /> : <PullRequestDescription body={detail.body} />}
-        <PullRequestReviewBar projectId={projectId} pull={detail} review={review.data ?? null} />
-      </>
-    );
-  }
-
   return (
     <>
-      <TopBar
-        actions={
-          <>
-            {detail ? (
-              <Tooltip label="Open on GitHub">
-                <IconButton aria-label="Open on GitHub" onClick={() => window.openorc.openExternal(detail.url)}>
-                  <ExternalLink size={15} />
-                </IconButton>
-              </Tooltip>
-            ) : null}
-            <Tooltip label="Refresh">
-              <IconButton aria-label="Refresh pull request" onClick={() => invalidateTags(["pulls", "pull-reviews"], { immediate: true })}>
-                <RefreshCw size={15} className={cn(pull.isFetching && "animate-spin")} />
-              </IconButton>
-            </Tooltip>
-          </>
-        }
-      >
+      <TopBar actions={<PullRequestActions projectId={projectId} number={number} />}>
         <PageCrumbs parent="Pull requests" onParent={() => navigate({ view: "pulls" })}>
           <span className="truncate">#{number}</span>
         </PageCrumbs>
       </TopBar>
-      {body}
+      <PullRequestPage projectId={projectId} number={number} />
     </>
   );
 }

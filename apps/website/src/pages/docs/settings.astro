@@ -23,7 +23,7 @@ import { docHref } from "../../data/docs";
       Costs are API estimates, including on subscription plans. Codex estimates use recorded tokens and published model prices, including cached-input discounts and recorded Fast mode; other agents supply their own estimates. Unknown prices stay unavailable.
     </p>
     <p>
-      <strong>Limits</strong> lists your enabled agents and Claude accounts, named such as <strong>Claude · Work</strong>. Codex, Claude Code, and signed-in Antigravity accounts report allowances; other agents link to their provider's usage page. An <strong>Anthropic API</strong> card joins them when you choose or save an Anthropic API
+      <strong>Limits</strong> lists your enabled agents and Claude accounts, named such as <strong>Claude · Work</strong>. Codex, Claude Code, and signed-in Antigravity accounts report allowances; other agents link to their provider's usage page. An <strong>Anthropic API</strong> row joins them when you choose or save an Anthropic API
       key under Memory &amp; models. The disc at the end of the composer's model button opens the same numbers for the account your next message would use.
     </p>
     <div class="docs-table">
@@ -36,28 +36,37 @@ import { docHref } from "../../data/docs";
         </thead>
         <tbody>
           <tr>
-            <td>Status</td>
-            <td><strong>Usage reported</strong>, <strong>Limit reached</strong>, <strong>Stale report</strong>, <strong>Disconnected</strong>, <strong>Metrics unavailable</strong>, or <strong>Refresh failed</strong>.</td>
+            <td>Amounts</td>
+            <td>
+              Each account's row shows its <strong>5 hours</strong> and <strong>Week</strong> limits as the percentage left, with the reset time under it. A balance shows its amount. <strong>Not reported</strong> marks a limit the account does not report, and <strong>Out of date</strong> marks
+              one that has passed its reset time or could not be read again.
+            </td>
           </tr>
           <tr>
-            <td>Limits</td>
-            <td>Each limit the provider reports, as the percentage left, with its reset time.</td>
+            <td>Row without amounts</td>
+            <td>
+              <strong>Reading usage</strong>, <strong>No limits reported</strong>, <strong>Not signed in</strong>, or <strong>Couldn’t read usage</strong> with <strong>Try again</strong>. When a new read fails, the row keeps its earlier amounts and says <strong>Couldn’t refresh</strong>.
+            </td>
           </tr>
           <tr>
-            <td>Refresh button</td>
-            <td>Asks for a new report. OpenOrc also asks again when you come back from the provider's page.</td>
+            <td>Details</td>
+            <td>The arrow at the end of a row opens where the report came from, when it arrived, how many runs this device has made with the agent, the provider's notes, and any resets the account has.</td>
+          </tr>
+          <tr>
+            <td><strong>Refresh</strong></td>
+            <td>In a row's details. Asks for a new report. OpenOrc also asks again when you come back from the provider's page.</td>
           </tr>
           <tr>
             <td><strong>Open usage</strong></td>
-            <td>Opens the provider's usage page in your browser. The Anthropic API report has <strong>Open Console</strong> instead.</td>
-          </tr>
-          <tr>
-            <td><strong>Details</strong></td>
-            <td>Turns the card over to show where the report came from, when it arrived, how many runs this device has made with the agent, and any resets the account has.</td>
+            <td>In a row's details. Opens the provider's usage page in your browser. The Anthropic API report has <strong>Open Console</strong> instead.</td>
           </tr>
           <tr>
             <td>Resets</td>
-            <td>For Codex, how many resets your account has. <strong>Use reset</strong> asks you to confirm, then spends one.</td>
+            <td>For Codex, the row says how many resets your account has. <strong>Use reset</strong> in its details asks you to confirm, then spends one.</td>
+          </tr>
+          <tr>
+            <td>Line under the table</td>
+            <td>Agents that report no limits are named in one line, <strong>No limits reported</strong>. Each name opens that provider's usage page.</td>
           </tr>
         </tbody>
       </table>
@@ -359,6 +368,38 @@ import { docHref } from "../../data/docs";
     </div>
   </section>
 
+  <section aria-labelledby="computer-use">
+    <h2 id="computer-use">Computer use</h2>
+    <p>
+      Computer use lets agents see and operate the apps on this computer through each app's own controls, the ones a screen reader uses. An agent reads a window as lines of text and acts on a named control, and takes a picture only when the controls do not say enough.
+    </p>
+    <div class="docs-table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Setting</th>
+            <th scope="col">What it does</th>
+            <th scope="col">Default</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Computer use</strong></td>
+            <td>Gives every agent OpenOrc runs the same tool. Turning it off stops a working agent at its next step.</td>
+            <td>Off</td>
+          </tr>
+          <tr>
+            <td><strong>Permissions</strong></td>
+            <td>On macOS, whether <strong>Accessibility</strong> and <strong>Screen Recording</strong> are allowed. <strong>Allow</strong> asks macOS for whatever is missing; macOS shows its own prompts and keeps the decision.</td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Looking at apps never asks for approval. Acting on them is blocked in <strong>Plan</strong> mode and runs without asking in every other mode. See <a href={docHref("permissions")}>Permissions</a>.</p>
+    <Callout>There is no list of apps an agent may not use. Turn computer use on only when you want agents to work in your apps.</Callout>
+  </section>
+
   <section aria-labelledby="appearance">
     <h2 id="appearance">Appearance</h2>
     <div class="docs-table">
@@ -568,7 +609,7 @@ import { docHref } from "../../data/docs";
         </thead>
         <tbody>
           <tr>
-            <td>General (except updates), Memory &amp; models (except the API key), automatic agent update checks, the reviewer app and <strong>Let it approve</strong>, the Workspace entrypoint, Claude accounts, phone access and paired phones, Devices</td>
+            <td>General (except updates), Memory &amp; models (except the API key), automatic agent update checks, the reviewer app and <strong>Let it approve</strong>, the Workspace entrypoint, Claude accounts, phone access and paired phones, Devices, Computer use</td>
             <td>The <code>settings</code> table of <code>openorc.sqlite</code>, in the data folder</td>
           </tr>
           <tr>

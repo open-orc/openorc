@@ -116,6 +116,11 @@ function rowIndex(rows: DiffRow[], point: DiffLine): number {
   return rows.findIndex((row) => (point.side === "old" ? row.old : row.new) === point.line);
 }
 
+/** Whether one file's part of a diff shows this line. */
+export function hasDiffLine(chunk: string, point: DiffLine): boolean {
+  return rowIndex(diffRows(chunk), point) >= 0;
+}
+
 /** A row reached by clamping keeps the current side when it has one. */
 function pointOf(row: DiffRow, preferred?: DiffLine): DiffLine {
   if (preferred && (preferred.side === "old" ? row.old : row.new) === preferred.line) return preferred;

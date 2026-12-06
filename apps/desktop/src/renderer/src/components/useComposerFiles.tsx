@@ -5,6 +5,7 @@ import { returnedAttachment, useComposerAttachments, restoreDraftAttachments } f
 import { useHostedAttachments, hostedDraftAttachment } from "../lib/use-hosted-attachments";
 import { hostedFileReasons } from "../lib/hosted-composer-files";
 import { readDraft, removeDraft, writeDraft } from "../lib/drafts";
+import { keepReturnedFiles, returnedFilesKey } from "../lib/returned-files";
 import { core } from "../lib/rpc";
 import { ComposerFile } from "./ComposerFile";
 import { HostedComposerFile } from "./HostedComposerFile";
@@ -71,7 +72,7 @@ function useCloudFiles(scope: HostedFileScope | null | undefined, draftKey: stri
  * they are restored, so a restore that fails, or waits for the draft, is tried again rather than lost.
  */
 function useReturnedFiles(draft: HostedFileDraft | null, draftKey: string | undefined, failed: (message: string) => void) {
-  const key = draftKey ? `${draftKey}.returned` : null;
+  const key = draftKey ? returnedFilesKey(draftKey) : null;
   const running = useRef(false);
   const restore = useCallback(() => {
     if (!draft || !key || running.current) return;
@@ -93,14 +94,20 @@ function useReturnedFiles(draft: HostedFileDraft | null, draftKey: string | unde
         running.current = false;
       });
   }, [draft, key, failed]);
-  useEffect(restore, [restore]);
+  useEffect(() => {
+    restore();
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === key) restore();
+    };
+    window.addEventListener("openorc:returned-files", changed);
+    return () => window.removeEventListener("openorc:returned-files", changed);
+  }, [key, restore]);
   return useCallback(
     (paths: readonly string[]) => {
-      if (!key || !paths.length) return;
-      const kept = readDraft(key, { paths: [] as string[] }).paths;
-      writeDraft(key, { paths: [...kept, ...paths.filter((path) => !kept.includes(path))] });
+      if (!draftKey || !paths.length) return;
+      keepReturnedFiles(draftKey, paths);
       restore();
     },
-    [key, restore],
+    [draftKey, restore],
   );
 }

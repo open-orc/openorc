@@ -38,6 +38,7 @@ import { AccountCache } from "./account-cache.js";
 import { keptThreadNames, ThreadNames } from "./thread-names.js";
 import { askNotice, endNotice, noticed } from "./notices.js";
 import * as sends from "./sends.js";
+import { hostedSender } from "./origin.js";
 import { forkThread } from "./fork.js";
 import { startSettings } from "./start-settings.js";
 import type { Skills } from "./skills.js";
@@ -119,6 +120,12 @@ export class Threads implements HostedThreads {
     this.#names = new ThreadNames({ nameThread: deps.nameThread, now: deps.now, log: deps.log, on: (id) => this.on(id), saved: (row) => this.#hearRow(row), keep: () => this.#save() });
     this.calls = {
       on: (threadId) => this.on(threadId),
+      sender: (threadId) => {
+        const status = deps.spaces.status();
+        if (status.state !== "ready") return null;
+        const space = this.row(threadId).space;
+        return hostedSender({ apiOrigin: status.apiOrigin, accountId: status.userId, spaceId: space });
+      },
       row: (threadId) => this.row(threadId),
       readOnly: (threadId) => starterOf(this.row(threadId), this.#heard?.me ?? null) !== null && !this.row(threadId).collaboration?.canWrite,
       refresh: () => this.refresh(),
@@ -746,6 +753,7 @@ export class Threads implements HostedThreads {
         const here = heard.here[row.id];
         const summary = toSummary(row, {
           projectId,
+          member: heard.me ? { accountId: heard.me, spaceId: row.space } : undefined,
           orphanOf: pair?.macId ? null : (pair?.name ?? "OpenOrc Cloud"),
           reach: state.reach,
           heardAt: heard.heardAt,

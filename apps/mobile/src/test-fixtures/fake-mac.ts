@@ -32,7 +32,12 @@ export function fakeMac(answer: (method: RpcMethod, params: unknown) => Promise<
     },
   });
   const saved = new Map<string, string>();
-  const storage = new ScratchStore({ getString: (key) => saved.get(key), set: (key, value) => void saved.set(key, value), remove: (key) => void saved.delete(key) });
+  const storage = new ScratchStore({
+    getAllKeys: () => [...saved.keys()],
+    getString: (key) => saved.get(key),
+    set: (key, value) => void saved.set(key, value),
+    remove: (key) => void saved.delete(key),
+  });
   const link = { connection, getState: () => connected, subscribe: () => () => undefined, retry: async () => undefined };
   const cloudListeners = new Set<() => void>();
   const cloud = {

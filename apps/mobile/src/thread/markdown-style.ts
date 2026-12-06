@@ -4,8 +4,8 @@ import type { Palette } from "../ui/mode";
 
 const reply = text.md;
 // Headings take size, not weight: the interface has one weight.
-const heading = (step: keyof typeof text, palette: Palette) => ({
-  fontFamily: fonts.text,
+const heading = (step: keyof typeof text, palette: Palette, fontFamily: string) => ({
+  fontFamily,
   fontWeight: "normal",
   fontSize: text[step].size,
   lineHeight: text[step].lineHeight,
@@ -23,20 +23,21 @@ export type MarkdownTone = "reply" | "note";
  * content fill, code blocks as r16 fills in 12 pt mono at 1.7, links in content ink, tables with hairline rows.
  * `hairline` is the screen's thinnest line.
  */
-export function markdownStyle(palette: Palette, mode: keyof typeof syntax, hairline: number, tone: MarkdownTone = "reply"): MarkdownStyle {
+export function markdownStyle(palette: Palette, mode: keyof typeof syntax, hairline: number, tone: MarkdownTone = "reply", native = false): MarkdownStyle {
   const size = tone === "note" ? text.base : reply;
-  const body = { fontFamily: fonts.text, fontSize: size.size, lineHeight: size.lineHeight };
+  const face = native ? "System" : fonts.text;
+  const body = { fontFamily: face, fontSize: size.size, lineHeight: size.lineHeight };
   const code = Math.round(size.size * 0.86);
   return {
     paragraph: { ...body, color: tone === "note" ? palette["ink-3"] : palette.ink, marginTop: 0, marginBottom: 14 },
-    h1: heading("title-sm", palette),
-    h2: heading("xl", palette),
-    h3: heading("lg", palette),
-    h4: { ...heading("prose", palette), lineHeight: text.lg.lineHeight },
-    h5: { ...heading("prose", palette), lineHeight: text.lg.lineHeight },
-    h6: { ...heading("prose", palette), lineHeight: text.lg.lineHeight },
-    strong: { fontFamily: fonts.bold, fontWeight: "normal", color: palette.ink },
-    em: { fontFamily: fonts.text, fontStyle: "italic" },
+    h1: heading("title-sm", palette, face),
+    h2: heading("xl", palette, face),
+    h3: heading("lg", palette, face),
+    h4: { ...heading("prose", palette, face), lineHeight: text.lg.lineHeight },
+    h5: { ...heading("prose", palette, face), lineHeight: text.lg.lineHeight },
+    h6: { ...heading("prose", palette, face), lineHeight: text.lg.lineHeight },
+    strong: { fontFamily: native ? "System" : fonts.bold, fontWeight: native ? "bold" : "normal", color: palette.ink },
+    em: { fontFamily: face, fontStyle: "italic" },
     list: {
       ...body,
       color: tone === "note" ? palette["ink-3"] : palette["ink-2"],
@@ -65,16 +66,16 @@ export function markdownStyle(palette: Palette, mode: keyof typeof syntax, hairl
       // The desktop's code themes, which design-sync reads from the Shiki themes the desktop renders code with.
       syntaxColors: syntax[mode],
     },
-    link: { fontFamily: fonts.text, color: palette["content-ink"], underline: true },
+    link: { fontFamily: face, color: palette["content-ink"], underline: true },
     blockquote: { ...body, color: palette["ink-2"], borderColor: palette["line-strong"], borderWidth: hairline, gapWidth: 16, backgroundColor: "transparent", marginTop: 16, marginBottom: 16 },
     thematicBreak: { color: palette.line, height: hairline, marginTop: 24, marginBottom: 24 },
     table: {
-      fontFamily: fonts.text,
+      fontFamily: face,
       fontWeight: "normal",
       fontSize: text.base.size,
       lineHeight: Math.round(text.base.size * 1.6 * 10) / 10,
       color: palette.ink,
-      headerFontFamily: fonts.text,
+      headerFontFamily: face,
       headerTextColor: palette["ink-3"],
       headerBackgroundColor: palette["surface-2"],
       rowEvenBackgroundColor: palette.surface,

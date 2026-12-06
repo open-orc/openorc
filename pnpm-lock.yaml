@@ -748,6 +748,9 @@ importers:
 
   packages/hosted:
     dependencies:
+      '@noble/hashes':
+        specifier: ^2.4.0
+        version: 2.4.0
       '@openorc/protocol':
         specifier: workspace:*
         version: link:../protocol

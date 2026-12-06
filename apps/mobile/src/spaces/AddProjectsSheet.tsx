@@ -1,7 +1,7 @@
 import type { OrganizationProjectAdded, SpaceProject } from "@openorc/protocol";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Keyboard, TextInput, View } from "react-native";
+import { Keyboard, View } from "react-native";
 import { SheetPill } from "../changes/SheetParts";
 import { queryClient, useRpc, useRpcMutation } from "../client";
 import { Check, Search } from "../generated/icons";
@@ -11,7 +11,7 @@ import { ListPressable } from "../ui/ListPressable";
 import { PinnedSheet } from "../ui/PinnedSheet";
 import { SheetHeader } from "../ui/SheetHeader";
 import { WorkingMark } from "../ui/StateMark";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { addedChoice, addLabel, repositoryKey, repositoryRows, type Repository, type RepositoryRow } from "./add-projects";
 
 function closeSheet() {
@@ -69,7 +69,7 @@ function FindField({ query, onQuery }: { query: string; onQuery: (query: string)
         placeholder="Find a repository"
         placeholderTextColorClassName="accent-ink-4"
         accessibilityLabel="Find a repository"
-        className="min-w-0 flex-1 p-0 font-sans text-md text-ink"
+        className="min-w-0 flex-1 p-0 text-md text-ink"
       />
     </View>
   );
