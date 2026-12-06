@@ -133,7 +133,7 @@ export class ThreadMessageQueue {
     const operation = (async () => {
       threadQueue.update(this.db, item.id, "delivering");
       try {
-        await this.runs.send(live.id, item.text, { attachments: item.attachments });
+        await this.runs.send(live.id, item.text, { attachments: item.attachments, messageId: item.requestKey });
         threadQueue.update(this.db, item.id, "delivered");
       } catch (error) {
         threadQueue.update(this.db, item.id, "interrupted", error instanceof Error ? error.message : String(error));
@@ -163,7 +163,7 @@ export class ThreadMessageQueue {
     const operation = (async () => {
       threadQueue.update(this.db, next.id, "delivering");
       try {
-        await this.deliver(thread, next.text, "user", next.attachments);
+        await this.deliver(thread, next.text, "user", next.attachments, { messageId: next.requestKey });
         threadQueue.update(this.db, next.id, "delivered");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -222,7 +222,7 @@ export class ThreadMessageQueue {
       await this.runs.send(runId, text, { attachments, messageId });
     } catch (error) {
       if (!(error instanceof LiveInputUnavailable) || !threadId) throw error;
-      this.queue(threadId, text, attachments ?? []);
+      this.queue(threadId, text, attachments ?? [], messageId);
     } finally {
       arrived?.();
     }

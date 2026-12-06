@@ -24,7 +24,7 @@ export function ListGroupHeading({
   return (
     <h2 className="list-group-heading well-fill sticky top-0 z-10">
       <button type="button" id={id} aria-expanded={!collapsed} aria-controls={controls} onClick={onToggle} className="list-group-header">
-        {icon}
+        {icon ? <span className="list-group-lead">{icon}</span> : null}
         <span className="truncate text-ink">{label}</span>
         {count ? (
           <span className={cn("text-sm tabular", count.waiting ? "text-attention" : "text-ink-4")} aria-label={count.label}>

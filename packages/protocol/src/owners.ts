@@ -122,6 +122,7 @@ export const OWNER_ROUTES: { [M in RoutedMethod]: OwnerRoute<M> } & { [M in Excl
   "threads.stopServer": byId,
   "threads.turnChanges": byId,
   "subagents.stop": byThreadId,
+  "runs.delivery": byThreadId,
   "runs.start": byThreadId,
   "runs.listForThread": byThreadId,
   "runs.send": byRun,

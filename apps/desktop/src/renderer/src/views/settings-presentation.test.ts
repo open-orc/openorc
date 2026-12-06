@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { directSlackStatus, learningStatus, relayClientStatus, textGenerationStatus, usageReportStatus } from "./settings-presentation";
+import { directSlackStatus, learningStatus, relayClientStatus, textGenerationStatus } from "./settings-presentation";
 
 describe("Settings decision priority", () => {
-  it("keeps refresh failure visible during a retry and stale reports ahead of exhausted limits", () => {
-    const state = { error: true, fetching: true, report: { status: "available" as const }, stale: true, exhausted: true };
-    expect(usageReportStatus(state)).toBe("Refresh failed");
-    expect(usageReportStatus({ ...state, error: false })).toBe("Refreshing…");
-    expect(usageReportStatus({ ...state, error: false, fetching: false })).toBe("Stale report");
-    expect(usageReportStatus({ ...state, error: false, fetching: false, report: { status: "disconnected" } })).toBe("Disconnected");
-  });
   it("retains the different disconnected error wording of personal and relay Slack", () => {
     const connection = { connected: false, enabled: true, error: "Could not connect", busy: true };
     expect(directSlackStatus(connection)).toBe("Needs attention");

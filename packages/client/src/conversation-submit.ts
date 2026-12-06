@@ -9,6 +9,8 @@ export type SubmitTarget = { kind: "thread"; threadId: string } | { kind: "task"
 /** Everything a send is decided from. */
 export interface SubmitInput {
   target: SubmitTarget;
+  /** Hosted member, API origin and space captured by the composer. */
+  sender?: string;
   /** A prepared server task captures its revision and the ordinary message's retry identity. */
   task?: { context: OnlineTaskSendContext; requestId: string };
   /** The conversation is busy: a turn, background work, an image, a compaction. */
@@ -199,6 +201,7 @@ function startParams(request: SubmitRequest, plan: Extract<SubmitPlan, { kind: "
   const { choice } = plan;
   return {
     ...where,
+    ...(request.sender && { sender: request.sender }),
     agent: choice.agent,
     model: choice.model,
     effort: choice.effort ?? undefined,
@@ -228,7 +231,7 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
   const text = messageBody(message.text, message.attachments);
   const { attachments } = message;
   const messageId = message.requestId ?? request.task?.requestId ?? message.messageId;
-  const task = request.task ? { task: request.task.context } : {};
+  const task = { ...(request.task && { task: request.task.context }), ...(request.sender && { sender: request.sender }) };
   switch (plan.kind) {
     case "blocked":
       throw new Error(plan.reason);
@@ -244,7 +247,7 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
       });
       break;
     case "queue":
-      await calls.queue.mutateAsync({ id: plan.threadId, text, attachments, requestKey: message.requestId ?? request.task?.requestId ?? randomId(), ...task });
+      await calls.queue.mutateAsync({ id: plan.threadId, text, attachments, requestKey: messageId ?? randomId(), ...task });
       break;
     case "start":
       await calls.start.mutateAsync(startParams(request, plan, text, attachments, messageId));
@@ -255,7 +258,10 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
 /** The one way to send. `pending` and `error` cover every call a send can make. */
 export function useSubmitWith(useRpcMutation: ClientQueries["useRpcMutation"], randomId: () => string) {
   const calls = { start: useRpcMutation("runs.start"), send: useRpcMutation("runs.send"), queue: useRpcMutation("threads.queue") };
+  const lookup = useRpcMutation("runs.delivery");
   return {
+    status: ({ target, sender }: Omit<SubmitRequest, "now">, messageId: string) =>
+      lookup.mutateAsync({ ...(target.kind === "thread" ? { threadId: target.threadId } : { taskId: target.taskId }), messageId, ...(sender && { sender }) }),
     submit: (request: SubmitRequest, message: OutgoingMessage) => sendMessage(calls, randomId, request, message),
     pending: calls.start.isPending || calls.send.isPending || calls.queue.isPending,
     error: calls.start.error ?? calls.send.error ?? calls.queue.error,

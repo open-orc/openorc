@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { conversationActivity, processFit, threadWriteBlock, type SubmitRequest } from "@openorc/client";
+import { conversationActivity, processFit, threadWriteBlock, useOutgoing, withOutgoing, type SubmitRequest } from "@openorc/client";
 import { isSubagentThread, placeOf, type OrclingChatSummary, type Run, type ThreadCollaboration, type ThreadSummary } from "@openorc/protocol";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -10,6 +10,7 @@ import { client, useLinkState, useRpc } from "../client";
 import { useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
+import { outbox, OutboxKey, forgetUnownedPhoneDraft, currentPhoneScope, usePhoneConversationKey } from "../composer/outbox";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useOwnCloud } from "../cloud/use-own-cloud";
 import { useCoverHome } from "../home/home-cover";
@@ -87,7 +88,10 @@ function LoadFailed({ retry }: { retry: () => void }) {
  * composer hear only when the conversation starts or stops being busy.
  */
 function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActivity, composerInset, listRef, followKey }: PaneProps) {
-  const { merged, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
+  const { merged: recorded, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
+  // This phone's messages on their way show after what the Mac recorded, until its copy takes their place.
+  const outgoing = useOutgoing(outbox, usePhoneConversationKey(threadId), recorded);
+  const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
   const waiting = useWaitingApprovals(threadId, shown);
   const notes = useThreadNotes(thread);
   const seeNotes = useNoteReading(threadId);
@@ -255,7 +259,25 @@ function ThreadProviders({ contexts, children }: { contexts: ThreadContexts; chi
  */
 export function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { threadQuery, thread, runsQuery, runs, activeRun } = useOpenThread(id);
+  const link = useLinkState();
+  const opened = useOpenThread(id);
+  const hosted = opened.thread?.owner?.brain === "hosted";
+  useRpc("spaces.status", {}, { enabled: hosted });
+  useOwnCloud();
+  const mac = link.kind === "unpaired" ? null : link.mac.id;
+  useEffect(() => {
+    if (hosted) forgetUnownedPhoneDraft(mac, id);
+  }, [hosted, mac, id]);
+  const scope = currentPhoneScope(id);
+  return (
+    <OutboxKey.Provider value={scope ?? `unavailable:${id}`}>
+      <ThreadContents key={scope ?? id} id={id} opened={opened} canCompose={scope !== null} />
+    </OutboxKey.Provider>
+  );
+}
+
+function ThreadContents({ id, opened, canCompose }: { id: string; opened: ReturnType<typeof useOpenThread>; canCompose: boolean }) {
+  const { threadQuery, thread, runsQuery, runs, activeRun } = opened;
   const { settings, cloud } = useThreadSettings(id, thread, activeRun);
   const contexts = useThreadContexts(id, thread, runs, cloud);
   const { together, noteReply, files } = contexts;
@@ -296,7 +318,8 @@ export function ThreadScreen() {
         )}
       </ThreadProviders>
       {perfEnabled() ? <PerfProbe /> : null}
-      {thread ? (
+      {thread && !canCompose && <Text className="p-3 text-ink-4">Waiting for the cloud account and space for this conversation.</Text>}
+      {thread && canCompose ? (
         <View className="absolute inset-x-0 bottom-0">
           {isSubagentThread(thread) ? (
             <SubagentStatusBar thread={thread} onLayout={room.onComposerLayout} />

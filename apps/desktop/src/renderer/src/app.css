@@ -147,7 +147,7 @@
   --well-ring: 0 0 0 1px var(--line);
   --bubble-fill: var(--surface-2);
 }
-:where(.composer-shell, .settings-group, .settings-card, .settings-disclosure, .usage-account, .memory-control) {
+:where(.composer-shell, .settings-group, .settings-card, .settings-disclosure, .memory-control) {
   --current-row-fill: var(--surface-2);
   --control-fill: var(--key);
 }

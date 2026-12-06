@@ -18,6 +18,10 @@ interface TaskComposerDraft {
   blocked: string | null;
   insert: (() => void) | undefined;
   accepted(text: string): boolean;
+  /** The prepared task as the draft holds it, which a message sent with it keeps in case it comes back. */
+  held: OnlineTaskThreadDraft | undefined;
+  /** Prepares a task again as its message comes back to the composer, so sending it again is the same task send. */
+  canRestore(): boolean;
 }
 export function useTaskComposerDraft({ scope, threadId, draftKey, prompt, setPrompt }: Input): TaskComposerDraft {
   const subscribe = useCallback((change: () => void) => subscribeTaskDraft(draftKey, change), [draftKey]);
@@ -50,6 +54,8 @@ export function useTaskComposerDraft({ scope, threadId, draftKey, prompt, setPro
       if (next !== null) setPrompt(next);
       return true;
     },
+    held: task && !blocked ? task : undefined,
+    canRestore: () => Boolean(ticket?.current()),
   };
 }
 

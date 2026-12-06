@@ -1,13 +1,14 @@
 import type { ClientPush, CoreConnection } from "@openorc/client";
-import type { Hosted, HostedDeps } from "@openorc/hosted";
+import { originFingerprint, type Hosted, type HostedDeps } from "@openorc/hosted";
 import type { KeptAnswers } from "../lists-cache";
 import { PlaceRouter } from "@openorc/hosted/router";
 import type { RpcMethod, RpcParams, RpcReply, RpcRequest, RpcResults, SpacesStatus } from "@openorc/protocol";
 
 /** What a phone may not do with a space here, as the Mac shapes it for a phone: no invitations, no new organization. */
-function phoneStatus(status: SpacesStatus): SpacesStatus {
+export function phoneStatus(status: SpacesStatus): SpacesStatus {
   if (status.state !== "ready") return status;
-  return { ...status, apiOrigin: "", invitations: [], create: { allowed: false, reason: "Create an organization in OpenOrc on your Mac." } };
+  const originId = originFingerprint(status.apiOrigin);
+  return { ...status, originId, apiOrigin: "", invitations: [], create: { allowed: false, reason: "Create an organization in OpenOrc on your Mac." } };
 }
 
 /** What the router asks the Mac for a space's list: answered from the Mac's last word while it cannot answer. */

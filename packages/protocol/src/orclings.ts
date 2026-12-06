@@ -236,7 +236,8 @@ export const orclingRpcParams = {
   /** What the Orcling remembers; edit and remove them with the memory methods. */
   "orclings.memories": z.object({ id }).strict(),
   /** Asks an Orcling in a conversation that belongs to another agent. It answers there, and the conversation's agent hears the answer on its next turn. */
-  "orclings.ask": z.object({ id, threadId: id, prompt: z.string().min(1), attachments: z.array(z.string()).optional() }).strict(),
+  /** `messageId`: the id the prompt is recorded under, so a window that already shows it as sent sees the same message land. */
+  "orclings.ask": z.object({ id, threadId: id, prompt: z.string().min(1), attachments: z.array(z.string()).optional(), messageId: z.string().min(1).max(100).optional() }).strict(),
   /** Gives a project conversation to an Orcling, or with null back to its plain model. */
   "orclings.assign": z.object({ threadId: id, orclingId: id.nullable() }).strict(),
   /** Replaces when the Orcling wakes up on its own; an empty list leaves it waiting for you. */

@@ -14,7 +14,7 @@ export type Ground = "tile" | "plane" | "piece";
 /* Planes painted --surface (floating layers, sheets, the panel), then the pieces set into the ground. Keep in step with
    the contextual-fill lists in app.css; a new piece should carry data-plane rather than join the list. */
 const PLANE = ':is(.panel-content, [role="dialog"], .menu-popup, .floating-popover, .model-picker-popup, .composer-context-popup, .composer-effort-popup, .command-palette, .commit-sheet)';
-const PIECE = ':is([data-plane]:not([data-plane="tile"]), .composer-shell, .settings-group, .settings-card, .settings-disclosure, .usage-account, .memory-control)';
+const PIECE = ':is([data-plane]:not([data-plane="tile"]), .composer-shell, .settings-group, .settings-card, .settings-disclosure, .memory-control)';
 const TILE_CARD = ':is([data-plane="tile"], .harness-list)';
 
 export function groundOf(element: Element | null): Ground {

@@ -57,10 +57,15 @@ export function useUsageAccounts(current: UsageAccount) {
         windows: report.data?.windows ?? [],
         credits: report.data?.credits ?? [],
         context: report.data?.context ?? "",
-        status: report.data?.status ?? (report.isError ? "error" : "loading"),
+        status: usageReadStatus(report),
       };
     }),
     pending: availability.isPending || (hasClaude && claude.isPending),
     failed: availability.isError || (hasClaude && claude.isError),
   };
+}
+
+export function usageReadStatus(report: { data: ProviderUsage | undefined; isError: boolean; isFetching: boolean }): UsageAccountReport["status"] {
+  if (report.isError || report.data?.status === "error") return report.isFetching ? "loading" : "error";
+  return report.data?.status ?? "loading";
 }

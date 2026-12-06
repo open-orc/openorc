@@ -1,9 +1,10 @@
 import { attachmentName, foldsWords, noticeFrom, oneLine, quoteRuns, type NoticeFrom } from "@openorc/client";
 import { hostedFileReference } from "@openorc/protocol";
 import { router } from "expo-router";
-import { memo, useMemo } from "react";
+import { memo, useContext, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
+import { outbox, OutboxKey } from "../composer/outbox";
 import { FileText, WorkMessage } from "../generated/icons";
 import { cn } from "../ui/cn";
 import { Text } from "../ui/Text";
@@ -33,7 +34,8 @@ const promptRuns = (text: string) => quoteRuns(text).flatMap((run) => (run.text.
 /**
  * What a person wrote: an r18 plane bubble on the right, at most 88% wide, its images above it, the passages it quotes
  * set apart behind a hairline. In a cloud thread a
- * teammate's words carry their first name over the bubble; the reader's own carry none.
+ * teammate's words carry their first name over the bubble; the reader's own carry none. One this phone could not send
+ * says so under it, with Retry and Edit.
  */
 export const Prompt = memo(function Prompt({ block }: { block: MessageBlock }) {
   const attachments = block.attachments ?? [];
@@ -77,9 +79,36 @@ export const Prompt = memo(function Prompt({ block }: { block: MessageBlock }) {
           )}
         </View>
       ) : null}
+      {block.failed !== undefined ? <NotSent id={block.id} reason={block.failed} /> : null}
     </View>
   );
 });
+
+/**
+ * Under a message this phone could not send: Retry sends it again as it was, Edit takes it back into the composer. A
+ * tap on the words says why it did not go.
+ */
+function NotSent({ id, reason }: { id: string; reason: string }) {
+  const thread = useContext(OutboxKey);
+  const [why, setWhy] = useOpen(`not-sent:${id}`, false);
+  if (!thread) return null;
+  return (
+    <View className="items-end gap-1 pr-1">
+      <View className="flex-row items-center gap-4">
+        <Pressable accessibilityRole="button" accessibilityHint={reason} onPress={() => setWhy(!why)} hitSlop={8} className="active:opacity-60">
+          <Text className="text-sm text-bad">Message not sent</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => outbox.retry(thread, id)} hitSlop={8} className="active:opacity-60">
+          <Text className="text-sm text-ink-2">Retry</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => outbox.edit(thread, id)} hitSlop={8} className="active:opacity-60">
+          <Text className="text-sm text-ink-2">Edit</Text>
+        </Pressable>
+      </View>
+      {why ? <Text className="text-sm text-ink-4">{reason}</Text> : null}
+    </View>
+  );
+}
 
 /**
  * Words in the thread that are not the person's and not the agent's. Another thread's or an Orcling's read as a

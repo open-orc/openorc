@@ -30,7 +30,7 @@ export function createOrclingHandlers({ orclings, threads, db, ledger }: Depende
     "orclings.instructions.save": ({ id, body }) => orclings.saveInstructions(id, body, "user", null),
     "orclings.instructions.restore": ({ id, version }) => orclings.restoreInstructions(id, version),
     "orclings.memories": ({ id }) => orclings.memories(id),
-    "orclings.ask": ({ id, threadId, prompt, attachments }) => orclings.ask(id, threadId, prompt, attachments),
+    "orclings.ask": ({ id, threadId, prompt, attachments, messageId }) => orclings.ask(id, threadId, prompt, attachments, messageId),
     "orclings.assign": ({ threadId, orclingId }) => {
       orclings.assign(threadId, orclingId);
       return null;

@@ -389,7 +389,7 @@ export function Composer(props: ComposerProps) {
             onFiles={addFiles}
             onReady={props.readOnlyReason || note.isNote ? undefined : readyForMessages(props.onReady, Boolean(props.notes))}
             draftKey={props.draftKey}
-            disabled={Boolean(props.busy || submitting || dictation.phase)}
+            disabled={Boolean(props.busy || dictation.phase)}
             placeholder={dictation.phase ? "Listening…" : props.placeholder}
             autoFocus={props.autoFocus}
             fileSearch={props.fileSearch}
