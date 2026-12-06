@@ -10,7 +10,7 @@ import { useStripHandoff } from "../lib/strip-handoff";
 import { useTabReorder } from "../lib/use-tab-reorder";
 import { orclingById, useOrclingGroups, useOrclings } from "../lib/orclings";
 import { HarnessLogo } from "./HarnessLogo";
-import { MessageSquare, PenSquare, X } from "./icons";
+import { MessageSquare, Plus, X } from "./icons";
 import { OrclingAvatar } from "./OrclingAvatar";
 import { OrclingFaces } from "./OrclingFaces";
 import { ThreadStatusIndicator } from "./ThreadStatusIndicator";
@@ -33,7 +33,7 @@ function TabFace({ tab, title }: { tab: ThreadTab; title?: ReactNode }) {
   if (tab.route.view === "newthread") {
     return (
       <>
-        <PenSquare size={16} className="work-tab-icon" />
+        <Plus size={16} className="work-tab-icon" />
         <span className="work-tab-title">New thread</span>
       </>
     );
@@ -185,7 +185,7 @@ export function ThreadTabs({ title, onRename }: { title?: ReactNode; onRename?: 
       </div>
       <Tooltip label="New thread">
         <IconButton aria-label="New thread" className="work-tabs-new" onClick={() => open(projectId ?? undefined)}>
-          <PenSquare size={16} />
+          <Plus size={16} />
         </IconButton>
       </Tooltip>
     </div>

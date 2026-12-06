@@ -6,7 +6,7 @@ import { useOrganizationStart } from "../lib/organization-start";
 import { useFrozenWork } from "../lib/organization-frozen-work";
 import { newThread, useRouter, type Route } from "../lib/router";
 import { useTaskAttentionCount } from "../lib/task-list-source";
-import { PenSquare } from "./icons";
+import { Plus } from "./icons";
 import { SCREENS } from "./sidebar-screens";
 
 type NavRowProps = { icon: ReactNode; label: string; count?: number; lead?: boolean; current?: boolean; onClick: () => void };
@@ -49,7 +49,7 @@ export function SidebarNav({ route, projectId }: { route: Route; projectId: stri
   const standIn = organizationPage || frozen !== null;
   return (
     <nav className="sidebar-nav" aria-label="Screens">
-      <NavRow icon={<PenSquare size={18} />} label="New thread" lead current={route.view === "newthread" && !standIn} onClick={() => newThread(projectId ?? undefined)} />
+      <NavRow icon={<Plus size={18} />} label="New thread" lead current={route.view === "newthread" && !standIn} onClick={() => newThread(projectId ?? undefined)} />
       {SCREENS.map(({ id, label, Icon, route: to, views }) => (
         <NavRow key={id} icon={<Icon size={18} />} label={label} count={counts[id]} current={!standIn && views.includes(route.view)} onClick={() => useRouter.getState().navigate(to)} />
       ))}
