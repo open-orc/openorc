@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "@openorc/protocol";
 import { Db } from "./database.js";
+import { forkViews } from "./fork-views.js";
 import { lastThreadMessage } from "./last-message.js";
 import { LedgerWriter, listEvents } from "./ledger.js";
 import { projects, runs, threads } from "./repos.js";
@@ -16,7 +17,8 @@ const exchange = (runId: string, ts: number, word: string) => [say(runId, ts, "u
 function conversation() {
   const db = Db.memory();
   const project = projects.insert(db, { name: "demo", rootPath: "/tmp/demo", gitRemote: null, defaultBranch: "main", settings: {} });
-  const insertThread = (title: string) => threads.insert(db, { projectId: project.id, title, agent: "claude", model: null, mode: "act", permissionMode: "trusted" }).id;
+  const insertThread = (title: string, forkedFromId?: string) =>
+    threads.insert(db, { projectId: project.id, title, agent: "claude", model: null, mode: "act", permissionMode: "trusted", forkedFromId }).id;
   const threadId = insertThread("Code words");
   const otherThreadId = insertThread("Elsewhere");
   const writer = new LedgerWriter(db);
@@ -33,7 +35,7 @@ function conversation() {
     const target = rewinds.userMessage(db, threadId, `user-Remember ${word}`)!;
     return rewinds.rewind(db, { threadId, messageId: `user-Remember ${word}`, eventId: target.eventId, originalSession: "original", forkFromSession: "original", forkAt: "reply" });
   };
-  return { db, threadId, otherThreadId, run, said, page, found, rewindTo };
+  return { db, threadId, otherThreadId, insertThread, run, said, page, found, rewindTo };
 }
 
 describe("a rewind", () => {
@@ -138,5 +140,19 @@ describe("a rewind", () => {
     expect(() => rewinds.switch(db, older.id, null)).toThrow("Only the latest rewind can be undone or redone.");
     expect(page("first")).toEqual(["Remember APPLE", "Noted APPLE", "turn.completed"]);
     expect(page("second")).toEqual(["Remember DATE", "Noted DATE", "turn.completed"]);
+  });
+
+  it("goes with its conversation when the conversation is deleted, and a fork's view goes with the fork", () => {
+    const { db, threadId, insertThread, run, rewindTo } = conversation();
+    run("first", [...exchange("first", 10, "APPLE"), ...exchange("first", 20, "BANANA")]);
+    rewindTo("BANANA");
+    const fork = insertThread("Fork", threadId);
+    forkViews.record(db, fork, threadId, null);
+    const rows = () => ["thread_rewinds", "thread_rewind_ranges", "thread_fork_views"].map((table) => (db.stmt(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+    expect(rows()).toEqual([1, 1, 1]);
+
+    threads.delete(db, fork);
+    threads.delete(db, threadId);
+    expect(rows()).toEqual([0, 0, 0]);
   });
 });
