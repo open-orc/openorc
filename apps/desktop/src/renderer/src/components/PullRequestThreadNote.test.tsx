@@ -5,6 +5,11 @@ import type { OpenOrcApi } from "../../../shared/types";
 import { PullRequestThreadNote } from "./PullRequestThreadNote";
 
 vi.mock("./PullRequestText", () => ({ PullRequestText: ({ children }: { children: string }) => <p>{children}</p> }));
+// The core's answer for a picture it was asked to keep: where it is kept. One it was not asked for has no answer.
+const useRpc = vi.hoisted(() =>
+  vi.fn((_method: string, { url }: { url: string }, { enabled }: { enabled: boolean }) => ({ data: enabled ? { kind: "image", url: `openorc-file://kept?from=${url}` } : undefined })),
+);
+vi.mock("../lib/client", () => ({ useRpc }));
 
 const thread = (where: Partial<PullRequestThread> = {}): PullRequestThread => ({
   id: "thread",
@@ -53,4 +58,12 @@ it("folds a settled conversation to its first words until it is opened", () => {
 it("names its file when it stands apart from the changes", () => {
   render(<PullRequestThreadNote projectId="project" thread={thread()} faces={{}} named />);
   expect(screen.getByText("src/app.ts")).toBeTruthy();
+});
+
+it("shows each person's picture from where the core keeps it, never from GitHub itself", () => {
+  const rini = "https://avatars.githubusercontent.com/u/1?s=64&v=4";
+  const { container } = render(<PullRequestThreadNote projectId="project" thread={thread()} faces={{ rini, theo: "https://example.com/theo.png" }} />);
+  expect(useRpc).toHaveBeenCalledWith("pulls.media", { projectId: "project", url: rini }, expect.objectContaining({ enabled: true }));
+  expect([...container.querySelectorAll(".pull-face img")].map((face) => face.getAttribute("src"))).toEqual([`openorc-file://kept?from=${rini}`]);
+  expect([...container.querySelectorAll(".pull-face")].map((face) => face.textContent)).toEqual(["R", "T"]);
 });

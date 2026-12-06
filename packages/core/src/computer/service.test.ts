@@ -76,3 +76,55 @@ it("is unsupported where the host has no engine, or says it carries none for thi
 it("lets every mode but Plan act in the computer's apps without asking", () => {
   expect((["plan", "review", "trusted", "autonomous"] as const).map((mode) => appActionPolicy("computer_input", mode))).toEqual(["block", "allow", "allow", "allow"]);
 });
+
+it("finishes each command before the next starts on its surface, even after a rejection", async () => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const computer = new ComputerService({
+    db: Db.memory(),
+    engine: async (surface, call) => {
+      calls.push(surface + " " + call.tool);
+      if (surface === "thread:a" && call.tool === "list-windows") await gate;
+      if (call.tool === "snapshot") throw new Error("window closed");
+      return engine(surface, call);
+    },
+    invalidate: vi.fn(),
+  });
+  await computer.setSettings({ enabled: true });
+  calls.length = 0;
+  const first = computer.run("thread:a", { action: "apps" });
+  const failed = expect(computer.run("thread:a", { action: "look", app: "Notes" })).rejects.toThrow("window closed");
+  const third = computer.run("thread:a", { action: "apps" });
+  await computer.run("thread:b", { action: "apps" });
+  const whileBusy = [...calls];
+  release();
+  await Promise.all([first, failed, third]);
+  expect(whileBusy).toEqual(["thread:a list-windows", "thread:b list-windows", "thread:b list-apps"]);
+  expect(calls.filter((call) => call.startsWith("thread:a"))).toEqual(["thread:a list-windows", "thread:a list-apps", "thread:a snapshot", "thread:a list-windows", "thread:a list-apps"]);
+});
+
+it("evicts the least recently used desk and never reassigns its old refs", async () => {
+  const computer = new ComputerService({
+    db: Db.memory(),
+    engine: (surface, call) =>
+      call.tool === "snapshot" ? Promise.resolve({ ok: true, data: { snapshot_id: "s1", tree: { role: "button", name: "Send", ref_id: "@s1:e1" } } }) : engine(surface, call),
+    invalidate: vi.fn(),
+  });
+  await computer.setSettings({ enabled: true });
+  const look = async (index: number) => {
+    const { text } = await computer.run("thread:" + index, { action: "look", app: "Notes" });
+    return /\[([a-z]+1)\]/.exec(text)![1]!;
+  };
+  const first = await look(0);
+  const second = await look(1);
+  for (let surface = 2; surface < 32; surface++) await look(surface);
+  expect(await look(0)).toBe(first);
+  await look(32);
+  expect(await look(1)).not.toBe(second);
+  const old = await computer.run("thread:1", { action: "do", steps: [{ step: "click", ref: second }] });
+  expect(old.text).toContain("No look gave the ref");
+  expect(await look(0)).toBe(first);
+});

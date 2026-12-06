@@ -10,6 +10,7 @@ import { ThreadQueue } from "../composer/ThreadQueue";
 import { useComposer, type ComposerInput } from "../composer/use-composer";
 import { fixtureThreads } from "../home/test-fixtures/threads";
 import type { FakeMac } from "../test-fixtures/fake-mac";
+import { nativeProps } from "../test-fixtures/react-native";
 import { ApprovalCard } from "./cards";
 import { TogetherContext, turnSeen } from "./cloud-together";
 
@@ -93,11 +94,15 @@ it("keeps a running conversation compact when reopened with or without a draft",
   }
   const open = () => render(<RunningConversation />, { wrapper: mac.phone!.wrapper });
   const empty = open();
+  const hint = "Say it during this turn…";
   expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(nativeProps.get(screen.getByText(hint))).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true, "aria-hidden": true });
+  expect(nativeProps.get(screen.getByLabelText("Message"))?.placeholder).toBe(hint);
   expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
   empty.unmount();
   addToDraft(thread.id, "Check the remaining edits");
   open();
+  expect(screen.queryByText(hint)).toBeNull();
   expect(screen.getByLabelText("Message").textContent).toBe("Check the remaining edits");
   expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();

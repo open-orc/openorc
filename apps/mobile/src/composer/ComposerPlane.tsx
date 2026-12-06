@@ -1,6 +1,6 @@
 import type { FileScope } from "@openorc/protocol";
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Keyboard, Text as NativeText, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import { Keyboard, Text as NativeText, Pressable, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { DictationKey, DictationNotice, DictationPill } from "../dictation/DictationControls";
 import { useComposerDictation } from "../dictation/use-composer-dictation";
@@ -9,8 +9,8 @@ import { currentLook, subscribeLook } from "../look/look";
 import { cn } from "../ui/cn";
 import { GlassPane } from "../ui/Glass";
 import { useMode } from "../ui/mode";
-import { Text } from "../ui/Text";
-import { fonts, radius } from "../generated/tokens";
+import { CHROME_SCALE, Text, TextInput, useTypeface } from "../ui/Text";
+import { radius } from "../generated/tokens";
 import { ComposerChips } from "./ComposerChips";
 import { ComposerImages } from "./ComposerImages";
 import { ComposerQuotes, type QuoteWriters } from "./ComposerQuotes";
@@ -63,10 +63,10 @@ export interface Tagging {
 }
 
 /** The prompt's own runs, so a skill in the Bold face moves nothing out from under the caret, and a tagged person reads as one. */
-function promptRuns(segments: readonly { text: string; skill?: unknown }[], tags: readonly DraftTag[]) {
+function promptRuns(segments: readonly { text: string; skill?: unknown }[], tags: readonly DraftTag[], bold: ReturnType<typeof useTypeface>["bold"]) {
   return segments.map((segment, index) =>
     segment.skill ? (
-      <NativeText key={index} className="text-mention-ink" style={{ fontFamily: fonts.bold }}>
+      <NativeText key={index} className="text-mention-ink" style={bold}>
         {segment.text}
       </NativeText>
     ) : (
@@ -136,14 +136,20 @@ interface PromptProps extends Pick<ComposerPlaneProps, "draft" | "onText" | "aut
 
 /** Keep a single native text field mounted as the phone composer expands, preserving its caret and dictation. */
 function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, placeholder, onText, onFocusChange }: PromptProps) {
+  const { text, tags = [] } = draft;
+  const face = useTypeface();
   const { fontScale } = useWindowDimensions();
-  const lineHeight = 22 * fontScale;
+  const lineHeight = 22 * Math.min(fontScale, CHROME_SCALE);
   const hitInset = Math.max(0, (44 - lineHeight) / 2);
   const expandedPhone = phone && !collapsed;
-  const typography = phone ? "font-native text-lg" : "font-sans text-md leading-5";
-  const runs = promptRuns(picker.segments, draft.tags ?? []);
+  const expandedMin = 30;
+  const bounds = collapsed ? { minHeight: lineHeight, maxHeight: lineHeight } : { maxHeight: phone ? undefined : 20 * MAX_PROMPT_LINES * fontScale };
+  const typography = cn(face.className, phone ? "text-lg" : "text-md leading-5");
+  const runs = promptRuns(picker.segments, tags, face.bold);
+  // The input keeps its placeholder for screen readers. At rest a label fits the same words between the buttons.
+  const restingHint = collapsed && !text;
   return (
-    <>
+    <View className="min-w-0 flex-1 flex-row items-center self-stretch">
       {/* A restored draft can leave the native input at its previous height. Lay out its formatted lines at the field's width. */}
       {expandedPhone && (
         <NativeText
@@ -152,15 +158,17 @@ function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, pl
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
           numberOfLines={MAX_PROMPT_LINES}
-          className={cn("mx-2 min-h-[30px] min-w-0 flex-1 opacity-0", typography)}
+          className={cn("mx-2 min-w-0 flex-1 opacity-0", typography)}
+          style={{ minHeight: expandedMin }}
         >
-          {draft.text ? runs : placeholder}
-          {draft.text.endsWith("\n") ? "\u200b" : null}
+          {text ? runs : placeholder}
+          {text.endsWith("\n") ? "\u200b" : null}
         </NativeText>
       )}
       <TextInput
         ref={dictation.input}
         multiline
+        maxFontSizeMultiplier={collapsed ? CHROME_SCALE : 0}
         hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
         autoFocus={autoFocus}
         editable={!dictation.phase}
@@ -175,13 +183,18 @@ function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, pl
         placeholder={placeholder}
         accessibilityLabel="Message"
         className={cn("p-0 text-ink", typography, expandedPhone ? "absolute inset-x-2 inset-y-0" : "min-w-0 flex-1")}
-        textAlign={collapsed && !draft.text ? "center" : "left"}
-        placeholderTextColorClassName="accent-ink-4"
-        style={{ height: collapsed ? lineHeight : undefined, maxHeight: phone ? undefined : 20 * MAX_PROMPT_LINES * fontScale, textAlignVertical: "top" }}
+        textAlign={restingHint ? "center" : "left"}
+        placeholderTextColorClassName={restingHint ? "accent-transparent" : "accent-ink-4"}
+        style={{ ...bounds, textAlignVertical: "top" }}
       >
         {runs}
       </TextInput>
-    </>
+      {restingHint ? (
+        <Text aria-hidden pointerEvents="none" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} ellipsizeMode="tail" className="absolute inset-x-0 text-center text-lg text-ink-4">
+          {placeholder}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 

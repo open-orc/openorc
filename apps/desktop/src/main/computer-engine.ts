@@ -263,8 +263,6 @@ export class ComputerEngineHost {
     if (!CONVERSATION.test(surface)) return { quiet: this.process([]), session: null };
     const starter = this.process([]);
     try {
-      // Sessions a crash left behind hold what was on screen then.
-      await starter.call("session-gc", {}).catch(() => undefined);
       const started = replyOf(await starter.call("session-start", { cursor: true, name: surface, no_trace: true })).reply;
       const session = (started.data as { session_id?: string } | undefined)?.session_id;
       if (!session) throw started.error ? new EngineRefusal(started.error) : new Error("The computer engine could not start a session.");

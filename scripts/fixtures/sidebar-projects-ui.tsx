@@ -173,23 +173,25 @@ async function main() {
     <QueryClientProvider client={queryClient}>
       <div className="app-shell flex h-full">
         <Sidebar />
-        <main className="flex-1 min-w-0 m-2 rounded-lg bg-surface overflow-auto">
-          {iconPreview ? (
-            <div className="p-6 text-ink-2">
-              <h1 className="text-lg font-medium mb-2">Project icons</h1>
-              <p className="text-sm text-ink-3 mb-6">Preview data · 24 bundled Devicon logos at 16px and 24px</p>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "24px 32px" }}>
-                {Object.entries(PROJECT_STACK_LABELS).map(([id, label]) => (
-                  <div key={id} className="flex items-center gap-3 text-base">
-                    <ProjectStackIcon id={id as ProjectStackIconId} />
-                    <ProjectStackIcon id={id as ProjectStackIconId} size={24} />
-                    <span>{label}</span>
-                  </div>
-                ))}
+        <div className="work-row flex flex-1 min-w-0">
+          <main className="flex-1 min-w-0 m-2 rounded-lg bg-surface overflow-auto">
+            {iconPreview ? (
+              <div className="p-6 text-ink-2">
+                <h1 className="text-lg font-medium mb-2">Project icons</h1>
+                <p className="text-sm text-ink-3 mb-6">Preview data · 24 bundled Devicon logos at 16px and 24px</p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "24px 32px" }}>
+                  {Object.entries(PROJECT_STACK_LABELS).map(([id, label]) => (
+                    <div key={id} className="flex items-center gap-3 text-base">
+                      <ProjectStackIcon id={id as ProjectStackIconId} />
+                      <ProjectStackIcon id={id as ProjectStackIconId} size={24} />
+                      <span>{label}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : null}
-        </main>
+            ) : null}
+          </main>
+        </div>
       </div>
     </QueryClientProvider>,
   );

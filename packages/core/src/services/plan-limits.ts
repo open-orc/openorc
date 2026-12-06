@@ -1,5 +1,5 @@
 import { claudeAccounts, type Db } from "@openorc/db";
-import type { AllowanceWindow, HarnessAvailability, PlanLimits, ProviderUsage } from "@openorc/protocol";
+import { windowLabel, type AllowanceWindow, type HarnessAvailability, type PlanLimits, type ProviderUsage } from "@openorc/protocol";
 import type { ProviderUsageService } from "./provider-usage.js";
 
 /**
@@ -58,12 +58,4 @@ function planLimits(account: Pick<PlanLimits, "id" | "provider" | "name">, repor
 
 function limitWindow({ id, label, group, usedPercent, remainingPercent, resetsAt, observedAt, exhausted }: AllowanceWindow, provider: PlanLimits["provider"], plan: string | null): AllowanceWindow {
   return { id, label: windowLabel(label, provider, plan), ...(group ? { group } : {}), usedPercent, remainingPercent, resetsAt, observedAt, exhausted };
-}
-
-/** Codex names its own bucket and plan before each window ("codex · pro · 5-hour window"); the card names both already. */
-export function windowLabel(label: string, provider: PlanLimits["provider"], plan: string | null): string {
-  const named = new Set([provider, plan?.toLowerCase()]);
-  const parts = label.split(" · ");
-  const first = parts.findIndex((part) => !named.has(part.toLowerCase()));
-  return first > 0 ? parts.slice(first).join(" · ") : label;
 }

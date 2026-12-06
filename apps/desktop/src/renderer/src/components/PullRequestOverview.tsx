@@ -3,9 +3,9 @@ import { relativeTime } from "@openorc/client";
 import type { PullRequestActivity as PullRequestActivityData, PullRequestDetail, PullRequestReview } from "@openorc/protocol";
 import { GitBranch } from "./icons";
 import { PullRequestActivity } from "./PullRequestActivity";
+import { PullRequestFace } from "./PullRequestFace";
 import { PullRequestFacts } from "./PullRequestFacts";
 import { PullRequestText } from "./PullRequestText";
-import { PersonFace } from "./PullRequestPalette";
 import { PullStateGlyph } from "./PullStateGlyph";
 import { Badge, Button, TextButton } from "./ui";
 import { useRpc } from "../lib/client";
@@ -18,7 +18,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
  * The pull request's title over one line of where it stands: its state, drawn as its row draws it, who opened it,
  * the branches, its size, which jumps to the files, and the review decision while it is still open.
  */
-function PullRequestHeading({ pull, activity, onShowFiles }: { pull: PullRequestDetail; activity: PullRequestActivityData | undefined; onShowFiles: () => void }) {
+function PullRequestHeading({ projectId, pull, activity, onShowFiles }: { projectId: string; pull: PullRequestDetail; activity: PullRequestActivityData | undefined; onShowFiles: () => void }) {
   const commits = activity?.commits.length;
   const tone = pullRequestTone(pull);
   const decision = pull.state === "open" && pull.reviewDecision ? reviewDecisionLabel[pull.reviewDecision] : null;
@@ -32,7 +32,7 @@ function PullRequestHeading({ pull, activity, onShowFiles }: { pull: PullRequest
           <PullStateGlyph state={tone} /> {pullRequestToneLabel[tone]}
         </span>
         <span className="pull-heading-fact text-ink-2">
-          <PersonFace login={pull.author} size={18} picture={activity?.faces[pull.author]} /> {pull.author}
+          <PullRequestFace projectId={projectId} login={pull.author} size={18} picture={activity?.faces[pull.author]} /> {pull.author}
         </span>
         <span className="pull-heading-fact min-w-0">
           <GitBranch size={14} className="shrink-0 text-ink-4" />
@@ -101,7 +101,7 @@ export function PullRequestOverview({ projectId, pull, review, onShowFiles }: { 
   const activity = useRpc("pulls.activity", { projectId, number: pull.number });
   return (
     <div className="pull-overview">
-      <PullRequestHeading pull={pull} activity={activity.data} onShowFiles={onShowFiles} />
+      <PullRequestHeading projectId={projectId} pull={pull} activity={activity.data} onShowFiles={onShowFiles} />
       <div className="pull-overview-grid">
         <PullRequestFacts projectId={projectId} pull={pull} review={review} activity={activity.data} />
         <div className="pull-overview-main">

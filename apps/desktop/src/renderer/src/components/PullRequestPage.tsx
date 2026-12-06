@@ -7,7 +7,7 @@ import { PullRequestReviewBar } from "./PullRequestReviewBar";
 import { PullRequestThreadNote } from "./PullRequestThreadNote";
 import { ThreadMedia } from "./ThreadImages";
 import { Button, Empty, IconButton, Tooltip } from "./ui";
-import { invalidateTags, useRpc, useRpcMutation } from "../lib/client";
+import { invalidateTags, queryClient, useRpc, useRpcMutation } from "../lib/client";
 import { cn } from "../lib/cn";
 import { useOrclings } from "../lib/orclings";
 import { diffComment, draftAuthor } from "../lib/pull-requests";
@@ -154,6 +154,10 @@ export function PullRequestPage({ projectId, number }: { projectId: string; numb
 export function PullRequestActions({ projectId, number }: { projectId: string; number: number }) {
   const pull = useRpc("pulls.get", { projectId, number });
   const url = pull.data?.url;
+  function refresh() {
+    invalidateTags(["pulls", "pull-reviews"], { immediate: true });
+    void queryClient.refetchQueries({ queryKey: ["pulls.media", { projectId }], type: "active", predicate: (query) => query.state.status === "error" });
+  }
   return (
     <>
       {url ? (
@@ -164,7 +168,7 @@ export function PullRequestActions({ projectId, number }: { projectId: string; n
         </Tooltip>
       ) : null}
       <Tooltip label="Refresh">
-        <IconButton aria-label="Refresh pull request" onClick={() => invalidateTags(["pulls", "pull-reviews"], { immediate: true })}>
+        <IconButton aria-label="Refresh pull request" onClick={refresh}>
           <RefreshCw size={15} className={cn(pull.isFetching && "animate-spin")} />
         </IconButton>
       </Tooltip>

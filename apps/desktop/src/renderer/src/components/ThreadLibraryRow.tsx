@@ -1,5 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   mentionLeads,
   ownerMark,
@@ -28,7 +28,7 @@ import { AccountFace } from "./AccountFace";
 import { ThreadMenuItems, type MenuParts } from "./ThreadActions";
 import { StateMark } from "./StateMark";
 import { ThreadStatusIndicator } from "./ThreadStatusIndicator";
-import { ThreadTitleInput } from "./ThreadTitle";
+import { ThreadTitleInput, type RenameEnd } from "./ThreadTitle";
 import { CircleCheck, CircleDashed, Cloud, X } from "./icons";
 import { menuPopup } from "./menu";
 
@@ -62,6 +62,18 @@ export function ThreadRow({ thread, subthreads = null, active, project, compact 
   const open = useRouter((s) => s.route.view !== "team-chat" && s.threadIds.includes(thread.id)) || active;
   const menu = useRef<ContextMenu.Root.Actions>(null);
   const [renaming, setRenaming] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const finishRename = (reason: RenameEnd) => {
+    restoreFocus.current = reason !== "blur";
+    setRenaming(false);
+  };
+  useLayoutEffect(() => {
+    if (!renaming && restoreFocus.current) {
+      restoreFocus.current = false;
+      button.current?.focus();
+    }
+  }, [renaming]);
   const status = threadTreeStatus(threadStatus(thread), subthreads);
   const run = useRun(thread.liveRunId ?? undefined);
   const { facts, detail } = useRowDetail(thread, project);
@@ -74,6 +86,7 @@ export function ThreadRow({ thread, subthreads = null, active, project, compact 
             <div data-open={open || undefined} className={cn("sidebar-thread-row thread-preview no-drag", compact && "sidebar-thread-child")} />
           ) : (
             <button
+              ref={button}
               draggable
               onDragStart={(event) => startThreadDrag(event.dataTransfer, thread.id)}
               onDragEnd={endThreadDrag}
@@ -93,7 +106,7 @@ export function ThreadRow({ thread, subthreads = null, active, project, compact 
           )
         }
       >
-        <ThreadLine thread={thread} subthreads={subthreads} facts={facts} run={run} roots={roots} editor={renaming ? <RowTitleEditor thread={thread} onFinish={() => setRenaming(false)} /> : null} />
+        <ThreadLine thread={thread} subthreads={subthreads} facts={facts} run={run} roots={roots} editor={renaming ? <RowTitleEditor thread={thread} onFinish={finishRename} /> : null} />
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <CoversPreview />
@@ -128,9 +141,9 @@ function useRowDetail(thread: ThreadSummary, project: RowProject | undefined) {
 }
 
 /** The title field of a row being renamed. It holds the write, so only a row in an edit carries one. */
-function RowTitleEditor({ thread, onFinish }: { thread: ThreadSummary; onFinish: () => void }) {
+function RowTitleEditor({ thread, onFinish }: { thread: ThreadSummary; onFinish: (reason: RenameEnd) => void }) {
   const update = useRpcMutation("threads.update");
-  return <ThreadTitleInput title={thread.title} onFinish={onFinish} onSave={(title) => update.mutate({ id: thread.id, patch: { title } })} />;
+  return <ThreadTitleInput title={thread.title} onFinish={onFinish} onSave={(title) => update.mutate({ id: thread.id, patch: { title } })} saveOnUnmount />;
 }
 
 /** Spoken facts include the host's reach, the subagent's type and the agents used. */

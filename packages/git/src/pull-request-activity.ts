@@ -94,11 +94,11 @@ export const who = (person: RawPerson | null | undefined): string => person?.log
 
 /**
  * Everyone but the author who reviewed or was asked to. Someone asked again after reviewing is awaited again, as on
- * GitHub, and those awaited come last.
+ * GitHub, and those awaited come last. A team this account can't see is asked with no reviewer named, and is left out.
  */
 function reviewers(raw: RawActivity): PullRequestReviewerVerdict[] {
   const author = who(raw.author);
-  const asked = (raw.reviewRequests?.nodes ?? []).map((request) => who(request.requestedReviewer));
+  const asked = (raw.reviewRequests?.nodes ?? []).flatMap((request) => (request.requestedReviewer ? [who(request.requestedReviewer)] : []));
   const reviewed = (raw.latestReviews?.nodes ?? [])
     .map((review) => ({ login: who(review.author), verdict: verdicts[review.state] ?? null }))
     .filter((review) => review.verdict !== null && review.login !== author && !asked.includes(review.login));

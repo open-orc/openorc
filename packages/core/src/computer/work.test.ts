@@ -167,6 +167,7 @@ it("stops at the first step that fails and tries a refused step once more with r
   expect(done.text).toContain("1. click a2: done (used the real pointer and keyboard)");
   expect(done.text).toContain('2. set a1 to "x": failed: STALE_REF. That control changed or is gone. Look again and use a new ref.\nThe 1 later steps did not run.');
   expect(done.text).not.toContain("Expected");
+  expect(done.isError).toBe(true);
 });
 
 it("refuses a ref no look gave without calling the engine", async () => {
@@ -279,4 +280,116 @@ it("says how a spot in a picture of the screen becomes a point on it", async () 
     (call) => (call.tool === "list-displays" ? ok([{ bounds: { x: 0, y: 0, width: 1728, height: 1117 } }]) : undefined),
   );
   expect((await work.run({ action: "screenshot" })).text).toBe("Screenshot of the screen. For the point step, a spot at picture x,y is screen x = 0 + x × 1.102, y = 0 + y × 1.102.");
+});
+
+it.each([undefined, "Send"])("checks the root's app and window before returning controls (find=%s)", async (find) => {
+  const { work, calls } = engine((call) => {
+    const button = { role: "button", name: "Send", ref_id: "@s1:e1" };
+    if (call.tool === "snapshot") return ok({ app: "Notes", window: { id: "w-1" }, snapshot_id: "s1", tree: button });
+    if (call.tool === "list-apps") return ok({ apps: [{ name: "Notes", bundle_id: "com.apple.Notes" }] });
+    if (call.tool === "find") return ok({ snapshot_id: "s1", total_matches: 1, matches: [button] });
+    if (call.tool === "click") return ok({});
+  });
+  // A plain find can give a ref without reporting which window owns it.
+  await work.run({ action: "look", app: "Notes", find: "Send" });
+  calls.length = 0;
+  const scoped = { action: "look", app: "Notes", under: "a1", find } as const;
+  await expect(work.run({ ...scoped, app: "Mail" })).rejects.toThrow(/belongs to Notes/);
+  await expect(work.run({ ...scoped, under: "@s1:e1", window: "w-other" })).rejects.toThrow(/belongs to window w-1/);
+  await expect(work.run({ ...scoped, under: "zz1" })).rejects.toThrow("No look gave the ref zz1");
+  expect(calls.some((call) => call.tool === "find")).toBe(false);
+  for (const app of ["notes", "com.apple.Notes"]) {
+    const result = await work.run({ ...scoped, app, window: "w-1" });
+    expect(result.text).toContain('[a1] button "Send"');
+  }
+  if (find) expect(calls.at(-1)).toEqual({ tool: "find", args: { root: "@s1:e1", text: find, limit: 50 } });
+  await work.run({ action: "do", steps: [{ step: "click", ref: "a1" }] });
+  expect(calls.at(-1)).toMatchObject({ tool: "snapshot", args: { app: "Notes", window_id: "w-1" } });
+});
+
+it("keeps menubar refs scoped through reads and searches, including nested finds", async () => {
+  const { work, calls } = engine(({ tool, args }) => {
+    if (tool === "snapshot") {
+      const root = typeof args["root"] === "string" ? args["root"] : "@menu:e1";
+      const id = root.slice(1, root.indexOf(":"));
+      const tree = { role: "menuitem", name: id === "menu" ? "View" : "Basic", ref_id: root };
+      return ok({ app: "Calculator", snapshot_id: id, tree });
+    }
+    if (tool === "find") {
+      const id = typeof args["root"] === "string" ? `${args["root"].slice(1, -3)}-sub` : "found";
+      return ok({ snapshot_id: id, total_matches: 1, matches: [{ role: "menuitem", name: "Basic", ref_id: `@${id}:e1` }] });
+    }
+  });
+  const menu = { action: "look", app: "Calculator", menu: true } as const;
+  expect((await work.run({ ...menu, all: true })).text).toContain('[a1] menuitem "View"');
+  expect(calls.at(-1)?.args).toMatchObject({ surface: "menubar", interactive_only: false });
+  expect((await work.run({ ...menu, find: "Basic" })).text).toContain('[b1] menuitem "Basic"');
+  expect(calls.at(-1)?.args).toEqual({ app: "Calculator", surface: "menubar", text: "Basic", limit: 50 });
+  for (const [under, root, requestMenu, resultRef] of [
+    ["a1", "@menu:e1", true, "c1"],
+    ["b1", "@found:e1", false, "d1"],
+    ["@found-sub:e1", "@found-sub:e1", true, "e1"],
+  ] as const) {
+    expect((await work.run({ ...menu, under, menu: requestMenu, find: "Basic" })).text).toContain(`[${resultRef}] menuitem "Basic"`);
+    expect(calls.at(-1)?.args).toEqual({ root, text: "Basic", limit: 50 });
+  }
+  expect((await work.run({ ...menu, under: "c1" })).text).toContain('menuitem "Basic"');
+});
+
+it("refuses a window button or unverified raw ref as a menubar root with or without a search", async () => {
+  const { work } = engine(() => ok({ app: "Calculator", snapshot_id: "keys", window: { id: "w-1" }, tree: { role: "button", name: "7", ref_id: "@keys:e1" } }));
+  const look = { action: "look", app: "Calculator" } as const;
+  expect((await work.run(look)).text).toContain('[a1] button "7"');
+  for (const under of ["a1", "@other:e1"]) {
+    for (const find of [undefined, "7"]) await expect(work.run({ ...look, menu: true, under, find })).rejects.toThrow(/menubar/);
+  }
+});
+
+it("refuses window and menu together for every read and search", async () => {
+  const { work, calls } = engine();
+  for (const under of [undefined, "a1"]) {
+    for (const find of [undefined, "Basic"]) {
+      for (const all of [false, true]) await expect(work.run({ action: "look", app: "Calculator", window: "w-1", menu: true, under, find, all })).rejects.toThrow(/window.*menu/);
+    }
+  }
+  expect(calls).toEqual([]);
+});
+
+it("identifies expected text already present in the last read of the same window", async () => {
+  const { work } = engine((call) =>
+    call.tool === "snapshot"
+      ? notes(
+          () => "",
+          () => "s1",
+        )()
+      : ok({}),
+  );
+  await work.run({ action: "look", app: "Notes" });
+  const done = await work.run({ action: "do", steps: [{ step: "click", ref: "a2" }], expect: "send" });
+  expect(done.text).toContain('Expected "send": seen now and in the last read of this window.');
+  expect(done.text).toContain('Nothing changed in Notes "Draft".');
+});
+
+it("reports a conversation's last read when its steps restore text another conversation removed", async () => {
+  let value = "42";
+  const snapshot = notes(
+    () => value,
+    () => "s1",
+  );
+  const answer: Answer = (call) => {
+    if (call.tool === "snapshot") return snapshot();
+    if (call.tool === "set-value") {
+      value = String(call.args["value"]);
+      return ok({});
+    }
+  };
+  const first = engine(answer).work;
+  const second = engine(answer).work;
+  const look = { action: "look", app: "Notes" } as const;
+  expect((await first.run(look)).text).toContain('= "42"');
+  await second.run(look);
+  await second.run({ action: "do", steps: [{ step: "set", ref: "a1", value: "0" }] });
+  expect((await second.run(look)).text).toContain('= "0"');
+  const restored = await first.run({ action: "do", steps: [{ step: "set", ref: "a1", value: "42" }], expect: "42" });
+  expect(restored.text).toContain('Expected "42": seen now and in the last read of this window.');
 });

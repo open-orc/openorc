@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -62,7 +62,8 @@ export class PullRequestMediaService {
       void fetching.finally(() => this.fetching.delete(name)).catch(() => undefined);
     }
     const { file, kind } = await fetching;
-    return { kind, url: this.options.viewerUrl(file, name) };
+    // The file viewer serves a file by its real path alone, and the data folder may be behind a link.
+    return { kind, url: this.options.viewerUrl(await realpath(file), name) };
   }
 
   /** The file an attachment was kept in by an earlier fetch. */

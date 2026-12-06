@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ProviderUsage } from "@openorc/protocol";
+import { harnessCatalog, type ProviderUsage } from "@openorc/protocol";
 import { ResetControls } from "./settings-resets";
 import { ProviderUsageOverview } from "./settings-usage";
 
@@ -149,17 +149,27 @@ it("distinguishes a failed provider read from an account reporting no limits", a
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("names an agent that reports no limits in the line under the table, and gives a row to one that says what to do", async () => {
+it("lists agents that report no limits immediately and skips their usage reads on refresh", async () => {
+  const quietIds = ["opencode", "omp", "cursor", "pi"] as const;
+  Object.defineProperty(window, "openorc", { value: { openExternal: mocks.open }, configurable: true });
   mocks.call.mockImplementation(async (method, input) => {
-    if (method === "memory.settings.get") return {};
-    const words = input.provider === "codex" ? "No Codex account was reported. Run codex login, then refresh." : "Pi reports token usage and cost in each conversation.";
-    return { ...report, provider: input.provider, status: "unavailable", message: words, resets: undefined };
+    if (method !== "providers.usage") return {};
+    return { ...report, provider: input.provider, status: "unavailable", message: "Sign in, then refresh.", resets: undefined };
   });
-  mount(<ProviderUsageOverview active />);
-  const quiet = await screen.findByRole("list", { name: "No limits reported" });
-  expect(await within(quiet).findByText("Pi")).toBeTruthy();
+  const { client } = mount(<ProviderUsageOverview active />);
+  const quiet = screen.getByRole("list", { name: "No limits reported" });
+  for (const id of quietIds) {
+    fireEvent.click(within(quiet).getByRole("button", { name: `Open ${harnessCatalog[id].name} usage` }));
+    expect(mocks.open).toHaveBeenLastCalledWith(harnessCatalog[id].accountUsageUrl);
+  }
+  const reads = () => mocks.call.mock.calls.filter(([method]) => method === "providers.usage").map(([, input]) => input.provider);
+  const expected = ["codex", "claude", "antigravity", "fx"];
+  expect(reads()).toEqual(expected);
+  const codex = await rowOf("Codex");
+  await within(codex).findByRole("button", { name: "Codex details" });
   expect(within(quiet).queryByText("Codex")).toBeNull();
-  expect(await rowOf("Codex")).toBeTruthy();
+  await act(() => client.invalidateQueries({ queryKey: ["providers.usage"] }));
+  expect(reads()).toEqual([...expected, ...expected]);
 });
 
 it("keeps unknown amounts unknown and marks retained quota values out of date after a refresh fails", async () => {

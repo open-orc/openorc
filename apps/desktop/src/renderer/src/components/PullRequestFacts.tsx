@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import type { PullRequestActivity, PullRequestCheck, PullRequestCheckState, PullRequestDetail, PullRequestReview, PullRequestReviewerVerdict } from "@openorc/protocol";
 import { Check, ChevronRight, Minus, X } from "./icons";
-import { LabelDot, PersonFace } from "./PullRequestPalette";
+import { PullRequestFace } from "./PullRequestFace";
+import { LabelDot } from "./PullRequestPalette";
 import { PullRequestReviewer } from "./PullRequestReviewer";
 import { WorkingMark } from "./StateMark";
 import { cn } from "../lib/cn";
@@ -101,7 +102,7 @@ function Checks({ checks, pull, mergeable }: { checks: PullRequestCheck[]; pull:
 /** A verdict that settles something takes its tone; a comment, a dismissal and a review still awaited stay quiet. */
 const verdictTone: Partial<Record<NonNullable<PullRequestReviewerVerdict["verdict"]>, string>> = { approved: "text-ok", changes_requested: "text-warn" };
 
-function Reviewers({ reviewers, faces }: { reviewers: PullRequestReviewerVerdict[]; faces: Record<string, string> }) {
+function Reviewers({ projectId, reviewers, faces }: { projectId: string; reviewers: PullRequestReviewerVerdict[]; faces: Record<string, string> }) {
   if (reviewers.length === 0) return null;
   return (
     <Fact name="Reviewers">
@@ -109,7 +110,7 @@ function Reviewers({ reviewers, faces }: { reviewers: PullRequestReviewerVerdict
         {reviewers.map((reviewer) => (
           <li key={reviewer.login} className="pull-fact-row">
             <span className="pull-fact-mark">
-              <PersonFace login={reviewer.login} size={18} picture={faces[reviewer.login]} />
+              <PullRequestFace projectId={projectId} login={reviewer.login} size={18} picture={faces[reviewer.login]} />
             </span>
             <span className="min-w-0 truncate text-ink">{reviewer.login}</span>
             <span className={cn("pull-fact-end", (reviewer.verdict && verdictTone[reviewer.verdict]) ?? "text-ink-4")}>{reviewerWords[reviewer.verdict ?? "awaited"]}</span>
@@ -120,7 +121,7 @@ function Reviewers({ reviewers, faces }: { reviewers: PullRequestReviewerVerdict
   );
 }
 
-function People({ name, logins, faces }: { name: string; logins: string[]; faces: Record<string, string> }) {
+function People({ projectId, name, logins, faces }: { projectId: string; name: string; logins: string[]; faces: Record<string, string> }) {
   if (logins.length === 0) return null;
   return (
     <Fact name={name}>
@@ -128,7 +129,7 @@ function People({ name, logins, faces }: { name: string; logins: string[]; faces
         {logins.map((login) => (
           <li key={login} className="pull-fact-row">
             <span className="pull-fact-mark">
-              <PersonFace login={login} size={18} picture={faces[login]} />
+              <PullRequestFace projectId={projectId} login={login} size={18} picture={faces[login]} />
             </span>
             <span className="min-w-0 truncate text-ink">{login}</span>
           </li>
@@ -167,8 +168,8 @@ export function PullRequestFacts({ projectId, pull, review, activity }: { projec
       {activity ? (
         <>
           <Checks checks={activity.checks} pull={pull} mergeable={activity.mergeable} />
-          <Reviewers reviewers={activity.reviewers} faces={activity.faces} />
-          <People name="Assignees" logins={activity.assignees} faces={activity.faces} />
+          <Reviewers projectId={projectId} reviewers={activity.reviewers} faces={activity.faces} />
+          <People projectId={projectId} name="Assignees" logins={activity.assignees} faces={activity.faces} />
           <Labels pull={pull} />
           {activity.milestone ? (
             <Fact name="Milestone">

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { relativeTime, shortSha } from "@openorc/client";
 import type { PullRequestActivity as Activity, PullRequestCommit, PullRequestDetail } from "@openorc/protocol";
 import { ChevronRight, GitCommitHorizontal } from "./icons";
-import { PersonFace } from "./PullRequestPalette";
+import { PullRequestFace } from "./PullRequestFace";
 import { PullStateGlyph } from "./PullStateGlyph";
 import { PullRequestText } from "./PullRequestText";
 import { cn } from "../lib/cn";
@@ -11,10 +11,10 @@ import { activityEntries, excerpt, verdictWords, type ActivityEntry } from "../l
 const verdictTone: Partial<Record<Extract<ActivityEntry, { kind: "review" }>["verdict"], string>> = { approved: "text-ok", changes_requested: "text-warn" };
 
 /** What an entry's line leads with: the person's face, or the glyph of what happened. */
-function EntryMark({ entry, picture }: { entry: ActivityEntry; picture: string | undefined }) {
+function EntryMark({ entry, projectId, picture }: { entry: ActivityEntry; projectId: string; picture: string | undefined }) {
   if (entry.kind === "commits") return <GitCommitHorizontal size={16} className="text-ink-4" />;
   if (entry.kind === "merged") return <PullStateGlyph state="merged" size={16} />;
-  return <PersonFace login={entry.who} size={18} picture={picture} />;
+  return <PullRequestFace projectId={projectId} login={entry.who} size={18} picture={picture} />;
 }
 
 /** What the person did, in the third ink; a verdict that moves the pull request takes its tone. */
@@ -65,7 +65,7 @@ function ActivityLine({ entry, projectId, pull, picture }: { entry: ActivityEntr
   const line = (
     <>
       <span className="pull-activity-mark">
-        <EntryMark entry={entry} picture={picture} />
+        <EntryMark entry={entry} projectId={projectId} picture={picture} />
       </span>
       <span className="pull-activity-words">
         <span className="text-ink">{entry.who ?? "Someone"}</span> {entryVerb(entry, pull.baseRefName)}

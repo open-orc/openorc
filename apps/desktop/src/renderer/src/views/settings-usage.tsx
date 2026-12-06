@@ -33,18 +33,24 @@ type LimitAccount = UsageRowAccount & {
   refresh: () => void;
 };
 
+type QuietAccount = Pick<Listed, "provider" | "name" | "tint"> & { id: string; url: string; refresh?: () => void };
+type OpenUsage = (url: string, refresh?: () => void) => void;
+
 /** Every account of the enabled agents, Claude's in Claude's place, then the API key memory uses. */
 function useLimitAccounts(active: boolean) {
   const enabled = useEnabledHarnesses();
   const claude = useRpc("claude.accounts.list", {}, { enabled: active && enabled.includes("claude") });
   const memory = useRpc("memory.settings.get", {});
-  const listed = enabled.flatMap<Listed>((id) =>
-    id === "claude"
-      ? (claude.data?.accounts ?? [CLI_LOGIN])
-          .filter((account) => account.enabled)
-          .map((account) => ({ provider: id, claudeAccountId: account.id, name: `Claude · ${account.name}`, tint: account.color }))
-      : [{ provider: id, name: harnessCatalog[id].name }],
-  );
+  const quiet: QuietAccount[] = enabled.filter((id) => !harnessCatalog[id].reportsLimits).map((id) => ({ id, provider: id, name: harnessCatalog[id].name, url: harnessCatalog[id].accountUsageUrl }));
+  const listed = enabled
+    .filter((id) => harnessCatalog[id].reportsLimits)
+    .flatMap<Listed>((id) =>
+      id === "claude"
+        ? (claude.data?.accounts ?? [CLI_LOGIN])
+            .filter((account) => account.enabled)
+            .map((account) => ({ provider: id, claudeAccountId: account.id, name: `Claude · ${account.name}`, tint: account.color }))
+        : [{ provider: id, name: harnessCatalog[id].name }],
+    );
   if (memory.data?.hasApiKey || memory.data?.provider === "apikey") listed.push({ provider: "anthropic-api", name: "Anthropic API" });
   const reads = useRpcs(
     "providers.usage",
@@ -69,19 +75,12 @@ function useLimitAccounts(active: boolean) {
       refresh: () => void read.refetch(),
     };
   });
-  return { accounts, memory };
+  return { accounts, quiet, memory };
 }
-
-/** An agent whose CLI reports no limits says so in its report's message, which the line under the table already says for it. */
-const sameAsQuiet = (account: LimitAccount) => account.provider !== "anthropic-api" && !harnessCatalog[account.provider].reportsLimits;
 
 /** An account that answered with nothing to show or act on: it is named in one line under the table instead of taking a row. */
 const silent = (account: LimitAccount) =>
-  (account.status === "available" || account.status === "unavailable") &&
-  !account.windows.length &&
-  !account.credits.length &&
-  !account.report?.resets &&
-  (!account.report?.message || sameAsQuiet(account));
+  (account.status === "available" || account.status === "unavailable") && !account.windows.length && !account.credits.length && !account.report?.resets && !account.report?.message;
 
 /**
  * Every account's limits in one table, the model chip's table at the page's width: accounts with amounts first, those
@@ -89,7 +88,7 @@ const silent = (account: LimitAccount) =>
  * report's details and the account's own actions.
  */
 export function ProviderUsageOverview({ active }: { active: boolean }) {
-  const { accounts, memory } = useLimitAccounts(active);
+  const { accounts, quiet: catalogLinks, memory } = useLimitAccounts(active);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!active) return;
@@ -107,16 +106,18 @@ export function ProviderUsageOverview({ active }: { active: boolean }) {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
-  const openUsage = (account: LimitAccount) => {
-    if (!account.report) return;
-    returning.current = account.refresh;
-    window.openorc.openExternal(account.report.accountUrl);
+  const openUsage: OpenUsage = (url, refresh) => {
+    returning.current = refresh ?? null;
+    window.openorc.openExternal(url);
   };
   const rows = usageRows(accounts, LAYOUT);
   const rowsOf = (account: LimitAccount) => rows.filter((row) => row.account === account);
   const rank = (account: LimitAccount) => (account.status === "loading" || rowsOf(account).some((row) => row.cells.length > 0) ? 0 : 1);
   const listed = accounts.filter((account) => !silent(account)).sort((a, b) => rank(a) - rank(b));
-  const quiet = accounts.filter(silent);
+  const quiet: QuietAccount[] = [
+    ...catalogLinks,
+    ...accounts.filter(silent).map(({ id, name, provider, tint, report, refresh }) => ({ id, name, provider, tint, url: report?.accountUrl ?? "", refresh })),
+  ];
   return (
     <div className="usage-overview">
       {listed.length > 0 && (
@@ -165,7 +166,7 @@ export function ProviderUsageOverview({ active }: { active: boolean }) {
  * One account's rows: its amounts, or its state where it has none, then the details its first row opens. The details
  * stay mounted while closed, so a reset attempt's outcome survives.
  */
-function AccountRows({ account, rows, now, onOpenUsage }: { account: LimitAccount; rows: UsageRow<LimitAccount>[]; now: number; onOpenUsage: (account: LimitAccount) => void }) {
+function AccountRows({ account, rows, now, onOpenUsage }: { account: LimitAccount; rows: UsageRow<LimitAccount>[]; now: number; onOpenUsage: OpenUsage }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const { report } = account;
@@ -258,7 +259,7 @@ function ResetNote({ resets }: { resets: ResetInventory | undefined }) {
 }
 
 /** What a row opens on: what the report says about itself, the provider's notes and reset options, and the account's own actions. */
-function AccountDetails({ account, report: d, onOpenUsage }: { account: LimitAccount; report: ProviderUsage; onOpenUsage: (account: LimitAccount) => void }) {
+function AccountDetails({ account, report: d, onOpenUsage }: { account: LimitAccount; report: ProviderUsage; onOpenUsage: OpenUsage }) {
   return (
     <div className="limits-details">
       <dl className="limits-facts">
@@ -297,7 +298,7 @@ function AccountDetails({ account, report: d, onOpenUsage }: { account: LimitAcc
           Refresh
         </Button>
         {d.accountUrl && (
-          <Button size="sm" onClick={() => onOpenUsage(account)}>
+          <Button size="sm" onClick={() => onOpenUsage(d.accountUrl, account.refresh)}>
             Open {d.provider === "anthropic-api" ? "Console" : "usage"}
             <ExternalLink size={12} aria-hidden="true" />
           </Button>
@@ -308,7 +309,7 @@ function AccountDetails({ account, report: d, onOpenUsage }: { account: LimitAcc
 }
 
 /** The agents that report no limits, in one line: each opens its provider's own usage page. */
-function QuietAccounts({ accounts, onOpenUsage }: { accounts: LimitAccount[]; onOpenUsage: (account: LimitAccount) => void }) {
+function QuietAccounts({ accounts, onOpenUsage }: { accounts: QuietAccount[]; onOpenUsage: OpenUsage }) {
   const labelId = useId();
   return (
     <div className="limits-quiet">
@@ -316,7 +317,14 @@ function QuietAccounts({ accounts, onOpenUsage }: { accounts: LimitAccount[]; on
       <ul aria-labelledby={labelId}>
         {accounts.map((account) => (
           <li key={account.id}>
-            <TextButton tone="muted" className="limits-quiet-account" disabled={!account.report?.accountUrl} aria-label={`Open ${account.name} usage`} onClick={() => onOpenUsage(account)}>
+            <TextButton
+              tone="muted"
+              className="limits-quiet-account"
+              data-usage-provider={account.provider}
+              disabled={!account.url}
+              aria-label={`Open ${account.name} usage`}
+              onClick={() => onOpenUsage(account.url, account.refresh)}
+            >
               <HarnessLogo id={account.provider === "anthropic-api" ? "claude" : account.provider} size={14} tint={account.tint} className="shrink-0" />
               {account.name}
               <ExternalLink size={12} aria-hidden="true" />

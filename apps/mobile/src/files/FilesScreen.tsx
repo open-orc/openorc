@@ -1,7 +1,7 @@
 import { panelToolLabels, relativeTime } from "@openorc/client";
 import { placeOf, type FileEntry } from "@openorc/protocol";
 import { useState } from "react";
-import { ScrollView, TextInput, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useRpc } from "../client";
 import { PanelHeader, usePanelNav, usePanelParams } from "../panel/host";
 import { ChevronRight, FilePlain, Folder, Search } from "../generated/icons";
@@ -9,7 +9,7 @@ import { cn } from "../ui/cn";
 import { ListPressable } from "../ui/ListPressable";
 import { Measure } from "../ui/pane";
 import { WorkingMark } from "../ui/StateMark";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { FilesNotice, readAt } from "./FilesNotice";
 import { useFilesSource, useFolder, useNames, useSavedAt, type FilesSourceNow, type FolderView, type Read } from "./files-source";
 import { parentPlace, placeName } from "./thread-files";
@@ -80,7 +80,7 @@ function SearchField({ query, onChange }: { query: string; onChange: (query: str
         placeholder="Search files…"
         placeholderTextColorClassName="accent-ink-4"
         accessibilityLabel="Search files"
-        className="min-w-0 flex-1 p-0 font-sans text-md text-ink"
+        className="min-w-0 flex-1 p-0 text-md text-ink"
       />
     </View>
   );
