@@ -349,10 +349,7 @@ export class CodexAdapter {
       close: () => stopProcess(proc),
       canStopSubagent: (id) => subagents.canStop(id),
       stopSubagent: (id, reason) => subagents.stop(id, reason),
-      send: async (text, attachments) => {
-        await startup;
-        await startTurn(text, attachments);
-      },
+      send: (text, attachments) => startup.then(() => startTurn(text, attachments)),
       applySettings: async ({ model, effort, fastMode }) => {
         if (!threadId) throw new Error("Codex has no thread yet.");
         if (activeTurnId || compaction) throw new Error("Wait for the current turn to finish before changing its settings.");

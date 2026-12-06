@@ -68,7 +68,6 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
   const listeners = new Map<string, Set<() => void>>();
   const retrying = new WeakSet<Outgoing<D>>();
   const memoryOnly = new WeakSet<Outgoing<D>>();
-  const served = new Map<string, OutboxActions[]>();
   const notify = (key: string) => listeners.get(key)?.forEach((listener) => listener());
   const read = (key: string) => {
     if (!lists.has(key)) lists.set(key, store?.read(key) ?? NONE);
@@ -149,12 +148,22 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
         notify(key);
       }
     },
+    ...composerActions(store, (key, id) => {
+      if (store?.subscribe) refresh(key);
+      return read(key).find((each) => each.id === id);
+    }),
+  };
+}
+
+/** Recovery is served by the newest mounted composer for the scope. Check ownership again once the window holds the lock. */
+function composerActions<D>(store: OutboxStore<D> | undefined, find: (key: string, id: string) => Outgoing<D> | undefined): Pick<Outbox<D>, "recover" | "serve" | "edit" | "retry"> {
+  const served = new Map<string, OutboxActions[]>();
+  return {
     recover(key, id, action) {
       const owner = served.get(key)?.at(-1);
       const take = async () => {
         if (!owner || !served.get(key)?.includes(owner)) return;
-        if (store?.subscribe) refresh(key);
-        const message = read(key).find((each) => each.id === id);
+        const message = find(key, id);
         if (message?.error !== undefined) await action(message);
       };
       if (store?.exclusive) store.exclusive(key, id, take);

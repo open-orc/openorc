@@ -421,18 +421,8 @@ export function WorkTranscript({ blocks, live = false, onFork, reveal, ...props 
   const topNotes = useTopNotes();
   // A message sent while a call runs is read once that call ends: until then the newest turn has nothing of its own.
   const liveId = live ? lastRecordedTurn(turns) : undefined;
-  const carried = useMemo(
-    () =>
-      liveId
-        ? turns
-            .slice(
-              0,
-              turns.findIndex((turn) => turn.id === liveId),
-            )
-            .flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done))
-        : [],
-    [liveId, turns],
-  );
+  const liveIndex = liveId ? turns.findIndex((turn) => turn.id === liveId) : -1;
+  const carried = useMemo(() => turns.slice(0, Math.max(0, liveIndex)).flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done)), [turns, liveIndex]);
   // A fork carries the conversation and its session up to now, never from an earlier message, so it is offered only at the
   // latest message. While Claude works, both stop at the message that started its turn; other agents fork between turns.
   const forkTurn = onFork ? turns.findLastIndex((turn) => turn.blocks.some((block) => block.kind === "message" && block.role === "user")) : -1;
