@@ -64,6 +64,14 @@ export function percentLeft(window: AllowanceWindow): number | null {
   return window.usedPercent === null ? null : 100 - window.usedPercent;
 }
 
+/** Codex names its own bucket and plan before each window ("codex · pro · 5-hour window"); the card names both already. */
+export function windowLabel(label: string, provider: ProviderUsage["provider"], plan: string | null): string {
+  const named = new Set([provider, plan?.toLowerCase()]);
+  const parts = label.split(" · ");
+  const first = parts.findIndex((part) => !named.has(part.toLowerCase()));
+  return first > 0 ? parts.slice(first).join(" · ") : label;
+}
+
 const WEEK = /7-day|week/i;
 
 /** A week-long limit that covers one model only, such as Claude's "7-day window · Opus". */
@@ -78,13 +86,18 @@ export function weeklyWindow(windows: AllowanceWindow[]): AllowanceWindow | null
   return weekly.find((window) => !singleModel(window)) ?? weekly[0] ?? null;
 }
 
+/** The model a week-long limit covers alone, such as "Opus" for Claude's "7-day window · Opus"; null for any other limit. */
+export function limitModel(window: AllowanceWindow): string | null {
+  return singleModel(window) ? (/ · (.+)$/.exec(window.label)?.[1] ?? null) : null;
+}
+
 /** The limit of the given model alone, such as Claude's "7-day window · Fable" for claude-fable-5-2. */
 export function modelWindow(windows: AllowanceWindow[], model: string): AllowanceWindow | null {
   const id = model.toLowerCase();
   return (
     windows.find((window) => {
-      const name = singleModel(window) ? / · (.+)$/.exec(window.label)?.[1] : undefined;
-      return name !== undefined && id.includes(name.toLowerCase());
+      const name = limitModel(window);
+      return name !== null && id.includes(name.toLowerCase());
     }) ?? null
   );
 }

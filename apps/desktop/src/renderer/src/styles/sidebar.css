@@ -10,11 +10,7 @@
   flex-direction: column;
   width: var(--width-sidebar);
   overflow: hidden;
-  background: var(--sidebar);
-}
-/* Over the window's blur the sidebar lets the tinted shell show through. */
-html[data-transparent-shell="true"] .app-shell .workspace-navigation {
-  background: none;
+  background: var(--sidebar-fill, var(--sidebar));
 }
 /* Hidden, nothing of it stays; the first header beside it clears the traffic lights instead. */
 .app-shell .workspace-navigation[data-open="false"] {
@@ -501,7 +497,7 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   margin-top: 10px;
 }
 /* A project's label keeps More and New thread at its end, shown on hover and focus in place of its count,
-   the pen centred on the line the counts and row marks share. */
+   the plus centred on the line the counts and row marks share. */
 /* The label and New thread share one cell, New thread over the label's end. */
 .sidebar-project-head {
   display: grid;
@@ -633,6 +629,21 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A title being renamed is a field in its place. The field's box hangs 6px ahead of the words, so they stay where
+   the title read, and ends 4px inside the row, as far as it sits from the row's top and bottom. */
+.thread-preview-title[data-renaming] {
+  margin: 0 -4px 0 -6px;
+  overflow: visible;
+}
+.thread-preview-title input {
+  display: block;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--surface-2);
 }
 /* A row's state leads it, where a sub thread's branch ends. Every row keeps the 16px slot, so states share one
    column and titles one line, a sub thread's 24px in from the thread above. */
@@ -1019,25 +1030,71 @@ button.browser-empty:hover,
   pointer-events: none;
 }
 
-/* At 900px and narrower the sidebar floats over the work column: an opaque tile with the one
-   soft shadow the app keeps, since tile over tile has no fill step to lean on. */
+/* The overlay and its cutout share one opening animation. Keep its progress across the compact breakpoint. */
+@property --sidebar-open-fraction {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  html[data-transparent-sidebar="true"] body:has(.app-shell > .workspace-navigation),
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation) {
+    background: transparent;
+  }
+  html[data-transparent-sidebar="true"] .app-shell > .work-row {
+    background: var(--bg);
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="false"]) {
+    --sidebar-open-fraction: 0;
+  }
+  html[data-transparent-sidebar="true"] .app-shell:has(> .workspace-navigation[data-open="true"]) {
+    transition: --sidebar-open-fraction var(--duration-arrive) var(--ease-out);
+  }
+  html[data-transparent-sidebar="true"] .workspace-navigation {
+    --sidebar-fill: color-mix(in srgb, var(--sidebar) var(--sidebar-tint, 57%), transparent);
+    --navigation-hover: color-mix(in srgb, var(--ink) 6%, transparent);
+    --surface-2: color-mix(in srgb, var(--ink) 7%, transparent);
+    --surface-3: color-mix(in srgb, var(--ink) 11%, transparent);
+    --current-row-fill: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  html[data-transparent-sidebar="true"] .sidebar-shell::after {
+    opacity: 0.46;
+  }
+}
+
+/* At compact widths the sidebar floats over the work column. */
 @media (max-width: 900px) {
+  .app-shell {
+    --sidebar-overlay-width: min(var(--width-sidebar), calc(100vw - 40px));
+  }
   .app-shell .resize-handle[data-edge="sidebar"],
   .app-shell .sidebar-shell::after {
     display: none;
   }
-  .app-shell .workspace-navigation,
-  html[data-transparent-shell="true"] .app-shell .workspace-navigation {
+  .app-shell .workspace-navigation {
     position: absolute;
     inset: 0 auto 0 0;
     z-index: 30;
-    max-width: calc(100vw - 40px);
+    max-width: var(--sidebar-overlay-width);
     height: 100%;
-    background: var(--sidebar);
     box-shadow: var(--shadow-overlay);
   }
   .app-shell .workspace-navigation[data-open="false"] {
     visibility: hidden;
+    transition: none;
+  }
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    html[data-transparent-sidebar="true"] .app-shell {
+      --sidebar-visible-width: calc(var(--sidebar-overlay-width) * var(--sidebar-open-fraction));
+    }
+    html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] {
+      width: var(--sidebar-visible-width);
+      transition: none;
+    }
+    html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] ~ .work-row {
+      clip-path: inset(0 0 0 var(--sidebar-visible-width));
+    }
   }
   /* Native drag regions ignore stacking and resolve in document order, so the work row's header,
      which comes after the sidebar, would turn the floating sidebar's corner into window drag.

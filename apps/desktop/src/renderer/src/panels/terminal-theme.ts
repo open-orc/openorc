@@ -1,3 +1,4 @@
+import { openorcGround } from "@openorc/client/theme";
 import type { ITheme } from "@xterm/xterm";
 import { toHex } from "../lib/color";
 
@@ -14,7 +15,7 @@ type Tokens = Pick<CSSStyleDeclaration, "getPropertyValue">;
 export function terminalTheme(tokens: Tokens, dark: boolean): ITheme {
   const token = (name: string, fallback: string): string => toHex(tokens.getPropertyValue(name).trim()) ?? fallback;
   const ink = token("--ink", dark ? "#e6e6e6" : "#0d0d0d");
-  const background = token("--bg", dark ? "#1a1a1a" : "#ffffff");
+  const background = token("--bg", dark ? openorcGround.dark : "#ffffff");
   const red = token("--bad", dark ? "#d06557" : "#aa4538");
   const green = token("--ok", dark ? "#22975d" : "#157447");
   const yellow = token("--warn", dark ? "#a47f29" : "#8b5c0a");

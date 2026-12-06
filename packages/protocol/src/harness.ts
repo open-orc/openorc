@@ -44,6 +44,8 @@ export interface HarnessCatalogEntry {
   loginCommand: string;
   /** Where the account's allowance is shown. */
   accountUsageUrl: string;
+  /** Whether its CLI reports the account's limits. Where it does not, a read of its usage has nothing to wait for or to fail at. */
+  reportsLimits: boolean;
   /** What Fast mode costs on this harness, shown beside the toggle. */
   fastModeHint: string;
   /** Whether the memory extractor can drive this harness for one-shot distillation prompts. */
@@ -76,6 +78,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://fx.sh/docs",
     loginCommand: "fx login",
     accountUsageUrl: "https://fx.sh/docs/using-fx/usage-and-costs",
+    reportsLimits: true,
     fastModeHint: "OpenOrc does not expose fx's Fast or Ultra controls yet.",
     distillation: false,
     textGeneration: false,
@@ -94,6 +97,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://antigravity.google/docs/getting-started?tab=cli",
     loginCommand: "agy acp --login",
     accountUsageUrl: "https://antigravity.google/docs/plans",
+    reportsLimits: true,
     fastModeHint: "Antigravity does not expose a separate Fast mode control.",
     distillation: false,
     textGeneration: false,
@@ -112,6 +116,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://pi.dev",
     loginCommand: "pi",
     accountUsageUrl: "https://pi.dev/docs/providers",
+    reportsLimits: false,
     fastModeHint: "Pi does not expose a separate Fast mode control.",
     distillation: false,
     textGeneration: false,
@@ -130,6 +135,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://developers.openai.com/codex/cli",
     loginCommand: "codex login",
     accountUsageUrl: "https://chatgpt.com/codex/settings/usage",
+    reportsLimits: true,
     fastModeHint: "Higher credit usage · subject to account availability.",
     distillation: true,
     textGeneration: true,
@@ -148,6 +154,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://code.claude.com/docs/en/setup",
     loginCommand: "claude auth login",
     accountUsageUrl: "https://claude.ai/settings/usage",
+    reportsLimits: true,
     fastModeHint: "Higher cost · requires paid usage credits and account access.",
     distillation: true,
     textGeneration: true,
@@ -167,6 +174,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://opencode.ai/docs/",
     loginCommand: "opencode auth login",
     accountUsageUrl: "https://opencode.ai/docs/providers/",
+    reportsLimits: false,
     fastModeHint: "OpenOrc does not expose a separate Fast mode control for OpenCode.",
     distillation: false,
     textGeneration: true,
@@ -186,6 +194,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://omp.sh",
     loginCommand: "omp login",
     accountUsageUrl: "https://omp.sh/docs/providers",
+    reportsLimits: false,
     fastModeHint: "OpenOrc does not expose a separate Fast mode control for Oh My Pi.",
     distillation: false,
     textGeneration: true,
@@ -204,6 +213,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://cursor.com/docs/cli/installation",
     loginCommand: "cursor-agent login",
     accountUsageUrl: "https://cursor.com/dashboard",
+    reportsLimits: false,
     fastModeHint: "Choose a model variant in Cursor's model list. There is no separate Fast mode control.",
     distillation: false,
     textGeneration: false,

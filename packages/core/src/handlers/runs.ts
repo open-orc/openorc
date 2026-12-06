@@ -41,7 +41,18 @@ export function createRunsHandlers({
       if (claudeAccountId) throw new Error("A task goes on with the Claude account it ran on.");
       const { task } = taskAndProject(db, taskId);
       const images = await new AttachmentService(dataDir).forTask(task.spec ?? "");
-      return threadService.startTaskInThread(taskId, workspaceMode, images, { agent, model, effort, fastMode, attachments, mode, permissionMode, prompt, fresh: resume === false });
+      return threadService.startTaskInThread(taskId, workspaceMode, images, {
+        agent,
+        model,
+        effort,
+        fastMode,
+        attachments,
+        mode,
+        permissionMode,
+        prompt,
+        promptMessageId: messageId,
+        fresh: resume === false,
+      });
     },
     "runs.send": async ({ runId, text, attachments, messageId }) => {
       await threadService.sendToRun(runId, text, attachments, messageId);

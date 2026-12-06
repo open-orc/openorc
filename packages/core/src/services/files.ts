@@ -14,6 +14,7 @@ import {
   type FindQuery,
   type FindResult,
   type FormatResult,
+  type SignedFileUrl,
 } from "@openorc/protocol";
 import type { ConversationFolder } from "./conversation-folder.js";
 import { EditorService } from "../editor/service.js";
@@ -202,6 +203,7 @@ function utf8(bytes: Buffer): string | null {
 /** A conversation's files as the editor sees them: listed for @ mentions, read with a version, and saved only while still as read. */
 export class FileService {
   readonly intelligence: EditorService;
+
   /** Listings by folder root, kept for half a minute, so two conversations in one folder, or two searches at once, share one. */
   private readonly listings = new Map<string, { at: number; listing: Promise<Listing> }>();
   /** What the editor saved per folder root, newest last. A turn start reads it to credit changes between turns to the user. */
@@ -213,6 +215,11 @@ export class FileService {
 
   constructor(private readonly deps: FileServiceDependencies) {
     this.intelligence = new EditorService(deps.intelligence ?? null);
+  }
+
+  /** The URL the window loads a file's bytes from. `version` changes when the bytes do. */
+  viewerUrl(absolutePath: string, version: string): SignedFileUrl {
+    return signFileUrl(this.deps.fileKey, absolutePath, version);
   }
 
   /**
@@ -236,7 +243,7 @@ export class FileService {
         absolutePath: target,
         size: stat.size,
         ...media,
-        url: signFileUrl(this.deps.fileKey, target, `${stat.mtimeMs}-${stat.size}`),
+        url: this.viewerUrl(target, `${stat.mtimeMs}-${stat.size}`),
       });
       const known = fileMedia(target);
       if (known) return binary(known);

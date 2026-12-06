@@ -3,7 +3,6 @@ import Animated from "react-native-reanimated";
 import { motion } from "../generated/tokens";
 import { ease } from "../ui/motion";
 import { useReducedMotion } from "../ui/reduced-motion";
-import type { HomeTab } from "./BottomBar";
 
 /** The tab left fades out quickly; the tab chosen rises in once the last is nearly gone, so two lists never read over each other. */
 const LEAVE = motion.duration.quick;
@@ -15,7 +14,7 @@ function pace(still: boolean, visible: boolean) {
 }
 
 /** One tab's layer. A layer built after Home first showed starts out of view, so even a first visit rises in. */
-function Layer({ shown, built, children }: { shown: boolean; built: boolean; children: ReactNode }) {
+function Layer({ shown, built, drawer, children }: { shown: boolean; built: boolean; drawer: boolean; children: ReactNode }) {
   const still = useReducedMotion();
   const [placed, setPlaced] = useState(built);
   useEffect(() => {
@@ -28,10 +27,10 @@ function Layer({ shown, built, children }: { shown: boolean; built: boolean; chi
       pointerEvents={shown ? "auto" : "none"}
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
-      className="absolute inset-0"
+      className={drawer ? "absolute inset-0 bg-bg" : "absolute inset-0"}
       style={{
         opacity: visible ? 1 : 0,
-        transform: [{ translateY: visible ? 0 : motion.arrive.rise }],
+        transform: drawer ? [{ translateX: visible || still ? 0 : "-100%" }] : [{ translateY: visible ? 0 : motion.arrive.rise }],
         transitionProperty: ["opacity", "transform"],
         ...pace(still, visible),
         transitionTimingFunction: ease.out,
@@ -47,13 +46,13 @@ function Layer({ shown, built, children }: { shown: boolean; built: boolean; chi
  * once it has shown, so coming back to it keeps where its list was scrolled; one not yet visited is not built. A hidden
  * layer takes no touches, and VoiceOver skips it.
  */
-export function TabLayers({ tab, render }: { tab: HomeTab; render: (tab: HomeTab) => ReactNode }) {
-  const [seen, setSeen] = useState<readonly HomeTab[]>([tab]);
+export function TabLayers<T extends string>({ tab, render, drawer }: { tab: T; drawer?: T; render: (tab: T) => ReactNode }) {
+  const [seen, setSeen] = useState<readonly T[]>([tab]);
   if (!seen.includes(tab)) setSeen([...seen, tab]);
   return (
     <>
       {seen.map((each, index) => (
-        <Layer key={each} shown={each === tab} built={index === 0}>
+        <Layer key={each} shown={each === tab} built={index === 0} drawer={each === drawer}>
           {render(each)}
         </Layer>
       ))}

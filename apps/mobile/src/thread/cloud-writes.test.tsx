@@ -4,10 +4,13 @@ import type { RpcMethod, ThreadCollaboration } from "@openorc/protocol";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { Composer } from "../composer/Composer";
+import { addToDraft } from "../composer/drafts";
 import { ThreadQueue } from "../composer/ThreadQueue";
 import { useComposer, type ComposerInput } from "../composer/use-composer";
 import { fixtureThreads } from "../home/test-fixtures/threads";
 import type { FakeMac } from "../test-fixtures/fake-mac";
+import { nativeProps } from "../test-fixtures/react-native";
 import { ApprovalCard } from "./cards";
 import { TogetherContext, turnSeen } from "./cloud-together";
 
@@ -19,9 +22,13 @@ vi.mock("../client", async () => {
     mac.calls.push({ method, params });
     return Promise.resolve(null);
   });
-  return mac.phone.module;
+  return { ...mac.phone.module, teamChat: { useChatState: () => ({ data: undefined }) } };
 });
 vi.mock("../composer/use-image-attach", () => ({ useImageAttach: () => ({ uploading: 0, chooseImages: () => undefined }) }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardStickyView: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useKeyboardState: <T,>(select: (state: { isVisible: boolean }) => T) => select({ isVisible: false }),
+}));
 vi.mock("expo-haptics", () => ({ notificationAsync: () => undefined, impactAsync: () => undefined, selectionAsync: () => undefined, NotificationFeedbackType: {}, ImpactFeedbackStyle: {} }));
 vi.mock("expo-router", () => ({ router: { push: () => undefined } }));
 vi.mock("./Markdown", () => ({ Markdown: ({ text }: { text: string }) => createElement("div", null, text) }));
@@ -50,6 +57,7 @@ const together = (facts: Partial<ThreadCollaboration>): ThreadCollaboration => (
 const runId = "hosted:t1";
 const input = (state: ThreadCollaboration): ComposerInput => ({
   threadId: "t1",
+  queued: [],
   request: {
     target: { kind: "thread", threadId: "t1" },
     working: true,
@@ -76,6 +84,29 @@ it("stops the turn it saw running in a cloud thread, by its id", async () => {
   const composer = renderHook(() => useComposer(input(together({}))), { wrapper: mac.phone!.wrapper });
   await act(async () => composer.result.current.stop());
   expect(mac.calls).toEqual([{ method: "runs.interrupt", params: { runId, expectedTurnId: "turn-7" } }]);
+});
+
+it("keeps a running conversation compact when reopened with or without a draft", () => {
+  const thread = { ...fixtureThreads[0]!, id: "running-draft" };
+  function RunningConversation() {
+    const settings = mac.phone!.module.client.useConversationSettings({ thread, activeRun: undefined });
+    return <Composer {...input(together({}))} thread={thread} queued={[]} settings={settings} generatingImage={false} onLayout={() => undefined} />;
+  }
+  const open = () => render(<RunningConversation />, { wrapper: mac.phone!.wrapper });
+  const empty = open();
+  const hint = "Say it during this turn…";
+  expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(nativeProps.get(screen.getByText(hint))).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true, "aria-hidden": true });
+  expect(nativeProps.get(screen.getByLabelText("Message"))?.placeholder).toBe(hint);
+  expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
+  empty.unmount();
+  addToDraft(thread.id, "Check the remaining edits");
+  open();
+  expect(screen.queryByText(hint)).toBeNull();
+  expect(screen.getByLabelText("Message").textContent).toBe("Check the remaining edits");
+  expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
 });
 
 it("sends into the running turn it saw by naming it, through the same send as on the Mac", async () => {
@@ -147,7 +178,7 @@ it("sends a waiting message now into the running turn it saw, in a cloud thread 
   const queued = [{ id: "q1", text: "And the footer too", attachments: [], queuedAt: 1 }];
   render(
     <TogetherContext.Provider value={together({})}>
-      <ThreadQueue thread={thread} queued={queued} canSteer typing={false} onSent={() => undefined} />
+      <ThreadQueue thread={thread} queued={queued} arriving={false} canSteer typing={false} onSent={() => undefined} />
     </TogetherContext.Provider>,
     { wrapper: mac.phone!.wrapper },
   );

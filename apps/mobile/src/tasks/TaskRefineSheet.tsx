@@ -1,14 +1,14 @@
 import { commentRecipientKey } from "@openorc/protocol";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, TextInput, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useRpcMutation } from "../client";
 import { Field, SheetPill } from "../changes/SheetParts";
 import { HarnessLogo } from "../ui/HarnessLogo";
 import { haptic } from "../ui/haptics";
 import { SheetHeader } from "../ui/SheetHeader";
 import { useSheetBottom } from "../ui/sheet-bottom";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { PillMenu } from "./TaskProperties";
 import { useRefiners } from "./use-task-refine";
 
@@ -62,7 +62,7 @@ export function TaskRefineSheet() {
               maxLength={4000}
               placeholder="What should change? Optional"
               accessibilityLabel="What should change?"
-              className="px-4 py-3 font-sans text-md leading-5 text-ink"
+              className="px-4 py-3 text-md leading-5 text-ink"
               placeholderTextColorClassName="accent-ink-4"
               style={{ maxHeight: INSTRUCTION_MAX + 24 }}
             />

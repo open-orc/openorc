@@ -1,3 +1,4 @@
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { harnessIds, harnessName, isHarnessId, type HarnessId, type UsageHistory, type UsageTotals } from "@openorc/protocol";
 import { HarnessLogo } from "../components/HarnessLogo";
@@ -31,6 +32,9 @@ const views = [
   { value: "limits", label: "Limits" },
 ] satisfies { value: UsageView; label: string }[];
 
+/** Every account's limits, as the Limits table and the model chip's meter read them. */
+const LIMITS = ["providers.usage"];
+
 export function UsageDashboard({ active }: { active: boolean }) {
   const route = useRouter((state) => state.route);
   const provider = route.view === "settings" && route.section === "usage" ? route.provider : undefined;
@@ -43,6 +47,8 @@ export function UsageDashboard({ active }: { active: boolean }) {
     if (active && provider) setView("limits");
   }, [active, provider]);
   const boundaries = useMemo(() => usageBoundaries(period, now), [period, now]);
+  const queryClient = useQueryClient();
+  const readingLimits = useIsFetching({ queryKey: LIMITS }) > 0;
   const query = useRpc("usage.history", { boundaries, ...(agent ? { agent } : {}) }, { enabled: active && view !== "limits", placeholderData: (previous) => previous });
   // Re-entering Usage or a manual refresh includes activity since the last visit.
   useEffect(() => {
@@ -67,13 +73,15 @@ export function UsageDashboard({ active }: { active: boolean }) {
         )}
         <div className="usage-dashboard-views">
           <Segmented label="Usage view" size="sm" value={view} options={views} onChange={(value) => swapInPlace("usage-view", () => setView(value))} />
-          {view !== "limits" && (
-            <Tooltip label="Refresh usage">
-              <IconButton aria-label="Refresh usage" disabled={query.isFetching} onClick={() => setNow(Date.now())}>
-                <RefreshCw size={16} />
-              </IconButton>
-            </Tooltip>
-          )}
+          <Tooltip label="Refresh usage">
+            <IconButton
+              aria-label="Refresh usage"
+              disabled={view === "limits" ? readingLimits : query.isFetching}
+              onClick={() => (view === "limits" ? void queryClient.invalidateQueries({ queryKey: LIMITS }) : setNow(Date.now()))}
+            >
+              <RefreshCw size={16} />
+            </IconButton>
+          </Tooltip>
         </div>
       </div>
       <div className="usage-dashboard-content" hidden={view !== "limits"}>

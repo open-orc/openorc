@@ -5,7 +5,7 @@ import { menuItem, menuItemDanger, menuPopup, menuSeparator } from "./menu";
 import { Button, Checkbox, Dialog, Field, Input, TextButton } from "./ui";
 import { CoversPreview } from "../lib/browser-preview";
 import { cn } from "../lib/cn";
-import { VIEW_NAME_LIMIT, suggestedViewName, type PullRequestListState, type PullRequestView } from "../lib/pull-requests";
+import { VIEW_NAME_LIMIT, builtInViews, suggestedViewName, type PullRequestListState, type PullRequestView } from "../lib/pull-requests";
 import { floatingGround } from "../lib/use-anchor-ground";
 
 /** Names a new view, starting from who and what the list is narrowed to. Saving under a name in use replaces that view. */
@@ -50,8 +50,9 @@ function DefaultStar() {
 
 /**
  * The title's view switcher, as in "Pull requests / ★ Bug squad": the built-in views and yours, the one showing
- * checked, the default starred. Its menu saves the list as a new view, makes the view showing the one the page opens
- * with, and deletes a view of yours. A list whose filters left its view says so beside the name.
+ * checked, the default starred. The view of every pull request is the page itself, so its title is "Pull requests"
+ * alone. Its menu saves the list as a new view, makes the view showing the one the page opens with, and deletes a view
+ * of yours. A list whose filters left its view says so beside the name.
  */
 export function PullRequestViewMenu({
   views,
@@ -76,6 +77,7 @@ export function PullRequestViewMenu({
   const builtIn = views.filter((view) => view.builtIn);
   const yours = views.filter((view) => !view.builtIn);
   const isDefault = shown.id === defaultId;
+  const everything = shown.id === builtInViews[0]!.id;
   const row = (view: PullRequestView) => (
     <Menu.RadioItem key={view.id} value={view.id} className={menuItem} closeOnClick>
       <Check size={13} className={cn("shrink-0 text-transparent", !edited && view.id === shown.id && "text-ink")} />
@@ -85,14 +87,18 @@ export function PullRequestViewMenu({
   );
   return (
     <span className="pull-crumbs">
-      <span className="pull-crumb-root">Pull requests</span>
-      <span aria-hidden="true" className="title-crumb-divider">
-        /
-      </span>
+      {everything ? null : (
+        <>
+          <span className="pull-crumb-root">Pull requests</span>
+          <span aria-hidden="true" className="title-crumb-divider">
+            /
+          </span>
+        </>
+      )}
       <Menu.Root>
         <Menu.Trigger className="pull-crumb no-drag" aria-label={`View: ${shown.name}${isDefault ? ", default" : ""}${edited ? ", edited" : ""}`}>
           {isDefault ? <DefaultStar /> : null}
-          <span className="min-w-0 truncate">{shown.name}</span>
+          <span className="min-w-0 truncate">{everything ? "Pull requests" : shown.name}</span>
           <ChevronDown size={13} className="shrink-0 text-ink-4" />
         </Menu.Trigger>
         <Menu.Portal>

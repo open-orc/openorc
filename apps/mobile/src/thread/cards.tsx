@@ -1,7 +1,7 @@
 import { activityIdOf, approvalDetail, approvalSummary, type Block, isImageGeneration, type Question, readQuestions } from "@openorc/client";
 import { harnessShortName, hostedThreadOf, isHarnessId } from "@openorc/protocol";
 import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
-import { Pressable, TextInput, useWindowDimensions, View, type FocusEvent, type HostInstance, type LayoutChangeEvent } from "react-native";
+import { Pressable, useWindowDimensions, View, type FocusEvent, type HostInstance, type LayoutChangeEvent } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { client, cloudAlerts, shownMacId, useRpcMutation } from "../client";
 import { AlertCircle, Check, Hammer, Image as ImageIcon, Terminal, X } from "../generated/icons";
@@ -13,7 +13,7 @@ import { HarnessLogo } from "../ui/HarnessLogo";
 import { useColors } from "../ui/mode";
 import { arrive, confirm, ease } from "../ui/motion";
 import { WorkingMark } from "../ui/StateMark";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { ImageTile } from "./images";
 import { ActivityRow } from "./tools";
 import { useVoice } from "./voices";
@@ -343,7 +343,7 @@ export function QuestionCard({ block, runId }: { block: ApprovalBlock; runId: st
                 onChangeText={(value) => setOther((state) => ({ ...state, [q.key]: value }))}
                 onSubmitEditing={submit}
                 returnKeyType="send"
-                className="min-h-touch rounded-lg bg-key px-3 font-sans text-base text-ink"
+                className="min-h-touch rounded-lg bg-key px-3 text-base text-ink"
                 placeholderTextColorClassName="accent-ink-4"
               />
             ) : null}

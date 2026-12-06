@@ -11,10 +11,16 @@ import type { DictationNoticeKind, DictationPhase } from "./dictation";
 import { DictationMeter, DictationTime } from "./DictationMeter";
 
 /** The composer's microphone at rest, beside send: a quiet glyph of the bar's own, as attach is. */
-export function DictationKey({ onPress }: { onPress: () => void }) {
+export function DictationKey({ onPress, phone = false }: { onPress: () => void; phone?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Dictate" onPress={onPress} hitSlop={8} className="h-control-sm w-7 items-center justify-center rounded-full active:bg-surface-2">
-      <Mic size={16} className="text-ink-4" />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Dictate"
+      onPress={onPress}
+      hitSlop={phone ? 0 : 8}
+      className={cn("items-center justify-center rounded-full active:bg-surface-2", phone ? "size-touch" : "h-control-sm w-7")}
+    >
+      <Mic size={phone ? 22 : 16} className={phone ? "text-ink" : "text-ink-4"} />
     </Pressable>
   );
 }

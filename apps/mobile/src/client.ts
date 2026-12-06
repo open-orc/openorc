@@ -31,6 +31,7 @@ import { followMac } from "./cloud/follow-mac";
 import { CloudAlerts } from "./cloud/cloud-alerts";
 import { cloudKeys, keptIn, keychainVault } from "./cloud/native";
 import { knowCloudSender } from "./notifications/on-screen";
+import { forgetPhoneMember, rememberPhoneMember, reconcilePhoneOutbox } from "./composer/outbox";
 import { PhoneCloud } from "./cloud/phone-cloud";
 import { DEVICE } from "./device";
 import { RoutedConnection } from "./cloud/routed-connection";
@@ -75,7 +76,13 @@ export const link = new ConnectionManager({
  */
 export const cloud = new PhoneCloud({
   vault: keychainVault,
-  kept: keptIn(kept),
+  kept: {
+    ...keptIn(kept),
+    forget: () => {
+      forgetPhoneMember();
+      keptIn(kept).forget();
+    },
+  },
   fetch,
   connect: liveSocketOf(io),
   push: (push) => routed.cloudPush(push),
@@ -218,6 +225,12 @@ function macProjects() {
   return (client.queryClient.getQueryData<Project[]>(["projects.list", {}]) ?? []).map((project) => ({ id: project.id, name: project.name, remote: project.gitRemote }));
 }
 
+client.queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "spaces.status") return;
+  const status = event.action.data as RpcResults["spaces.status"];
+  if (cloud.holds) rememberPhoneMember(status);
+  reconcilePhoneOutbox(status, shownMacId());
+});
 const holds = () => cloud.holds;
 // Holding a session of its own, the phone reads the cloud itself: it no longer asks the Mac for cloud threads.
 link.connection.askFor(() => (holds() ? PHONE_CAPABILITIES.filter((capability) => capability !== CLOUD_THREADS) : PHONE_CAPABILITIES));
@@ -243,6 +256,7 @@ function heldChanged(): void {
   void cloudAlerts.sync();
   if (holds() === held) return;
   held = holds();
+  client.queryClient.removeQueries({ queryKey: ["spaces.status"] });
   link.connection.renegotiate();
   void client.queryClient.invalidateQueries();
 }

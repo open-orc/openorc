@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { Alert, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRpc, useRpcMutation } from "../client";
@@ -9,7 +9,7 @@ import { SheetPill } from "../changes/SheetParts";
 import { haptic } from "../ui/haptics";
 import { SheetHeader } from "../ui/SheetHeader";
 import { WorkingMark } from "../ui/StateMark";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { descriptionDrafts, taskKey } from "./task-edit";
 
 const back = () => router.back();
@@ -68,7 +68,7 @@ function DescriptionEditor({ id, spec }: { id: string; spec: string | null }) {
           placeholderTextColorClassName="accent-ink-4"
           accessibilityLabel="Task description"
           textAlignVertical="top"
-          className="flex-1 px-4 py-3 font-sans text-lg text-ink"
+          className="flex-1 px-4 py-3 text-lg text-ink"
         />
       </View>
       {update.error ? (

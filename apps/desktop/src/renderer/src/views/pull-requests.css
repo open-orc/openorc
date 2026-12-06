@@ -1,152 +1,10 @@
-/* Pull request rows: rounded two-line rows on the tile with no rules between them. The state's glyph leads, then status
-   as a dot and a word, the size, comments and age, and the move in fixed columns, so each lines up down the page; hover
-   is the fill step. */
-.pull-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.pull-row-item {
-  /* The move's column: wide enough for "Finish review", or Review and the reviewer's key; empty on a row whose move
-     is not the person's. */
-  --pull-move: 188px;
-  position: relative;
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-  padding-right: 12px;
-  border-radius: var(--radius-lg);
-  transition: background-color var(--duration-leave) var(--ease-out);
-}
-.pull-row-item:hover {
-  background: var(--surface-2);
-}
-.pull-row {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 58px;
-  align-items: center;
-  gap: 14px;
-  padding: 9px 0 9px 12px;
-  text-align: left;
-}
-.pull-row-status {
-  display: inline-flex;
-  width: 184px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  font-size: var(--text-sm);
-}
-.pull-row-move {
-  display: flex;
-  width: var(--pull-move);
-  flex-shrink: 0;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.pull-row-reviewer {
-  max-width: 88px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Copy link and open in a new tab: shown on hover or keyboard focus, in the place of the time the row was updated,
-   which is the last column before the move's. */
-.pull-row-actions {
-  position: absolute;
-  top: 50%;
-  right: calc(var(--pull-move) + 24px);
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity var(--duration-leave) var(--ease-out);
-}
-.pull-row-item:hover > .pull-row-actions,
-.pull-row-item:focus-within > .pull-row-actions {
-  opacity: 1;
-}
-.pull-row-item:hover .pull-row-time,
-.pull-row-item:focus-within .pull-row-time {
-  visibility: hidden;
-}
-
-/* As tall as the title's line, so the glyph sits on it. */
-.pull-row-mark {
-  width: 16px;
-  height: 20px;
-  flex-shrink: 0;
-  align-self: flex-start;
-  display: grid;
-  place-items: center;
-}
-
-/* A label after the title: its GitHub color as a dot, then its name, quieter than the title. */
-.pull-label {
-  display: inline-flex;
-  max-width: 128px;
-  align-items: center;
-  gap: 5px;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-.pull-label-dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: var(--radius-pill);
-  background: var(--ink-4);
-}
-
-/* State glyphs in the tones the list has always used: open is ok, merged full ink, closed bad,
-   a draft faint. */
-.pull-glyph-open {
-  color: var(--ok);
-}
-.pull-glyph-draft {
-  color: var(--ink-4);
-}
-.pull-glyph-merged {
-  color: var(--ink);
-}
-.pull-glyph-closed {
-  color: var(--bad);
-}
-.pull-glyph-any {
-  color: var(--ink-3);
-}
-
-/* A person's face: their initial on a soft wash of their own hue, readable in either theme. */
-.pull-face {
-  display: inline-grid;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: var(--radius-pill);
-  background: var(--surface-3);
-  color: var(--ink-2);
-  line-height: 1;
-}
-.pull-faces {
-  display: inline-flex;
-}
-.pull-faces > .pull-face {
-  box-shadow: 0 0 0 1.5px var(--control-fill);
-}
-.pull-faces > .pull-face + .pull-face {
-  margin-left: -5px;
-}
-
-/* The title: "Pull requests / ★ Bug squad", the view's name opening its menu. */
+/* The title: "Pull requests / ★ Bug squad", the view's name opening its menu. Each name stands as far from a slash
+   as the scope before them does. */
 .pull-crumbs {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
 }
 .pull-crumb-root {
   flex-shrink: 0;
@@ -158,7 +16,7 @@
   height: 28px;
   align-items: center;
   gap: 6px;
-  margin-left: -2px;
+  margin-left: -6px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -190,28 +48,28 @@
   min-width: 248px;
 }
 
-/* State tabs on the left of one underlined row, the filter and sort tools on its right. */
+/* State tabs on the left of one underlined row, the filter and sort tools on its right. The row and its line start at
+   the rows' marks and end where their moves do. */
 .pull-toolbar {
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 4px 16px;
-  margin-bottom: 12px;
+  margin: 0 var(--list-bleed) 14px;
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .pull-state-tabs {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  gap: 0 22px;
+  gap: 0 24px;
 }
 .pull-state-tab {
   display: inline-flex;
   height: 40px;
   align-items: center;
-  gap: 7px;
-  padding: 0 1px;
+  gap: 6px;
   color: var(--ink-3);
   font-size: var(--text-base);
   box-shadow: inset 0 -2px 0 transparent;
@@ -236,11 +94,12 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
+/* The last tool's word ends on the row's end; its fill reaches past it. */
 .pull-toolbar-end {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
+  margin: 0 -9px 0 auto;
   padding-bottom: 6px;
 }
 .pull-tool {
@@ -276,7 +135,7 @@
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: 6px;
-  margin: -2px 0 12px;
+  margin: -2px var(--list-bleed) 14px;
 }
 .pull-token {
   display: inline-flex;

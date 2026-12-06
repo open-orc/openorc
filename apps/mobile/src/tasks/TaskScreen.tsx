@@ -2,7 +2,7 @@ import { relativeTime } from "@openorc/client";
 import type { Task, TaskButton } from "@openorc/protocol";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Pressable, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLinkState, useRpc } from "../client";
@@ -13,7 +13,7 @@ import { arrive } from "../ui/motion";
 import { Measure } from "../ui/pane";
 import { useReducedMotion } from "../ui/reduced-motion";
 import { WorkingMark } from "../ui/StateMark";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { holdsSecret, SECRET_SPEC, typedTitle, useTaskEdit, type SaveTask } from "./task-edit";
 import { taskPlace, taskPlaces, type TaskPlace } from "./task-places";
 import { TaskButtons } from "./TaskButtons";
@@ -83,7 +83,7 @@ function TitleField({ title, onSave, onLayout }: { title: string; onSave: (title
       maxLength={200}
       accessibilityLabel="Task title"
       onLayout={(event) => onLayout(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
-      className="p-0 font-sans text-2xl text-ink"
+      className="p-0 text-2xl text-ink"
     />
   );
 }

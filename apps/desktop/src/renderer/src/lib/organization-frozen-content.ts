@@ -1,3 +1,4 @@
+import { reconcileHostedOutbox } from "./outbox";
 import { hostedRunId } from "@openorc/protocol";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { gateIdentity, type OrganizationAccessStore } from "./organization-access-store";
@@ -24,7 +25,8 @@ interface Dependencies {
  * closed is dropped again when access returns, so an organization is always read fresh.
  */
 export function protectOrganizationContent({ gate, queries, runs, navigation, overlays, storage }: Dependencies): () => void {
-  return gate.subscribeProtected((change) => {
+  const stopMembership = gate.subscribeMembership((status, previous) => reconcileHostedOutbox(storage, status, previous));
+  const stopProtection = gate.subscribeProtected((change) => {
     const inventory = navigation.getState().inventory;
     const closed = change.spaceIds.filter((id) => !gate.status(id).allowed);
     const reopened = inventory.filter((space) => space.closed && change.spaceIds.includes(space.id) && !closed.includes(space.id)).map((space) => space.id);
@@ -54,6 +56,10 @@ export function protectOrganizationContent({ gate, queries, runs, navigation, ov
     navigation.getState().close(closed);
     if (standing && closed.includes(standing)) overlays.close();
   });
+  return () => {
+    stopMembership();
+    stopProtection();
+  };
 }
 
 const cloudThreads = (space: SpaceInventory): string[] => [...space.threads.filter((row) => row.owner?.brain === "hosted").map((row) => row.id), ...(space.unavailable ?? []).map((row) => row.id)];

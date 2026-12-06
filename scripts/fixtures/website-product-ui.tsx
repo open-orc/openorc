@@ -891,10 +891,60 @@ function pageStates({ mode, now, project, orclings, patch }: { mode: string; now
         body: "Connect a project, then start a conversation.\n\n- A short welcome\n- One clear next step",
         headSha: "a".repeat(40),
         baseSha: "b".repeat(40),
-        fromFork: false,
+        forkOwner: null,
         viewer: "you",
       };
     if (method === "pulls.diff") return { patch, headSha: "a".repeat(40) };
+    if (method === "pulls.activity")
+      return {
+        commits: [
+          { sha: "c".repeat(40), headline: "Add the welcome screen", author: "rini", committedAt: hours(29) },
+          { sha: "d".repeat(40), headline: "Lead with one clear next step", author: "rini", committedAt: hours(3) },
+        ],
+        comments: [{ id: "comment-1", author: "theo", body: "The second step reads much better now.", createdAt: hours(2) }],
+        reviews: [{ id: "review-1", author: "theo", verdict: "commented", body: "Two small notes on the copy, nothing blocking.", submittedAt: hours(2) }],
+        reviewers: [
+          { login: "theo", verdict: "commented" },
+          { login: "you", verdict: null },
+        ],
+        checks: [
+          { name: "Typecheck and build", workflow: "CI", state: "passed", url: null, durationMs: 128000 },
+          { name: "Tests", workflow: "CI", state: "passed", url: null, durationMs: 214000 },
+          { name: "Lint", workflow: "CI", state: "passed", url: null, durationMs: 41000 },
+        ],
+        mergeable: true,
+        assignees: ["you"],
+        milestone: "Onboarding v2",
+        faces: {},
+        merged: null,
+      };
+    if (method === "pulls.threads")
+      return {
+        threads: [
+          {
+            id: "thread-1",
+            path: "src/Welcome.tsx",
+            line: 8,
+            side: "new",
+            startLine: null,
+            startSide: null,
+            originalLine: 8,
+            outdated: false,
+            resolved: false,
+            comments: [
+              {
+                id: "said-1",
+                author: "theo",
+                body: "Could this say what comes after connecting? People should know a conversation is next.",
+                createdAt: hours(2),
+                url: `${pulls[0]!.url}#discussion_r1`,
+              },
+              { id: "said-2", author: "rini", body: "Good call. I’ll name both steps.", createdAt: hours(1), url: `${pulls[0]!.url}#discussion_r2` },
+            ],
+          },
+        ],
+        faces: {},
+      };
     if (method === "pulls.review.get") return null;
     if (method === "memory.list") return memories;
     if (method === "memory.search") return memories.filter((entry) => entry.title.toLowerCase().includes(String(params.query).toLowerCase()));
