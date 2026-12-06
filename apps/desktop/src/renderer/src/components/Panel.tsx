@@ -5,7 +5,7 @@ import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
 import { useLayout } from "../lib/layout";
 import { useWindowCorner } from "../lib/navigation-column";
 import { newPanelSession, usePanelSessions } from "../lib/panel-tabs";
-import { usePanelCloseTransition } from "../lib/panel-close-transition";
+import { usePanelCloseTransition, type PanelCloseIntent } from "../lib/panel-close-transition";
 import { toolPage, usePanelWorkspace } from "../lib/panel-workspace";
 import { useWindowsControls } from "../lib/window";
 import { panelFileScope, terminalId, type PanelContext } from "./panel-tools";
@@ -102,7 +102,7 @@ export function Panel({ context }: { context: PanelContext }) {
   const windowsControls = useWindowsControls();
   const { scope, session, tab } = workspace;
   const { pane, closeWithStill } = usePanelCloseTransition(open, scope);
-  const closeTab = (id: string, ownsPanel: () => boolean) => {
+  const closeTab = (id: string, { ownsPanel, shouldRestoreFocus }: PanelCloseIntent) => {
     const sessions = usePanelSessions.getState();
     const { tabs } = sessions.sessions[scope] ?? newPanelSession(scope);
     const closed = tabs.find((entry) => entry.id === id);
@@ -113,11 +113,10 @@ export function Panel({ context }: { context: PanelContext }) {
     sessions.close(scope, id);
     const panelIsCurrent = () => ownsPanel() && useLayout.getState().panelOpen;
     if (!panelIsCurrent()) return;
-    const shouldRestoreFocus = () => document.activeElement === document.body || pane.current?.contains(document.activeElement);
     if (tabs.length === 1) {
-      const toggle = shouldRestoreFocus() ? document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]') : null;
+      const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
       useLayout.getState().setPanel(false);
-      toggle?.focus({ preventScroll: true });
+      if (shouldRestoreFocus()) toggle?.focus({ preventScroll: true });
       return;
     }
     if (!shouldRestoreFocus()) return;
@@ -126,7 +125,7 @@ export function Panel({ context }: { context: PanelContext }) {
     });
   };
   const closing = useFileTabClosing(session, {
-    close: (id) => void closeWithStill(id, session.tabs.length === 1, (ownsPanel) => closeTab(id, ownsPanel)),
+    close: (id) => void closeWithStill(id, session.tabs.length === 1, closeTab),
     show: (id) => usePanelSessions.getState().select(scope, id),
   });
   const corner = useWindowCorner();

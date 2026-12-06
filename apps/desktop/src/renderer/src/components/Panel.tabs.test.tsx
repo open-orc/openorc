@@ -56,6 +56,12 @@ function mount() {
   return render(panelFor(thread));
 }
 
+function visit(url: string) {
+  const address = screen.getByRole("textbox", { name: "Preview address" });
+  fireEvent.change(address, { target: { value: url } });
+  fireEvent.submit(address.closest("form")!);
+}
+
 it("opens with a launcher, uses its tab for a tool without browser controls, and keeps clicking the active tab open", async () => {
   mount();
   expect(screen.getAllByRole("tab")).toHaveLength(1);
@@ -166,23 +172,65 @@ it("skips the closing transition when a second tab arrives during capture", asyn
   expect(screen.getByRole("tab", { name: "New tab", selected: true })).toBeTruthy();
 });
 
-it("keeps Message focused when a device tab arrives during the last website tab's capture", async () => {
+it.each(["Message", "closing tab"])("respects focus on the %s when a device tab arrives during the last website tab's capture", async (focused) => {
   const { field } = mountEditor({ value: "Draft" });
   const { container } = mount();
-  const address = screen.getByRole("textbox", { name: "Preview address" });
-  fireEvent.change(address, { target: { value: "https://one.example" } });
-  fireEvent.submit(address.closest("form")!);
+  visit("https://one.example");
   const website = await screen.findByRole("tab", { name: "one.example" });
   const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
   website.focus();
   fireEvent.keyDown(website, { key: "Delete" });
-  fireEvent.click(field);
-  placeCaret(field, 5);
+  if (focused === "Message") {
+    fireEvent.click(field);
+    placeCaret(field, 5);
+  }
   act(() => applyDevicePanelPush({ type: "device.panel", surface: "thread:thread", action: "open", deviceId: "phone", name: "Phone" }));
   await finish();
   await new Promise(requestAnimationFrame);
   expect(screen.getAllByRole("tab")).toEqual([screen.getByRole("tab", { name: "Phone", selected: true })]);
-  expect(document.activeElement).toBe(field);
+  expect(document.activeElement).toBe(focused === "Message" ? field : screen.getByRole("tab"));
+});
+
+it("types into the new tab's address after closing the only website tab and clicking + during capture", async () => {
+  const { container } = mount();
+  visit("https://one.example");
+  const website = await screen.findByRole("tab", { name: "one.example" });
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  website.focus();
+  fireEvent.keyDown(website, { key: "Delete" });
+  const add = screen.getByRole("button", { name: "New tab" });
+  add.focus();
+  fireEvent.click(add);
+  const address = screen.getByRole("textbox", { name: "Preview address" });
+  address.focus();
+  await finish();
+  await new Promise(requestAnimationFrame);
+  // jsdom does not insert printable keys. Send the edit to whichever control actually received the key.
+  const target = document.activeElement!;
+  if (fireEvent.keyDown(target, { key: "q" }) && target instanceof HTMLInputElement) fireEvent.input(target, { target: { value: "q" } });
+  expect(address).toHaveProperty("value", "q");
+  expect(target).toBe(address);
+});
+
+it.each(["before", "during"])("keeps focus on body if Message held focus %s the close and was then blurred", async (when) => {
+  render(<ThreadTools threadId={thread.id} />);
+  const { field } = mountEditor();
+  const { container } = mount();
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  const tab = screen.getByRole("tab");
+  if (when === "before") {
+    placeCaret(field, 0);
+    // Middle-click can close the tab while the composer owns keyboard focus.
+    fireEvent(tab, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  } else {
+    tab.focus();
+    fireEvent.keyDown(tab, { key: "Delete" });
+    placeCaret(field, 0);
+  }
+  act(() => field.blur());
+  await finish();
+  expect(useLayout.getState().panelOpen).toBe(false);
+  expect(document.activeElement).toBe(document.body);
 });
 
 it.each(["body", "composer"])("checks focus again before focusing the surviving tab when the frame finds the %s", async (destination) => {
@@ -196,6 +244,31 @@ it.each(["body", "composer"])("checks focus again before focusing the surviving 
   if (destination === "composer") placeCaret(field, 0);
   await new Promise(requestAnimationFrame);
   expect(document.activeElement).toBe(destination === "body" ? survivor : field);
+});
+
+it("preserves focus outside the renderer when a native view takes it during capture", async () => {
+  render(<ThreadTools threadId={thread.id} />);
+  const { container } = mount();
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  const tab = screen.getByRole("tab");
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "Delete" });
+  window.dispatchEvent(new FocusEvent("blur"));
+  tab.blur();
+  await finish();
+  expect(document.activeElement).toBe(document.body);
+});
+
+it.each(["active", "background"])("restores focus from the address field only if it belongs to the %s tab being middle-clicked", async (which) => {
+  mount();
+  const first = screen.getByRole("tab");
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  const active = screen.getByRole("tab", { selected: true });
+  const address = screen.getByRole("textbox", { name: "Preview address" });
+  address.focus();
+  fireEvent(which === "active" ? active : first, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  await new Promise(requestAnimationFrame);
+  expect(document.activeElement).toBe(which === "active" ? first : address);
 });
 
 it.each(["switch threads and back", "reopen the panel"])("drops pending tab focus when you %s before the next frame", async (action) => {
@@ -271,11 +344,6 @@ it.each(["tab", "body"])("returns focus from the %s to the owning thread’s pan
 
 it("opens independent website tabs and releases only the closed page", async () => {
   mount();
-  const visit = (url: string) => {
-    const address = screen.getByRole("textbox", { name: "Preview address" });
-    fireEvent.change(address, { target: { value: url } });
-    fireEvent.submit(address.closest("form")!);
-  };
   visit("https://one.example");
   expect(await screen.findByText("https://one.example")).toBeTruthy();
   const firstId = screen.getByTestId("browser").getAttribute("data-id");
