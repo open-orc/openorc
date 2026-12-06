@@ -1,5 +1,5 @@
 import { attachmentName, quoteRuns } from "@openorc/client";
-import { useContext, useRef, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { isImagePath } from "../../../shared/image-paths";
 import { FileText, GitFork } from "./icons";
 import { MarkedText, MessageMarks, SkillHoverCard, useSkillHover } from "./MarkedText";
@@ -81,16 +81,27 @@ export function UserMessage({
 /** Under a message that did not go: that it did not, with why on demand, then Retry, and Edit to put it back in the composer. */
 function NotSent({ id, reason }: { id: string; reason: string }) {
   const key = useContext(OutboxKey);
+  const [triedEdit, setTriedEdit] = useState(false);
   if (!key) return null;
   return (
     <div role="status" className="message-not-sent">
-      <Tooltip label={reason}>
-        <span>Message not sent</span>
-      </Tooltip>
+      {triedEdit ? (
+        <span>{reason}</span>
+      ) : (
+        <Tooltip label={reason}>
+          <span>Message not sent</span>
+        </Tooltip>
+      )}
       <button type="button" onClick={() => outbox.retry(key, id)}>
         Retry
       </button>
-      <button type="button" onClick={() => outbox.edit(key, id)}>
+      <button
+        type="button"
+        onClick={() => {
+          setTriedEdit(true);
+          outbox.edit(key, id);
+        }}
+      >
         Edit
       </button>
     </div>

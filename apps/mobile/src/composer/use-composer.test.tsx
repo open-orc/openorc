@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FakeMac } from "../test-fixtures/fake-mac";
 import { felt } from "../test-fixtures/haptics";
 import { KEYBOARD_LEFTOVER_MS } from "./keyboard-leftover";
-import { outbox } from "./outbox";
+import { currentPhoneScope, outbox, rememberPhoneMember, forgetPhoneMember } from "./outbox";
 import { useComposer, type ComposerInput } from "./use-composer";
 
 /** A Mac whose `runs.start` answers when the test says, recording each start. */
@@ -119,7 +119,7 @@ it("keeps a message that did not go on the phone, per Mac and thread, until Edit
   act(() => composer.result.current.setText("Run the tests"));
   act(() => composer.result.current.primary());
   await waitFor(() => expect(mac.starts).toHaveLength(1));
-  expect(mac.phone!.saved.get("unsent.mac-1.t1")).toBeUndefined();
+  expect(mac.phone!.saved.get("unsent.mac-1.t1")).toContain("Run the tests");
   await act(async () => mac.starts[0]!.fail(new Error("The Mac went away.")));
   expect(JSON.parse(mac.phone!.saved.get("unsent.mac-1.t1")!)).toMatchObject([{ text: "Run the tests", error: "The Mac went away.", draft: { text: "Run the tests" } }]);
   act(() => outbox.edit("mac-1.t1", outbox.read("mac-1.t1")[0]!.id));
@@ -149,7 +149,7 @@ it("keeps Mac A's delayed refusal under A when Mac B has opened the same thread 
 
 it("still shows a message that did not go after iOS ended the app, and Edit puts its draft back", () => {
   // What the phone kept for a thread this run of the app has not opened yet.
-  const kept = { id: "user-kept", text: "Run the tests", attachments: [], at: 1, place: "conversation", queuedBefore: [], now: false, message: { text: "Run the tests", attachments: [] } };
+  const kept = { id: "user-kept", text: "Run the tests", attachments: [], at: 1, place: "conversation", now: false, message: { text: "Run the tests", attachments: [] } };
   mac.phone!.saved.set("unsent.mac-1.t9", JSON.stringify([{ ...kept, draft: { text: "Run the tests", images: [] }, error: "The Mac went away.", failedAt: 2 }]));
   const reopened = { ...input(), threadId: "t9" };
   const composer = renderHook(() => useComposer(reopened), { wrapper: mac.phone!.wrapper });
@@ -244,4 +244,36 @@ it("folds the conversation instead of sending a draft that is /compact alone", a
   await waitFor(() => expect(compact).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(composer.result.current.draft.text).toBe(""));
   expect(mac.starts).toHaveLength(0);
+});
+
+it("never restores a departing member’s text in another member’s composer on the same paired Mac", async () => {
+  const cache = mac.phone!.module.queryClient;
+  function signIn(account: string) {
+    const member = { accountId: account, spaceId: "shared" };
+    cache.setQueryData(["spaces.status", {}], { state: "ready", reach: "live", userId: account, personalSpaceId: "personal", spaces: [{ id: "shared" }], originId: "server" });
+    cache.setQueryData(["threads.get", { id: "t1" }], { owner: { brain: "hosted", member } });
+    rememberPhoneMember(cache.getQueryData(["spaces.status", {}])!);
+    return currentPhoneScope("t1")!;
+  }
+  const original = signIn("riley");
+  try {
+    const first = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
+    act(() => first.result.current.setText("private draft"));
+    act(() => first.result.current.primary());
+    await waitFor(() => expect(mac.starts).toHaveLength(1));
+    await act(async () => mac.starts[0]!.fail(new Error("offline")));
+    const id = outbox.read(original)[0]!.id;
+    first.unmount();
+    forgetPhoneMember();
+    expect(mac.phone!.saved.has("unsent." + original)).toBe(false);
+    outbox.forget(() => true);
+    const other = signIn("mara");
+    const second = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
+    act(() => outbox.edit(other, id));
+    expect(second.result.current.draft.text).toBe("");
+    expect(other).not.toBe(original);
+    expect(outbox.read(original)).toEqual([]);
+  } finally {
+    cache.clear();
+  }
 });

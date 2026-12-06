@@ -1,7 +1,7 @@
 import { createOutbox, type Outgoing, type OutboxStore } from "@openorc/client";
-import type { OnlineTaskThreadDraft } from "@openorc/protocol";
-import type { OrganizationProtectionChange } from "./organization-access-store";
+import type { OnlineTaskThreadDraft, SpacesStatus } from "@openorc/protocol";
 import { createContext } from "react";
+import { gateIdentity } from "./organization-access-store";
 import { readDraft, removeDraft } from "./drafts";
 
 /**
@@ -72,14 +72,24 @@ export const recoveryStore: OutboxStore<SentDraft> = {
 
 export const outbox = createOutbox(recoveryStore);
 
-export function clearHostedOutbox(storage: { keys(): string[]; removeItem(key: string): void }, change: OrganizationProtectionChange) {
-  if (!change.previousIdentity) return;
-  const [apiOrigin, accountId] = JSON.parse(change.previousIdentity) as [string, string];
+type StorageKeys = { keys(): string[]; removeItem(key: string): void };
+
+export function reconcileHostedOutbox(storage: StorageKeys, status: SpacesStatus, previous: string | null = null) {
+  if (status.state !== "signed-out" && (status.state !== "ready" || status.reach !== "live")) return;
+  const current = status.state === "ready" ? gateIdentity(status) : null;
+  const spaces = new Set(status.state === "ready" ? [status.personalSpaceId, ...status.spaces.map((space) => space.id)] : []);
+  purge(storage, (account, space, origin) => {
+    const owner = gateIdentity({ apiOrigin: origin, userId: account });
+    return (owner === current && !spaces.has(space)) || (owner === previous && previous !== current) || (!current && !previous);
+  });
+}
+
+function purge(storage: StorageKeys, departed: (account: string, space: string, origin: string) => boolean) {
   const hosted = "conversation.online:";
   const matches = (scope: string) => {
     if (!scope.startsWith(hosted)) return false;
     const [account, space, , origin] = JSON.parse(scope.slice(hosted.length)) as string[];
-    return account === accountId && origin === new URL(apiOrigin).origin && (change.reason === "account" || change.removed.includes(space!));
+    return Boolean(account && space && origin && departed(account, space, origin));
   };
   for (const key of storage.keys()) {
     if (key.startsWith(prefix) && matches(decodeURIComponent(key.slice(prefix.length, key.indexOf("/", prefix.length))))) storage.removeItem(key);

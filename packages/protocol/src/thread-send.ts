@@ -8,7 +8,14 @@ import { SpaceId } from "./spaces.js";
 
 export const threadSendRpcParams = {
   /** Hold a message until the current turn ends, then send it. */
-  "threads.queue": z.object({ id: z.string(), text: z.string().min(1), attachments: z.array(z.string()).optional(), requestKey: z.string().min(1).optional(), task: OnlineTaskSendContext.optional() }),
+  "threads.queue": z.object({
+    id: z.string(),
+    text: z.string().min(1),
+    attachments: z.array(z.string()).optional(),
+    requestKey: z.string().min(1).optional(),
+    sender: z.string().optional(),
+    task: OnlineTaskSendContext.optional(),
+  }),
   "threads.unqueue": z.object({ id: z.string(), messageId: z.string().min(1) }),
   /** A waiting message, now, into the turn its sender saw running (`expectedTurnId`), never into one that started since. */
   "threads.sendQueued": z.object({ id: z.string(), messageId: z.string().min(1), expectedTurnId: z.string().min(1).optional() }),
@@ -39,6 +46,7 @@ export const threadSendRpcParams = {
     })
     .strict(),
   "runs.start": z.object({
+    sender: z.string().optional(),
     task: OnlineTaskSendContext.optional(),
     executionTarget: z.never().optional(),
     taskId: z.string().optional(),
@@ -65,6 +73,7 @@ export const threadSendRpcParams = {
     text: z.string().min(1),
     attachments: z.array(z.string()).optional(),
     messageId: z.string().min(1).max(100).optional(),
+    sender: z.string().optional(),
     task: OnlineTaskSendContext.optional(),
   }),
 };

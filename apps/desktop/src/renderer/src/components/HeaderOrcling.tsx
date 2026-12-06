@@ -149,7 +149,7 @@ function useSmallChatSend(thread: ThreadSummary) {
     waitForSave: settings.waitForSave,
   };
   const composer = useRef<ComposerHandle>(null);
-  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread.queued, composer, draftKey });
+  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread.queued, prompt, draftKey });
   const disabledReason = conversationSendDisabledReason({ permissionReady, historyLoading: runsQuery.isLoading, historyFailed: Boolean(runsQuery.error), hasModel: Boolean(choice), thread });
   const run = optimistic.run ? heardTranscript(optimistic.run, thread) : null;
   return {

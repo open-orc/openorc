@@ -58,6 +58,7 @@ function server(
   onApproval: CodexAdapterOptions["onApproval"] = async () => "deny",
   requirePaginatedResume = false,
   threadReady?: Promise<void>,
+  warmNotification: "started" | "deferred" | "completed" = "started",
 ) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
@@ -114,7 +115,12 @@ function server(
         notify("turn/started", { threadId: "thread-1", turn: { id: "compact-1" } });
         notify("item/started", { threadId: "thread-1", turnId: "compact-1", item: { id: "compact-item", type: "contextCompaction" } });
       }
-      if (req.method === "turn/start") notify("turn/started", { threadId: "thread-1", turn: { id: `work-${++turn}` } });
+      if (req.method === "turn/start") {
+        const id = `work-${++turn}`;
+        result = { turn: { id } };
+        if (turn === 1 || warmNotification === "started") notify("turn/started", { threadId: "thread-1", turn: { id } });
+        else if (warmNotification === "completed") notify("turn/completed", { threadId: "thread-1", turn: { id, status: "completed" } });
+      }
       if (req.method === "turn/interrupt") {
         const reply = () => {
           const error = typeof req.params.turnId !== "string" ? "Invalid request: missing field `turnId`" : interruption.error;
@@ -822,6 +828,24 @@ it("adds no child-stop notices or parent steers when stopping the whole parent",
     await Promise.all([s.handle.stopSubagent("a", "parent-stop"), s.handle.stopSubagent("b", "parent-stop"), s.handle.interrupt()]);
     expect(events.filter((event) => event.type === "subagent.updated" && event.notice)).toEqual([]);
     expect(s.calls.filter((call) => call.method === "turn/steer")).toEqual([]);
+  } finally {
+    s.handle.close();
+    await s.handle.wait();
+  }
+});
+
+it.each(["deferred", "completed"] as const)("uses the acknowledged warm turn when its notification is %s", async (notification) => {
+  const s = server("autonomous", {}, async () => "deny", false, undefined, notification);
+  try {
+    await vi.waitFor(() => expect(s.handle.canSteer).toBe(true));
+    s.finish("work-1");
+    await s.handle.send("Begin warm turn");
+    await s.handle.send("Correction");
+    expect(s.calls.filter((call) => call.method.startsWith("turn/")).map((call) => [call.method, call.params.expectedTurnId])).toEqual([
+      ["turn/start", undefined],
+      ["turn/start", undefined],
+      notification === "deferred" ? ["turn/steer", "work-2"] : ["turn/start", undefined],
+    ]);
   } finally {
     s.handle.close();
     await s.handle.wait();

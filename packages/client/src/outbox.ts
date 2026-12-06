@@ -16,8 +16,6 @@ export interface Outgoing<D> {
   at: number;
   /** In the conversation, or in the queue over the composer while a turn runs. */
   place: "conversation" | "queue";
-  /** The queue's entries when it was queued; the entry it becomes is a new one. */
-  queuedBefore: readonly string[];
   /** As it was sent, for Retry: into the running turn or not, its words and files, the prepared task it carries. */
   now: boolean;
   message: OutgoingMessage;
@@ -41,7 +39,7 @@ interface OutboxActions {
 export interface Outbox<D> {
   read(key: string): readonly Outgoing<D>[];
   subscribe(key: string, listener: () => void): () => void;
-  add(key: string, message: Outgoing<D>): void;
+  add(key: string, message: Outgoing<D>, deliver?: () => Promise<void>): void;
   change(key: string, id: string, change: (message: Outgoing<D>) => Outgoing<D>): void;
   remove(key: string, id: string): void;
   forget(matches: (key: string) => boolean): void;
@@ -66,7 +64,6 @@ const NONE: readonly never[] = [];
 export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
   const lists = new Map<string, readonly Outgoing<D>[]>();
   const listeners = new Map<string, Set<() => void>>();
-  const retrying = new WeakSet<Outgoing<D>>();
   const memoryOnly = new WeakSet<Outgoing<D>>();
   const notify = (key: string) => listeners.get(key)?.forEach((listener) => listener());
   const read = (key: string) => {
@@ -78,16 +75,18 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
       store?.put(key, message);
       return message;
     } catch {
-      const local = { ...message, error: message.error + " This device couldn’t save the message for recovery." };
+      const local = { ...message, error: message.error + " The original message is still saved." };
       memoryOnly.add(local);
       return local;
     }
   };
   const refresh = (key: string) => {
     if (!store) return;
-    const pending = read(key).filter((message) => message.error === undefined || memoryOnly.has(message));
+    const saved = store.read(key);
+    const savedIds = new Set(saved.map((row) => row.id));
+    const pending = read(key).filter((message) => message.landedAt !== undefined || (savedIds.has(message.id) && (message.error === undefined || memoryOnly.has(message))));
     const ids = new Set(pending.map((message) => message.id));
-    const kept = store.read(key).filter((message) => !ids.has(message.id));
+    const kept = saved.filter((message) => !ids.has(message.id));
     lists.set(
       key,
       [...pending, ...kept].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
@@ -114,8 +113,13 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
         if (!group.size) listeners.delete(key);
       };
     },
-    add(key, message) {
-      lists.set(key, [...read(key).filter((each) => each.id !== message.id), message.error !== undefined ? keep(key, message) : message]);
+    add(key, message, deliver) {
+      const previous = read(key);
+      // The sender displays the optimistic row. A new renderer opens its durable copy as recoverable.
+      store?.put(key, message.error !== undefined ? message : { ...message, place: "conversation", error: "Delivery hasn’t been confirmed." });
+      lists.set(key, [...previous.filter((each) => each.id !== message.id), message]);
+      if (deliver && store?.exclusive) store.exclusive(key, message.id, deliver);
+      else if (deliver) void deliver();
       notify(key);
     },
     change(key, id, change) {
@@ -124,13 +128,9 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
       if (!previous) return;
       let next = change(previous);
       // Another window may have reconciled this Retry with history while the transport was still pending.
-      if (retrying.has(previous) && next.error !== undefined && store && !memoryOnly.has(previous) && !store.read(key).some((row) => row.id === id)) {
+      if (next.error !== undefined && store && !store.read(key).some((row) => row.id === id)) {
         remove(key, id);
         return;
-      }
-      if (previous.error !== undefined && next.error === undefined && next.landedAt === undefined) {
-        retrying.add(next);
-        if (memoryOnly.has(previous)) memoryOnly.add(next);
       }
       if (next.error !== undefined) next = keep(key, next);
       else if (next.landedAt !== undefined) store?.remove(key, id);
@@ -142,7 +142,7 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
     },
     remove,
     forget(matches) {
-      for (const key of lists.keys()) {
+      for (const key of [...lists.keys()]) {
         if (!matches(key)) continue;
         lists.delete(key);
         notify(key);
@@ -183,14 +183,15 @@ function composerActions<D>(store: OutboxStore<D> | undefined, find: (key: strin
 }
 
 /** A conversation's messages on their way, as they change. */
-export function useOutgoing<D>(outbox: Outbox<D>, key: string, recorded?: RunTranscript | null): readonly Outgoing<D>[] {
+export function useOutgoing<D>(outbox: Outbox<D>, key: string, recorded?: RunTranscript | null, queued?: readonly QueuedMessage[]): readonly Outgoing<D>[] {
   const subscribe = useCallback((listener: () => void) => outbox.subscribe(key, listener), [outbox, key]);
   const outgoing = useSyncExternalStore(subscribe, () => outbox.read(key));
   useEffect(() => {
     for (const message of outgoing) {
-      if (recorded?.blocks.some((block) => block.id === message.id)) outbox.remove(key, message.id);
+      if (recorded?.blocks.some((block) => block.kind === "message" && block.role === "user" && matchesMessage(block.id, message.id)) || queued?.some((entry) => queuedAs(entry, message.id)))
+        outbox.remove(key, message.id);
     }
-  }, [outbox, key, recorded, outgoing]);
+  }, [outbox, key, recorded, queued, outgoing]);
   return outgoing;
 }
 
@@ -202,7 +203,7 @@ export function withOutgoing(run: RunTranscript | null, outgoing: readonly Outgo
   const shown = outgoing.filter((message) => message.place === "conversation");
   if (!shown.length) return run;
   const recorded = new Set(run?.blocks.map((block) => block.id));
-  const waiting = shown.filter((message) => !recorded.has(message.id));
+  const waiting = shown.filter((message) => !recorded.has(message.id) && !recorded.has(`user-${message.id}`));
   if (!waiting.length) return run;
   const base = run ?? emptyRun("pending");
   const blocks = [...base.blocks];
@@ -239,12 +240,14 @@ export function withOutgoing(run: RunTranscript | null, outgoing: readonly Outgo
 
 /** The queue as the Mac holds it, with this device's messages on their way into it after it, until each is there. */
 export function queuedWithOutgoing(queued: QueuedMessage[], outgoing: readonly Outgoing<unknown>[]): QueuedMessage[] {
-  const waiting = outgoing.filter((message) => message.place === "queue" && !(message.landedAt !== undefined && queuedAs(queued, message)));
+  const waiting = outgoing.filter((message) => message.place === "queue" && !queued.some((entry) => queuedAs(entry, message.id)));
   if (!waiting.length) return queued;
   return [...queued, ...waiting.map((message) => ({ id: message.id, text: message.text, attachments: message.attachments, queuedAt: message.at }))];
 }
 
-const queuedAs = (queued: QueuedMessage[], message: Outgoing<unknown>) => queued.some((entry) => entry.text === message.text && !message.queuedBefore.includes(entry.id));
+// Hosted history prefixes user UUIDs; its queue controls address the raw wire ID.
+const matchesMessage = (recorded: string, id: string) => recorded === id || recorded === `user-${id}`;
+const queuedAs = (entry: QueuedMessage, id: string) => matchesMessage(entry.requestKey ?? entry.id, id) || entry.id === id;
 
 /** Whether any message here is still on its way into the queue, while the queue's own controls wait for it. */
 export const queueing = (outgoing: readonly Outgoing<unknown>[]) => outgoing.some((message) => message.place === "queue" && message.landedAt === undefined && message.error === undefined);
@@ -272,13 +275,20 @@ interface OutboxSends<D> {
   key: string;
   submitter: Submitter;
   request: Omit<SubmitRequest, "now">;
-  /** The queue as the Mac holds it. */
-  queued: readonly QueuedMessage[];
   newId: () => string;
   /** Puts what the composer held back in it, after what is there now, and says why when a send failed. */
   giveBack: (draft: D, failure: string | null) => void;
   /** Where a message goes instead of to the agent, when somewhere else takes it. */
   route?: ((message: OutgoingMessage) => Route | undefined) | undefined;
+}
+
+function restoreDraft<D>(outbox: Outbox<D>, key: string, message: Outgoing<D>, failure: string | null, giveBack: OutboxSends<D>["giveBack"]) {
+  try {
+    giveBack(message.draft, failure);
+    outbox.remove(key, message.id);
+  } catch (error) {
+    outbox.change(key, message.id, (row) => ({ ...row, place: "conversation", error: error instanceof Error ? error.message : "This draft couldn’t be saved." }));
+  }
 }
 
 /**
@@ -287,14 +297,15 @@ interface OutboxSends<D> {
  * once the one before has taken hold, so two quick messages never start two processes. A message that does not go
  * stays where it shows with Retry and Edit; one that could not join the queue goes back to the composer with the reason.
  */
-export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, queued, newId, giveBack, route }: OutboxSends<D>) {
+export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, newId, giveBack, route }: OutboxSends<D>) {
   // A queued callback can outlive its screen. Only renders of its original scope update its destination.
-  const current = { submitter, request, queued, giveBack, route };
+  const current = { submitter, request, giveBack, route };
   const scope = useRef<{ key: string; chain: Promise<void>; inFlight: number; landed: boolean; current: typeof current } | null>(null);
   if (scope.current?.key !== key) scope.current = { key, chain: Promise.resolve(), inFlight: 0, landed: false, current };
   const delivery = scope.current;
   delivery.current = current;
 
+  const restore = useCallback((message: Outgoing<D>, failure: string | null) => restoreDraft(outbox, key, message, failure, delivery.current.giveBack), [delivery, key, outbox]);
   const deliver = useCallback(
     async (message: Outgoing<D>, behind: boolean) => {
       if (behind && delivery.landed) await untilCaughtUp(() => delivery.current.request);
@@ -309,7 +320,7 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, queue
         const kind = to ? (await to(outgoing), "continue") : await delivery.current.submitter.submit(going, outgoing);
         delivery.landed = true;
         const place = kind === "queue" ? "queue" : "conversation";
-        outbox.change(key, message.id, (shown) => ({ ...shown, place, landedAt: Date.now(), ...(place !== shown.place && { queuedBefore: delivery.current.queued.map((entry) => entry.id) }) }));
+        outbox.change(key, message.id, (shown) => ({ ...shown, place, landedAt: Date.now() }));
         setTimeout(() => {
           if (outbox.read(key).find((row) => row.id === message.id)?.landedAt !== undefined) outbox.remove(key, message.id);
         }, SETTLE_MS);
@@ -317,11 +328,10 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, queue
         const failure = error instanceof Error ? error.message : "Message couldn’t send.";
         if (message.place === "conversation") return outbox.change(key, message.id, (shown) => ({ ...shown, error: failure, failedAt: Date.now() }));
         if (!outbox.read(key).some((each) => each.id === message.id)) return;
-        delivery.current.giveBack(message.draft, failure);
-        outbox.remove(key, message.id);
+        restore(message, failure);
       }
     },
-    [outbox, key, delivery],
+    [outbox, key, delivery, restore],
   );
 
   const enqueue = useCallback(
@@ -352,14 +362,12 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, queue
         attachments: message.attachments,
         at: Date.now(),
         place: queue ? "queue" : "conversation",
-        queuedBefore: queue ? delivery.current.queued.map((entry) => entry.id) : [],
         now: sent.now,
         message,
         task: sent.task,
         draft,
       };
-      outbox.add(key, outgoing);
-      void enqueue(outgoing);
+      outbox.add(key, outgoing, () => enqueue(outgoing));
     },
     [outbox, key, newId, enqueue, delivery],
   );
@@ -376,12 +384,11 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, queue
         },
         edit(id) {
           outbox.recover(key, id, (message) => {
-            delivery.current.giveBack(message.draft, null);
-            outbox.remove(key, id);
+            restore(message, null);
           });
         },
       }),
-    [outbox, key, enqueue, delivery],
+    [outbox, key, enqueue, restore],
   );
 
   return { send };

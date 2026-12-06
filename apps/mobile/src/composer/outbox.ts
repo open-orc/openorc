@@ -1,10 +1,62 @@
 import { createOutbox, type Outgoing } from "@openorc/client";
 import { createContext, useContext } from "react";
-import { shownMacId, storage } from "../client";
+import { cloud, queryClient, shownMacId, storage } from "../client";
 import type { Draft } from "./drafts";
 
-/** The Mac and thread captured by the screen. Escape dots because they separate the two IDs on disk. */
-export const phoneConversationKey = (macId: string | null, threadId: string) => [macId ?? "none", threadId].map((part) => encodeURIComponent(part).replaceAll(".", "%2E")).join(".");
+import type { SpacesStatus, ThreadSummary } from "@openorc/protocol";
+import { originFingerprint } from "@openorc/hosted";
+import { departed, localPhoneKey, phoneScope } from "./phone-scope";
+
+export { localPhoneKey as phoneConversationKey } from "./phone-scope";
+
+export function currentPhoneScope(threadId: string) {
+  const thread = queryClient.getQueryData<ThreadSummary>(["threads.get", { id: threadId }]);
+  const status = queryClient.getQueryData<SpacesStatus>(["spaces.status", {}]);
+  const hosted = cloud.hosted;
+  if (hosted?.threads.holds({ thread: threadId })) {
+    const now = hosted.spaces.status();
+    const row = hosted.threads.row?.(threadId);
+    if (!row || now.state !== "ready" || status?.state !== "ready" || status.userId !== now.userId || status.originId !== originFingerprint(now.apiOrigin)) return null;
+    return phoneScope(
+      shownMacId(),
+      threadId,
+      { brain: "hosted", reach: now.reach, heardAt: now.heardAt, member: { accountId: now.userId, spaceId: row.space } },
+      { ...now, originId: status.originId },
+    );
+  }
+  if (cloud.holds && thread?.owner?.brain === "hosted") return null;
+  return phoneScope(shownMacId(), threadId, thread?.owner, status);
+}
+
+export const reconcilePhoneOutbox = (status: SpacesStatus, mac: string | null) => purge((scope) => Boolean(departed(scope, status, mac)));
+
+// PhoneCloud forgets its session's cache even when the server signs it out before the first spaces read.
+const memberKey = "cloud.outbox.member";
+export function rememberPhoneMember(status: SpacesStatus) {
+  if (status.state === "ready" && status.originId) storage.set(memberKey, JSON.stringify([status.originId, status.userId]));
+}
+
+export function forgetPhoneMember() {
+  const member = storage.getString(memberKey);
+  if (!member) return;
+  const prefix = "online:" + member.slice(0, -1) + ",";
+  purge((scope) => scope.startsWith(prefix));
+  storage.remove(memberKey);
+}
+
+export function forgetUnownedPhoneDraft(macId: string | null, threadId: string) {
+  const legacy = localPhoneKey(macId, threadId);
+  storage.remove("draft." + legacy);
+  storage.remove("unsent." + legacy);
+  outbox.forget((scope) => scope === legacy);
+}
+
+function purge(matches: (scope: string) => boolean) {
+  for (const key of storage.getAllKeys()) {
+    if ((key.startsWith("draft.") || key.startsWith("unsent.")) && matches(key.slice(key.indexOf(".") + 1))) storage.remove(key);
+  }
+  outbox.forget(matches);
+}
 
 function kept(scope: string): Outgoing<Draft>[] {
   try {
@@ -34,5 +86,5 @@ export const outbox = createOutbox<Draft>({
 export const OutboxKey = createContext<string | null>(null);
 
 export function usePhoneConversationKey(threadId: string) {
-  return useContext(OutboxKey) ?? phoneConversationKey(shownMacId(), threadId);
+  return useContext(OutboxKey) ?? currentPhoneScope(threadId) ?? `unavailable:${threadId}`;
 }

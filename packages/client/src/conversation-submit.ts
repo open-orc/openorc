@@ -9,6 +9,8 @@ export type SubmitTarget = { kind: "thread"; threadId: string } | { kind: "task"
 /** Everything a send is decided from. */
 export interface SubmitInput {
   target: SubmitTarget;
+  /** Hosted member, API origin and space captured by the composer. */
+  sender?: string;
   /** A prepared server task captures its revision and the ordinary message's retry identity. */
   task?: { context: OnlineTaskSendContext; requestId: string };
   /** The conversation is busy: a turn, background work, an image, a compaction. */
@@ -199,6 +201,7 @@ function startParams(request: SubmitRequest, plan: Extract<SubmitPlan, { kind: "
   const { choice } = plan;
   return {
     ...where,
+    ...(request.sender && { sender: request.sender }),
     agent: choice.agent,
     model: choice.model,
     effort: choice.effort ?? undefined,
@@ -228,7 +231,7 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
   const text = messageBody(message.text, message.attachments);
   const { attachments } = message;
   const messageId = message.requestId ?? request.task?.requestId ?? message.messageId;
-  const task = request.task ? { task: request.task.context } : {};
+  const task = { ...(request.task && { task: request.task.context }), ...(request.sender && { sender: request.sender }) };
   switch (plan.kind) {
     case "blocked":
       throw new Error(plan.reason);

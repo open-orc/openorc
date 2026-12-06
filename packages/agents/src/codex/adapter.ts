@@ -260,6 +260,9 @@ export class CodexAdapter {
       return pending;
     };
     let turns = 0;
+    const starting = new StartingTurns(rpc, (id) => {
+      activeTurnId ??= id;
+    });
     const notificationState = { summaryIndex: new Map<string, number>(), buffering: new Set<string>() };
     const emit = (ev: AgentEvent) => handle.emit("event", codexUsageContext(ev, resolvedModel, serviceTier === "priority"));
     const now = () => Date.now();
@@ -312,27 +315,21 @@ export class CodexAdapter {
         return;
       }
       // Reasoning summaries are off unless the turn asks; "auto" is what the Codex app shows. Models without summaries send an empty reasoning item.
-      const started = await rpc.request<{ turn?: { id: string } }>(
-        "turn/start",
-        {
-          threadId,
-          input,
-          summary: "auto",
-          serviceTier,
-          approvalsReviewer: "user",
-          ...overrides,
-          ...(spec.mode === "plan"
-            ? {
-                collaborationMode: { mode: "plan", settings: { model: resolvedModel, reasoning_effort: overrides.effort ?? spec.effort ?? null, developer_instructions: null } },
-                sandboxPolicy: { type: "readOnly" },
-                approvalPolicy: "never",
-              }
-            : {}),
-        },
-        0,
-      );
-      // The start reply can arrive before its notification. Do not revive a turn already completed in this batch.
-      if (turns === 0 && !activeTurnId && started.turn) activeTurnId = started.turn.id;
+      await starting.start({
+        threadId,
+        input,
+        summary: "auto",
+        serviceTier,
+        approvalsReviewer: "user",
+        ...overrides,
+        ...(spec.mode === "plan"
+          ? {
+              collaborationMode: { mode: "plan", settings: { model: resolvedModel, reasoning_effort: overrides.effort ?? spec.effort ?? null, developer_instructions: null } },
+              sandboxPolicy: { type: "readOnly" },
+              approvalPolicy: "never",
+            }
+          : {}),
+      });
     };
 
     handle = new RunHandle(spec.runId, {
@@ -441,6 +438,7 @@ export class CodexAdapter {
         }
       }
       if (n.method === "turn/completed") {
+        starting.completed(turn?.id);
         if (turn?.id === activeTurnId) activeTurnId = null;
         if (compaction && turn?.id === compaction.turnId) {
           finishCompaction(completedTurnStatus(turn?.status), turn?.error?.message);
@@ -594,4 +592,26 @@ function stopDescendantsOnExit(proc: ReturnType<typeof spawnAgentProcess>, runId
       emit({ type: "error", runId, ts: Date.now(), message: `Process cleanup needs attention: ${error instanceof Error ? error.message : String(error)}`, fatal: false });
     }
   });
+}
+
+/** Notifications can complete a particular turn before its start request returns. Keep those IDs only until the reply. */
+class StartingTurns {
+  private readonly pending = new Set<Set<string>>();
+  constructor(
+    private readonly rpc: StdioJsonRpc,
+    private readonly active: (id: string) => void,
+  ) {}
+  completed(id: string | undefined) {
+    if (id) for (const seen of this.pending) seen.add(id);
+  }
+  async start(params: Record<string, unknown>) {
+    const seen = new Set<string>();
+    this.pending.add(seen);
+    try {
+      const { turn } = await this.rpc.request<{ turn?: { id: string } }>("turn/start", params, 0);
+      if (turn && !seen.has(turn.id)) this.active(turn.id);
+    } finally {
+      this.pending.delete(seen);
+    }
+  }
 }

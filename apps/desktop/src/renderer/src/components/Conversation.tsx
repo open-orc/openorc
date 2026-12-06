@@ -300,7 +300,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     waitForSave: settings.waitForSave,
     task: taskDraft.task,
   };
-  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread?.queued, composer, draftKey, hostedFiles, task: taskDraft, route: orclings.route });
+  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread?.queued, prompt, draftKey, hostedFiles, task: taskDraft, route: orclings.route });
   const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer, {
     messages: optimistic.queued,
     arriving: optimistic.queueing,

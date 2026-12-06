@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 20_000 });
 import { RoutedConnection, type MacLine } from "./routed-connection";
 import { accountOn } from "./test-fixtures/stand-in-account";
+import { phoneScope, senderOf } from "../composer/phone-scope";
 import { cloudFileScope, uploadToCloud } from "./cloud-upload";
 
 /*
@@ -243,4 +244,20 @@ it("finds a teammate to tag and posts a note to them from the phone's own sessio
     ),
   );
   expect(sentTo(threadId).length).toBe(before);
+});
+
+it("refuses all three late delivery routes from the previous cloud member on the same Mac and thread", async () => {
+  const id = threads.teammate;
+  const opened = await phone.call("threads.get", { id });
+  const scope = phoneScope("paired", id, opened?.owner, await phone.call("spaces.status", {}));
+  const sender = senderOf(scope!)!;
+  expect(sender).toBeTruthy();
+  const other = new RoutedConnection(asleep, { hosted: mara });
+  const next = await other.call("threads.get", { id });
+  expect(phoneScope("paired", id, next?.owner, await other.call("spaces.status", {}))).not.toBe(scope);
+  const before = sentTo(id).length;
+  await expect(other.call("runs.start", { threadId: id, prompt: "private", ...settings, sender })).rejects.toThrow("account changed");
+  await expect(other.call("runs.send", { runId: hostedRunId(id), text: "private", sender })).rejects.toThrow("account changed");
+  await expect(other.call("threads.queue", { id, text: "private", sender })).rejects.toThrow("account changed");
+  expect(sentTo(id)).toHaveLength(before);
 });

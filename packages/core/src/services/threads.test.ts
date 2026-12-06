@@ -241,6 +241,35 @@ describe("compaction and delivery recovery", () => {
     }
   });
 
+  it("joins an interrupted Retry across send, start and queue and replays its acceptance", async () => {
+    let accept!: () => void;
+    const accepted = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => accepted);
+    const { run, thread } = await idleSession({ compact: async () => {}, send });
+    const id = "user-stable";
+    const params = { runId: run.id, text: "Retry after reload", messageId: id };
+    const retry = () => core.handle({ type: "rpc", id: 1, method: "runs.send", params });
+    const start = () =>
+      core.handle({ type: "rpc", id: 2, method: "runs.start", params: { threadId: thread.id, prompt: params.text, messageId: id, agent: "codex", mode: "act", permissionMode: "trusted" } });
+    const queue = () => core.handle({ type: "rpc", id: 3, method: "threads.queue", params: { id: thread.id, text: params.text, requestKey: id } });
+    expect(await retry()).toMatchObject({ type: "rpc.error", message: "offline" });
+    const inFlight = retry();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const joined = [retry(), start(), queue()];
+    accept();
+    for (const reply of await Promise.all([inFlight, ...joined, retry()])) expect(reply.type).toBe("rpc.result");
+    expect(await start()).toMatchObject({ type: "rpc.result", result: { id: run.id } });
+    expect(await queue()).toMatchObject({ type: "rpc.result", result: [] });
+    expect(send).toHaveBeenCalledTimes(2);
+    core.ledger.flush();
+    expect(listEvents(core.db, run.id, { kinds: ["message.completed"] }).filter((e) => e.type === "message.completed" && e.messageId === id)).toHaveLength(1);
+  });
+
   it("drains a message queued during manual compaction when maintenance finishes", async () => {
     let finish!: () => void;
     const compact = () =>
@@ -250,11 +279,12 @@ describe("compaction and delivery recovery", () => {
     const send = vi.fn(async () => {});
     const { thread } = await idleSession({ compact, send });
     const pending = core.threads.compact(thread.id);
-    core.threads.queue(thread.id, "Queued while compacting");
+    core.threads.queue(thread.id, "Queued while compacting", [], "user-before-reload");
+    expect(core.threads.get(thread.id)?.queued[0]?.requestKey).toBe("user-before-reload");
     expect(send).not.toHaveBeenCalled();
     finish();
     await pending;
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Queued while compacting", [], expect.any(String)));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Queued while compacting", [], "user-before-reload"));
     await vi.waitFor(() => expect(core.threads.get(thread.id)?.queued).toHaveLength(0));
   });
 });
@@ -1148,7 +1178,7 @@ describe("thread lifecycle", () => {
     expect(core.threads.get(t.id)?.queued.map((m) => m.id)).toEqual([second.messageId, third.messageId]);
     await expect(core.threads.sendQueued(t.id, first.messageId)).rejects.toThrow(/gone/);
     await core.threads.sendQueued(t.id, third.messageId);
-    expect(send.mock.calls.map((args) => args[1])).toEqual(["First", "Third"]);
+    expect(send.mock.calls.map((args) => args[2]?.messageId)).toEqual(["first", "third"]);
     core.threads.unqueue(t.id, second.messageId);
     expect(core.threads.get(t.id)?.queued).toEqual([]);
     expect(core.db.stmt("SELECT state FROM thread_queue WHERE id = ?").get(second.messageId)).toEqual({ state: "cancelled" });

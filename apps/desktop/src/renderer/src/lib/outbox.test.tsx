@@ -1,6 +1,8 @@
 import { createOutbox, type Outgoing } from "@openorc/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { clearHostedOutbox, outbox, recoveryStore, type SentDraft } from "./outbox";
+import { OrganizationAccessStore } from "./organization-access-store";
+import type { SpacesStatus } from "@openorc/protocol";
+import { reconcileHostedOutbox, outbox, recoveryStore, type SentDraft } from "./outbox";
 import { hostedConversationDraftKey } from "./task-thread-storage";
 
 const scope = "conversation.thread";
@@ -10,7 +12,6 @@ const message = (id: string): Outgoing<SentDraft> => ({
   attachments: [],
   at: 1,
   place: "conversation",
-  queuedBefore: [],
   now: false,
   message: { text: id, attachments: [] },
   task: undefined,
@@ -59,13 +60,57 @@ it("purges the departing member's scope including pending callbacks, preserving 
   for (const scope of [removed, otherSpace, otherMember, otherOrigin]) outbox.add(scope, { ...message("unsent"), error: "offline" });
   outbox.add(removed, message("held"));
   const storage = { keys: () => Object.keys(localStorage), removeItem: (key: string) => localStorage.removeItem(key) };
-  const change = { previousIdentity: JSON.stringify([origin, "ada"]), spaceIds: ["org"], removed: ["org"], generation: 2 };
-  clearHostedOutbox(storage, { ...change, reason: "membership" });
+  const ready: SpacesStatus = {
+    state: "ready",
+    userId: "ada",
+    apiOrigin: origin,
+    personalSpaceId: "personal",
+    spaces: [],
+    create: { allowed: false, reason: null },
+    invitations: [],
+    reach: "live",
+    heardAt: 1,
+    error: null,
+  };
+  reconcileHostedOutbox(storage, ready);
   outbox.change(removed, "held", (row) => ({ ...row, error: "late refusal" }));
   expect(outbox.read(removed)).toEqual([]);
   expect(recoveryStore.read(removed)).toEqual([]);
   expect(recoveryStore.read(otherSpace)).toHaveLength(1);
-  clearHostedOutbox(storage, { ...change, reason: "account" });
+  reconcileHostedOutbox(storage, { state: "signed-out" }, JSON.stringify([origin, "ada"]));
   expect(outbox.read(otherSpace)).toEqual([]);
   for (const scope of [otherMember, otherOrigin]) expect(recoveryStore.read(scope)).toHaveLength(1);
+});
+
+it("purges a membership lost while closed on the first live inventory, retaining recovery while offline", async () => {
+  const scope = hostedConversationDraftKey({ accountId: "ada", spaceId: "birch", apiOrigin: "https://example.org" }, "shared");
+  outbox.add(scope, { ...message("private"), error: "offline" });
+  outbox.forget(() => true);
+  let status: SpacesStatus = { state: "loading", error: null };
+  const gate = new OrganizationAccessStore({ now: () => 1, read: async () => status });
+  const storage = { keys: () => Object.keys(localStorage), removeItem: (key: string) => localStorage.removeItem(key) };
+  const stop = gate.subscribeMembership((snapshot) => reconcileHostedOutbox(storage, snapshot));
+  try {
+    await gate.refresh();
+    status = {
+      state: "ready",
+      userId: "ada",
+      apiOrigin: "https://example.org",
+      personalSpaceId: "personal",
+      spaces: [],
+      create: { allowed: false, reason: null },
+      invitations: [],
+      reach: "offline",
+      heardAt: 1,
+      error: null,
+    };
+    await gate.refresh();
+    expect(recoveryStore.read(scope)).toHaveLength(1);
+    status = { ...status, reach: "live" };
+    await gate.refresh();
+    expect(recoveryStore.read(scope)).toEqual([]);
+  } finally {
+    stop();
+    gate.dispose();
+  }
 });

@@ -10,7 +10,7 @@ import { client, useLinkState, useRpc } from "../client";
 import { useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
-import { outbox, OutboxKey, phoneConversationKey, usePhoneConversationKey } from "../composer/outbox";
+import { outbox, OutboxKey, forgetUnownedPhoneDraft, currentPhoneScope, usePhoneConversationKey } from "../composer/outbox";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useOwnCloud } from "../cloud/use-own-cloud";
 import { useCoverHome } from "../home/home-cover";
@@ -260,16 +260,24 @@ function ThreadProviders({ contexts, children }: { contexts: ThreadContexts; chi
 export function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const link = useLinkState();
-  const scope = phoneConversationKey(link.kind === "unpaired" ? null : link.mac.id, id);
+  const opened = useOpenThread(id);
+  const hosted = opened.thread?.owner?.brain === "hosted";
+  useRpc("spaces.status", {}, { enabled: hosted });
+  useOwnCloud();
+  const mac = link.kind === "unpaired" ? null : link.mac.id;
+  useEffect(() => {
+    if (hosted) forgetUnownedPhoneDraft(mac, id);
+  }, [hosted, mac, id]);
+  const scope = currentPhoneScope(id);
   return (
-    <OutboxKey.Provider value={scope}>
-      <ThreadContents key={scope} id={id} />
+    <OutboxKey.Provider value={scope ?? `unavailable:${id}`}>
+      <ThreadContents key={scope ?? id} id={id} opened={opened} canCompose={scope !== null} />
     </OutboxKey.Provider>
   );
 }
 
-function ThreadContents({ id }: { id: string }) {
-  const { threadQuery, thread, runsQuery, runs, activeRun } = useOpenThread(id);
+function ThreadContents({ id, opened, canCompose }: { id: string; opened: ReturnType<typeof useOpenThread>; canCompose: boolean }) {
+  const { threadQuery, thread, runsQuery, runs, activeRun } = opened;
   const { settings, cloud } = useThreadSettings(id, thread, activeRun);
   const contexts = useThreadContexts(id, thread, runs, cloud);
   const { together, noteReply, files } = contexts;
@@ -310,7 +318,8 @@ function ThreadContents({ id }: { id: string }) {
         )}
       </ThreadProviders>
       {perfEnabled() ? <PerfProbe /> : null}
-      {thread ? (
+      {thread && !canCompose && <Text className="p-3 text-ink-4">Waiting for the cloud account and space for this conversation.</Text>}
+      {thread && canCompose ? (
         <View className="absolute inset-x-0 bottom-0">
           {isSubagentThread(thread) ? (
             <SubagentStatusBar thread={thread} onLayout={room.onComposerLayout} />

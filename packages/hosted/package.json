@@ -17,6 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@noble/hashes": "^2.4.0",
     "@openorc/protocol": "workspace:*",
     "zod": "^4.1.0"
   },

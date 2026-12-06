@@ -94,7 +94,14 @@ function useReturnedFiles(draft: HostedFileDraft | null, draftKey: string | unde
         running.current = false;
       });
   }, [draft, key, failed]);
-  useEffect(restore, [restore]);
+  useEffect(() => {
+    restore();
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === key) restore();
+    };
+    window.addEventListener("openorc:returned-files", changed);
+    return () => window.removeEventListener("openorc:returned-files", changed);
+  }, [key, restore]);
   return useCallback(
     (paths: readonly string[]) => {
       if (!draftKey || !paths.length) return;
