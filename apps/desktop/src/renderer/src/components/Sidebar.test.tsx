@@ -505,7 +505,7 @@ it("lists Settings' sections in place of the screens and threads, then goes back
     within(sections)
       .getAllByRole("button")
       .map((row) => row.textContent),
-  ).toEqual(["Usage", "Connections", "Account", "Slack", "Phone", "Skills", "Connectors", "Devices", "Appearance", "General", "Memory & models", "Data"]);
+  ).toEqual(["Usage", "Connections", "Account", "Slack", "Phone", "Skills", "Connectors", "Devices", "Computer use", "Appearance", "General", "Memory & models", "Data"]);
   expect(within(sections).getByRole("button", { name: "Slack" }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
   // The head names Settings and leaves it; the foot's gear is the way out too while Settings is open.

@@ -4,6 +4,7 @@ import { worktree } from "@openorc/git";
 import { internalToolNames, type OpenOrcMcpServer } from "@openorc/mcp";
 import {
   browserInstructions,
+  computerInstructions,
   harnessName,
   isHarnessId,
   normalizeModelEffort,
@@ -61,7 +62,10 @@ interface RunLaunchDependencies {
   writers: WorkspaceWriters;
   turnStarts: Pick<TurnStartCapture, "capture">;
   adapters: RunAdapterRegistry;
-  hooks: Pick<RunHooks, "taskImages" | "browserAvailable" | "claudeUserMcpServers" | "claudeConnectorsOff" | "claudeOffLimits" | "processRegistry" | "untrustedCheckout" | "orclings">;
+  hooks: Pick<
+    RunHooks,
+    "taskImages" | "browserAvailable" | "computerAvailable" | "claudeUserMcpServers" | "claudeConnectorsOff" | "claudeOffLimits" | "processRegistry" | "untrustedCheckout" | "orclings"
+  >;
   log: Logger;
   isClosing: () => boolean;
   live: ReadonlyMap<string, LiveRun>;
@@ -329,6 +333,7 @@ export class RunLaunch {
     return [
       this.deps.hooks.orclings?.brief(input) ?? "",
       !input.scope.comment && this.deps.hooks.browserAvailable ? browserInstructions : "",
+      !input.scope.comment && this.deps.hooks.computerAvailable?.() ? computerInstructions : "",
       !input.scope.comment ? visualizationInstructions : "",
       !input.scope.comment ? imageReplyInstructions : "",
       this.scopeBrief(input),

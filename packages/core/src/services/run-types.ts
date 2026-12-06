@@ -251,6 +251,8 @@ export interface RunHooks {
   claudeAccountFor?(input: StartRunInput): string;
   processRegistry?: string;
   browserAvailable?: boolean;
+  /** Whether computer use is on as a run starts, so the run is told about the `computer` tool. */
+  computerAvailable?(): boolean;
   /** Domain events, including host-generated approvals. */
   onEvent?(event: AgentEvent): void;
   /** The environment a run is admitted with, captured synchronously at admission. Required: there is no other source. */

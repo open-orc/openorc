@@ -58,6 +58,10 @@ Dictation runs speech models through `transcribe-cpp` 0.4.2 under MIT, Copyright
 
 The speech model is not distributed with OpenOrc. A person who turns dictation on downloads Parakeet, by NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from the `handy-computer/parakeet-unified-en-0.6b-gguf` repository on Hugging Face at a pinned revision. Settings credits the model beside its name.
 
+## Computer use
+
+Computer use reads and operates apps through `agent-desktop` 1.4.0 under Apache-2.0, by Vercel. Its package carries one compiled program for each system and ships without a license file or a NOTICE file; the release it was built from has no NOTICE file either. The original Apache-2.0 text of that release is preserved at `licenses/vendor/agent-desktop-Apache.txt` and checked by the distribution manifest. OpenOrc runs the programs unmodified.
+
 ## Desktop updater
 
 The desktop updater uses `electron-updater` 6.8.9 under MIT, Copyright (c) 2015 Loopline Systems. Its original LICENSE is preserved in the application archive and checked by the distribution manifest.

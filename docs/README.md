@@ -11,6 +11,7 @@
 - [Permissions for OpenOrc's own tools](internal-app-permissions.md)
 - [Agent questions (`ask_user`)](opencode-questions.md)
 - [Agent access to the Preview](agent-browser.md)
+- [Computer use](computer-use.md)
 - [Interactive MCP Apps](mcp-apps.md)
 - [Fast mode](fast-mode.md)
 - [Multiple Claude Code accounts](claude-accounts.md)

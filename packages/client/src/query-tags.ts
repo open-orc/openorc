@@ -146,6 +146,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   // The Device panel's status and device list. The core invalidates "devices" whenever either changes.
   "devices.status": ["devices"],
   "devices.list": ["devices"],
+  // The core invalidates "computer" when the switch or what the system allows changes.
+  "computer.status": ["computer"],
 };
 
 /** Reads tagged by the ids in their parameters. */
@@ -260,6 +262,8 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "devices.setup": ["devices"],
   "worktrees.remove": ["worktrees", "threads", "tasks", "workspace-diff"],
   "devices.settings.set": ["devices"],
+  "computer.settings.set": ["computer"],
+  "computer.permissions.request": ["computer"],
   "devices.boot": ["devices"],
   "devices.shutdown": ["devices"],
   "claude.accounts.list": ["claude-accounts", "system", "models", "provider-usage"],
