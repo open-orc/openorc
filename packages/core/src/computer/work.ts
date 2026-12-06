@@ -1,0 +1,370 @@
+import { setTimeout as pause } from "node:timers/promises";
+import type { ComputerCommand, ComputerEngineCall, ComputerEngineReply, ComputerResult, ComputerStep } from "@openorc/protocol";
+import { Desk, type Target } from "./desk.js";
+import { actionableLines, changedLines, holdsText, outlineOf, renderLine, renderOutline, shortRef, type EngineNode, type OutlineLine } from "./outline.js";
+import { engineCall, engineProblem, openSurfaces, shouldUseRealInput, stepLabel, stepOutcome, stepRefs, type EngineSurface } from "./steps.js";
+
+type CommandOf<K extends ComputerCommand["action"]> = Extract<ComputerCommand, { action: K }>;
+type Call = (call: ComputerEngineCall) => Promise<ComputerEngineReply>;
+type Delivered = { reply: ComputerEngineReply; real: boolean };
+
+interface SnapshotData {
+  snapshot_id: string;
+  complete?: boolean;
+  window?: { id: string; title?: string };
+  tree: EngineNode;
+}
+interface Match {
+  ref_id: string | null;
+  role: string;
+  name?: string | null;
+  value?: string | null;
+  states?: string[];
+  path?: string[];
+}
+interface FindData {
+  snapshot_id: string;
+  total_matches: number;
+  matches: Match[];
+}
+interface WindowRow {
+  app_name: string;
+  id: string;
+  title: string;
+  is_focused?: boolean;
+  minimized?: boolean;
+  /** False for what cannot be read now: an app's own layers, and its windows on another desktop or in full screen. */
+  accessible?: boolean;
+  visible?: boolean;
+  bounds?: { x: number; y: number; width: number; height: number };
+}
+
+/** A window as one read found it. */
+interface Seen {
+  target: Target;
+  title: string;
+  lines: OutlineLine[];
+  complete: boolean;
+  /** The app's other windows, when it has several and none was named. */
+  others: string;
+}
+
+/** How long `expect` waits for its text before the result says it was not seen. */
+const EXPECT_MS = 3000;
+/** Deep enough for web content inside an app's window, where controls sit under many groups. */
+const LOOK_DEPTH = 30;
+/** Past this many changed lines the whole window is easier to read than the differences. */
+const MOST_CHANGES = 30;
+/** Shorter than this, something an app owns that cannot be read is a bar or a strip, not a window. */
+const WINDOW_HEIGHT = 200;
+/** The screen a screenshot without an app shows, as the engine numbers them. */
+const MAIN_SCREEN = 0;
+/** What can be open over a window that a read of the window does not hold. A sheet is part of its window. */
+const OVERLAYS = new Set(["menu", "popover", "alert"]);
+
+const failure = (code: string, message: string): ComputerEngineReply => ({ ok: false, error: { code, message, disposition: { delivery: "not_delivered" } } });
+const windowArgs = (target: Target): Record<string, unknown> => ({ app: target.app, ...(target.window ? { window_id: target.window } : {}) });
+const nameOf = (seen: Seen): string => `${seen.target.app}${seen.title ? ` "${seen.title}"` : ""}`;
+/** A menu command's name as people write it: any case, with or without its trailing dots. */
+const plain = (name: string): string =>
+  name
+    .replace(/(…|\.\.\.)$/, "")
+    .trim()
+    .toLowerCase();
+
+/**
+ * A conversation's use of the computer: each command as engine calls and readable text, over the desk that holds what
+ * the conversation has seen.
+ */
+export class ComputerWork {
+  constructor(
+    private readonly call: Call,
+    private readonly desk = new Desk(),
+  ) {}
+
+  run(command: ComputerCommand): Promise<ComputerResult> {
+    const actions: { [K in ComputerCommand["action"]]: (command: CommandOf<K>) => Promise<ComputerResult> } = {
+      apps: () => this.apps(),
+      look: (look) => this.look(look),
+      do: (act) => this.act(act),
+      screenshot: (shot) => this.screenshot(shot),
+    };
+    return (actions[command.action] as (command: ComputerCommand) => Promise<ComputerResult>)(command);
+  }
+
+  private async answer<T>(call: ComputerEngineCall): Promise<T> {
+    const reply = await this.call(call);
+    if (!reply.ok) throw new Error(engineProblem(reply.error));
+    return reply.data as T;
+  }
+
+  /**
+   * Runs a call against an app's window. When the app has several and none was named, its first is taken and the
+   * others are named, so a look never fails for want of a window id.
+   */
+  private async windowed(target: Target, call: (target: Target) => ComputerEngineCall): Promise<{ reply: ComputerEngineReply; target: Target; others: string }> {
+    const reply = await this.call(call(target));
+    const candidates = (reply.error?.details as { candidates?: { id: string; title?: string }[] } | undefined)?.candidates;
+    if (reply.ok || target.window || reply.error?.code !== "AMBIGUOUS_TARGET" || !candidates?.length) return { reply, target, others: "" };
+    const [first, ...rest] = candidates;
+    const chosen = { app: target.app, window: first!.id };
+    const others = `${target.app} has ${candidates.length} windows. The others: ${rest.map((window) => `"${window.title ?? ""}" (${window.id})`).join(", ")}. Give window to work in one of them.`;
+    return { reply: await this.call(call(chosen)), target: chosen, others };
+  }
+
+  private async apps(): Promise<ComputerResult> {
+    const windows = await this.answer<WindowRow[]>({ tool: "list-windows", args: {} });
+    const running = await this.answer<{ apps: { name: string; presentation?: string }[] }>({ tool: "list-apps", args: {} });
+    const open = new Map<string, string[]>();
+    const away = new Map<string, string[]>();
+    for (const window of windows) {
+      if (!isReadableWindow(window)) {
+        if (isAwayWindow(window)) away.set(window.app_name, [...(away.get(window.app_name) ?? []), `"${window.title}"`]);
+        continue;
+      }
+      const notes = [window.id, window.is_focused ? "front" : "", window.minimized ? "minimized" : ""].filter(Boolean).join(", ");
+      open.set(window.app_name, [...(open.get(window.app_name) ?? []), `"${window.title}" (${notes})`]);
+    }
+    // Only an app a person runs counts here, not the services and helpers running beside it.
+    const bare = [...new Set(running.apps.filter((app) => app.presentation === "foreground" && !open.has(app.name) && !away.has(app.name)).map((app) => app.name))];
+    const list = (rows: Map<string, string[]>) => [...rows].map(([app, titles]) => `${app}: ${titles.join(", ")}`).join("\n");
+    const parts = [
+      open.size ? `Apps with windows:\n${list(open)}` : "No app has a window that can be read now.",
+      away.size ? `On another desktop or in full screen, readable once the open step brings the app forward with front set:\n${list(away)}` : "",
+      bare.length ? `Running with no window: ${bare.join(", ")}` : "",
+    ];
+    return { text: parts.filter(Boolean).join("\n\n") };
+  }
+
+  /** A whole window, plain text included: what a look shows and what the next read is compared with. */
+  private async read(target: Target): Promise<Seen | string> {
+    const args = { interactive_only: false, compact: true, max_depth: LOOK_DEPTH };
+    const { reply, target: resolved, others } = await this.windowed(target, (at) => ({ tool: "snapshot", args: { ...windowArgs(at), ...args } }));
+    if (!reply.ok) return engineProblem(reply.error);
+    const data = reply.data as SnapshotData;
+    const at: Target = { app: target.app, window: data.window?.id ?? resolved.window };
+    return { target: at, title: data.window?.title ?? "", lines: outlineOf(data.tree, this.desk.alias(data.snapshot_id, at)), complete: data.complete !== false, others };
+  }
+
+  private look(command: CommandOf<"look">): Promise<ComputerResult> {
+    if (command.find) return this.find(command);
+    if (command.under || command.menu) return this.lookAtPart(command);
+    return this.lookAtWindow(command);
+  }
+
+  private async lookAtWindow(command: CommandOf<"look">): Promise<ComputerResult> {
+    const seen = await this.read({ app: command.app, window: command.window });
+    if (typeof seen === "string") throw new Error(seen);
+    this.desk.keepOutline(seen.target, seen.lines);
+    const lines = command.all ? seen.lines : actionableLines(seen.lines);
+    if (!lines.length) return { text: `${nameOf(seen)} shows no controls that can be read. Take a screenshot to see it.` };
+    const notes = [seen.complete ? "" : "This was cut short. Look under one part for the rest.", seen.others].filter(Boolean).join("\n");
+    return { text: `${nameOf(seen)} (${seen.target.window ?? "window"}):\n${renderOutline(lines)}${notes ? `\n\n${notes}` : ""}` };
+  }
+
+  /** One part of an app: what sits under a control, or its menu commands. Neither is what a later result is compared with. */
+  private async lookAtPart(command: CommandOf<"look">): Promise<ComputerResult> {
+    const target: Target = (command.under ? this.desk.targetOf(command.under) : null) ?? { app: command.app, window: command.window };
+    const args = command.under
+      ? { root: this.desk.engineRef(command.under), interactive_only: !command.all, compact: true, max_depth: LOOK_DEPTH }
+      : { app: command.app, surface: "menubar", interactive_only: true, compact: true, max_depth: 4 };
+    const data = await this.answer<SnapshotData>({ tool: "snapshot", args });
+    const lines = outlineOf(data.tree, this.desk.alias(data.snapshot_id, target));
+    if (!lines.length) return { text: `Nothing to read there in ${command.app}.` };
+    return { text: `${command.app}${command.menu ? " menus" : `, under ${command.under}`}:\n${renderOutline(lines)}` };
+  }
+
+  private async find(command: CommandOf<"look">): Promise<ComputerResult> {
+    const text = command.find!;
+    const scope = command.menu ? { surface: "menubar" } : {};
+    const found = await this.windowed({ app: command.app, window: command.window }, (at) => ({ tool: "find", args: { ...windowArgs(at), ...scope, text, limit: 50 } }));
+    if (!found.reply.ok) throw new Error(engineProblem(found.reply.error));
+    const data = found.reply.data as FindData;
+    // The engine lists what holds a match too: its window, its groups, the menus above a command.
+    const own = data.matches.filter((match) => [match.name, match.value].some((part) => part?.toLowerCase().includes(text.toLowerCase())));
+    const matches = own.length ? own : data.matches;
+    if (!matches.length) return { text: `Nothing in ${command.app} matches "${text}".` };
+    const alias = this.desk.alias(data.snapshot_id, found.target);
+    const lines = matches.map((match) => {
+      const inside = (match.path ?? []).flatMap((part) => /^menuitem:(.+)$/.exec(part)?.[1] ?? []).join(" > ");
+      const key = outlineOf({ role: match.role, name: match.name, value: match.value, states: match.states, ref_id: match.ref_id ?? undefined }, alias)[0]?.key ?? match.role;
+      return `${match.ref_id ? `[${shortRef(match.ref_id, alias)}] ` : ""}${key}${inside ? ` (in ${inside})` : ""}`;
+    });
+    const more = data.total_matches > data.matches.length ? `\n${data.total_matches - data.matches.length} more match.` : "";
+    return { text: `${command.app}, matching "${text}":\n${lines.join("\n")}${more}${found.others ? `\n\n${found.others}` : ""}` };
+  }
+
+  private async act(command: CommandOf<"do">): Promise<ComputerResult> {
+    const report: string[] = [];
+    let target: Target | null = command.app ? { app: command.app, window: command.window } : null;
+    let open: EngineSurface[] = [];
+    let failed = false;
+    for (const [index, step] of command.steps.entries()) {
+      const { reply, real } = await this.step(step);
+      target = this.reportOn(step, reply.ok, target);
+      open = openSurfaces(reply);
+      report.push(`${index + 1}. ${stepLabel(step)}: ${stepOutcome(reply)}${real && reply.ok ? " (used the real pointer and keyboard)" : ""}`);
+      if (reply.ok) continue;
+      failed = true;
+      if (index < command.steps.length - 1) report.push(`The ${command.steps.length - index - 1} later steps did not run.`);
+      break;
+    }
+    const expect = failed ? undefined : command.expect;
+    const after = target ? await this.settle(target, expect) : null;
+    if (expect) report.push(`Expected "${expect}": ${expectation(after)}`);
+    const overlays = target ? await this.overlays(target, open) : "";
+    return { text: [report.join("\n"), after ? this.changes(after.seen) : "", overlays].filter(Boolean).join("\n\n") };
+  }
+
+  private async step(step: ComputerStep): Promise<Delivered> {
+    try {
+      if (step.step === "menu") return await this.menu(step);
+      return await this.deliver(engineCall(step, (ref) => this.desk.engineRef(ref)));
+    } catch (error) {
+      return { reply: failure("UNKNOWN_REF", error instanceof Error ? error.message : String(error)), real: false };
+    }
+  }
+
+  /** Quiet first: a step the app did not take in the background goes once more through the real pointer and keyboard. */
+  private async deliver(call: ComputerEngineCall): Promise<Delivered> {
+    const reply = await this.call(call);
+    if (!shouldUseRealInput(call, reply)) return { reply, real: Boolean(call.real) };
+    return { reply: await this.call({ ...call, real: true }), real: true };
+  }
+
+  private async menuCommand(step: Extract<ComputerStep, { step: "menu" }>): Promise<Match | ComputerEngineReply> {
+    const name = step.path.at(-1)!;
+    const found = await this.call({ tool: "find", args: { app: step.app, surface: "menubar", name: plain(name), limit: 50 } });
+    if (!found.ok) return found;
+    const parents = step.path.slice(0, -1).map(plain);
+    const inMenus = (match: Match) => parents.every((parent) => match.path?.some((part) => part.startsWith("menuitem:") && plain(part.slice("menuitem:".length)) === parent));
+    const match = (found.data as FindData).matches.find((item) => item.ref_id && plain(item.name ?? "") === plain(name) && inMenus(item));
+    return match ?? failure("NOT_FOUND", `${step.app} has no menu command ${step.path.join(" > ")}. Look with menu to see its commands.`);
+  }
+
+  /**
+   * A menu command by its path. An app in the background reports commands as switched off that it would take in
+   * front, so one that reads as off is checked again with the app brought forward.
+   */
+  private async menu(step: Extract<ComputerStep, { step: "menu" }>): Promise<Delivered> {
+    let command = await this.menuCommand(step);
+    let front = false;
+    if ("role" in command && command.states?.includes("disabled")) {
+      front = (await this.call({ tool: "launch", args: { app: step.app, activate: true }, real: true })).ok;
+      if (front) command = await this.menuCommand(step);
+    }
+    if (!("role" in command)) return { reply: command, real: front };
+    if (command.states?.includes("disabled")) return { reply: failure("DISABLED", `${step.path.join(" > ")} is switched off in ${step.app} right now.`), real: front };
+    const delivered = await this.deliver({ tool: "click", args: { ref_id: command.ref_id } });
+    return { reply: delivered.reply, real: delivered.real || front };
+  }
+
+  /**
+   * The window the report reads once a step has run. A step that failed names it only when no step before it did: an
+   * app that could not be opened must not take the report away from the window the earlier steps changed.
+   */
+  private reportOn(step: ComputerStep, worked: boolean, before: Target | null): Target | null {
+    const own = this.targetOf(step);
+    return worked ? (own ?? before) : (before ?? own);
+  }
+
+  private targetOf(step: ComputerStep): Target | null {
+    if ("app" in step && step.app) return { app: step.app };
+    return (
+      stepRefs(step)
+        .flatMap((ref) => this.desk.targetOf(ref) ?? [])
+        .at(-1) ?? null
+    );
+  }
+
+  /** The window once the steps ran. Text that was expected and is not there yet is given a few seconds to appear. */
+  private async settle(target: Target, expect: string | undefined): Promise<{ seen: Seen | string; met: boolean | null }> {
+    const seen = await this.read(target);
+    if (!expect || typeof seen === "string") return { seen, met: null };
+    if (holdsText(seen.lines, expect)) return { seen, met: true };
+    const appeared = await this.appears(seen.target, expect);
+    return { seen: appeared ? await this.read(seen.target) : seen, met: appeared };
+  }
+
+  private async appears(target: Target, text: string): Promise<boolean> {
+    const deadline = Date.now() + EXPECT_MS;
+    while (Date.now() < deadline) {
+      const reply = await this.call({ tool: "find", args: { ...windowArgs(target), text, count: true } });
+      if (reply.ok && (reply.data as { count?: number }).count) return true;
+      await pause(100);
+    }
+    return false;
+  }
+
+  /** What a window shows now, against the last read of it: the differences, or all of it when there was none. */
+  private changes(seen: Seen | string): string {
+    if (typeof seen === "string") return `The window could not be read after the steps: ${seen}`;
+    const before = this.desk.lastOutline(seen.target);
+    this.desk.keepOutline(seen.target, seen.lines);
+    const whole = `${nameOf(seen)} now:\n${renderOutline(actionableLines(seen.lines))}`;
+    const text = before ? describeChanges(nameOf(seen), before, seen.lines, whole) : whole;
+    return seen.others ? `${text}\n\n${seen.others}` : text;
+  }
+
+  /** A menu or popover left open by the last step sits over the window, outside what a read of the window holds. */
+  private async overlays(target: Target, open: EngineSurface[]): Promise<string> {
+    const parts: string[] = [];
+    for (const surface of open.filter((item) => OVERLAYS.has(item.type))) {
+      const reply = await this.call({ tool: "snapshot", args: { app: target.app, surface: surface.type, interactive_only: true, compact: true, max_depth: LOOK_DEPTH } });
+      if (!reply.ok) continue;
+      const data = reply.data as SnapshotData;
+      const lines = outlineOf(data.tree, this.desk.alias(data.snapshot_id, target));
+      if (lines.length) parts.push(`Open ${surface.type}${surface.title ? ` "${surface.title}"` : ""}:\n${renderOutline(lines)}`);
+    }
+    return parts.join("\n\n");
+  }
+
+  private async screenshot(command: CommandOf<"screenshot">): Promise<ComputerResult> {
+    if (!command.app) {
+      const reply = await this.call({ tool: "screenshot", args: { screen: MAIN_SCREEN } });
+      if (!reply.ok || !reply.image) throw new Error(engineProblem(reply.error));
+      const screens = await this.call({ tool: "list-displays", args: {} });
+      const screen = screens.ok ? (screens.data as { bounds?: WindowRow["bounds"] }[])[MAIN_SCREEN]?.bounds : undefined;
+      return { text: `Screenshot of the screen.${pointHint(reply.image, screen)}`, screenshot: { data: reply.image.data, mimeType: reply.image.mimeType } };
+    }
+    const { reply, target, others } = await this.windowed({ app: command.app, window: command.window }, (at) => ({ tool: "screenshot", args: windowArgs(at) }));
+    if (!reply.ok || !reply.image) throw new Error(engineProblem(reply.error));
+    const rows = await this.call({ tool: "list-windows", args: { app: command.app } });
+    const window = rows.ok ? (rows.data as WindowRow[]).find((row) => (target.window ? row.id === target.window : isReadableWindow(row))) : undefined;
+    const text = [`Screenshot of ${command.app}${window?.title ? ` "${window.title}"` : ""}.${pointHint(reply.image, window?.bounds)}`, others].filter(Boolean).join("\n\n");
+    return { text, screenshot: { data: reply.image.data, mimeType: reply.image.mimeType } };
+  }
+}
+
+const windowSized = (window: WindowRow): boolean => (window.bounds?.height ?? 0) >= WINDOW_HEIGHT;
+
+/** A window that can be read now. The engine at times calls an app's hidden strips readable, so one must also be on screen or the size of a window. */
+function isReadableWindow(window: WindowRow): boolean {
+  return window.accessible !== false && (window.visible === true || windowSized(window));
+}
+
+/** A window that cannot be read now, with a title of its own and the size of one, as against the strips and layers an app keeps for itself. */
+function isAwayWindow(window: WindowRow): boolean {
+  return window.accessible === false && window.title !== window.app_name && Boolean(window.title.trim()) && windowSized(window);
+}
+
+function expectation(after: { met: boolean | null } | null): string {
+  if (!after) return "not checked, since no step names an app or a ref to read a window by.";
+  if (after.met === null) return "not checked, since the window could not be read.";
+  return after.met ? "seen." : `not seen within ${EXPECT_MS / 1000} seconds.`;
+}
+
+function describeChanges(name: string, before: OutlineLine[], after: OutlineLine[], whole: string): string {
+  const { added, removed } = changedLines(before, after);
+  if (!added.length && !removed.length) return `Nothing changed in ${name}.`;
+  if (added.length + removed.length > Math.max(MOST_CHANGES, after.length / 2)) return whole;
+  const lines = [...added.map((line) => `+ ${renderLine({ ...line, depth: 0 })}`), ...removed.map((line) => `- ${line.key}`)];
+  return `Changed in ${name}:\n${lines.join("\n")}`;
+}
+
+/** How a spot in the picture becomes screen coordinates for the point step, when the place of what it shows is known. */
+function pointHint(image: { width?: number; height?: number }, bounds: WindowRow["bounds"]): string {
+  if (!bounds || !image.width) return "";
+  const scale = Math.round((bounds.width / image.width) * 1000) / 1000;
+  return ` For the point step, a spot at picture x,y is screen x = ${bounds.x} + x × ${scale}, y = ${bounds.y} + y × ${scale}.`;
+}

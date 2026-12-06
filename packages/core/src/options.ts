@@ -1,5 +1,5 @@
 import type { TextEmbedder } from "@openorc/memory";
-import type { BrowserHost, PreviewHost } from "@openorc/protocol";
+import type { BrowserHost, ComputerEngine, PreviewHost } from "@openorc/protocol";
 import type { DeviceSystem } from "./devices/system.js";
 import type { AutomationSources } from "./services/automation-sources.js";
 import type { RemoteNetwork } from "./remote/remote-access.js";
@@ -14,6 +14,8 @@ import type { IntelligenceEngine } from "./editor/worker-intelligence.js";
 /** What the host gives the core. */
 export interface OpenOrcOptions {
   browser?: BrowserHost;
+  /** Sees and operates the apps of the computer the host runs on. Without it, agents get no `computer` tool. */
+  computer?: ComputerEngine;
   /** What the Mac's Preview shows, for phones. Read-only; without it, every thread's Preview reads as closed. */
   preview?: PreviewHost;
   slackSecrets?: SlackSecretStore;

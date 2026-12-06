@@ -37,6 +37,7 @@ export * from "./cloud.js";
 export * from "./opencode-providers.js";
 export * from "./code-explanations.js";
 export * from "./code-intelligence.js";
+export * from "./computer.js";
 export * from "./devices.js";
 export * from "./execution-mode.js";
 export * from "./file-boundary.js";

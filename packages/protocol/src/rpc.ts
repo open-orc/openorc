@@ -28,6 +28,7 @@ import { taskRpcParams, type TaskRpcResults } from "./task-rpc.js";
 import { cloudRpcParams, type CloudRpcResults } from "./cloud.js";
 import { codeExplanationRpcParams, type CodeExplanationRpcResults } from "./code-explanations.js";
 import { editorRpcParams, type EditorRpcResults } from "./code-intelligence.js";
+import { computerRpcParams, type ComputerRpcResults } from "./computer.js";
 import { DevicePanelPush, devicePanelRpcParams, type DevicePanelRpcResults } from "./devices.js";
 import {
   AgentSkill,
@@ -135,6 +136,7 @@ export const rpcParams = {
   ...remoteRpcParams,
   ...cloudRpcParams,
   ...devicePanelRpcParams,
+  ...computerRpcParams,
   ...previewRpcParams,
   ...workspaceChangeRpcParams,
   ...worktreeRpcParams,
@@ -585,6 +587,7 @@ export interface RpcResults
     TaskRpcResults,
     RemoteRpcResults,
     DevicePanelRpcResults,
+    ComputerRpcResults,
     PreviewRpcResults,
     WorktreeRpcResults,
     CloudRpcResults {
