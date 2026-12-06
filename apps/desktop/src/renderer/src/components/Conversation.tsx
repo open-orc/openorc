@@ -34,6 +34,7 @@ import {
 import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useConversationSettings, useConversationTranscript, useRpc, useRpcMutation, useSubmit } from "../lib/client";
 import { useThreadAccounts } from "../lib/use-thread-accounts";
+import { useThreadMutationPending } from "../lib/thread-mutations";
 import { MessageMarks, useMessageMarks } from "./MarkedText";
 import { useConversationDraft } from "../lib/conversation-draft";
 import { conversationDraftKey } from "../lib/drafts";
@@ -148,11 +149,13 @@ function useCompact(thread: ThreadSummary | null) {
 
 /**
  * Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. While the
- * thread works, only an agent whose session a fork can cut mid-turn forks.
+ * thread works, or a message sent from here may be starting its turn, only an agent whose session a fork can cut
+ * mid-turn forks.
  */
 function useFork(thread: ThreadSummary | null, working: boolean, fork: () => void): (() => void) | undefined {
   const held = useHostedCapabilities(thread).reason("fork") !== null;
-  if (!thread || forkUnavailable(thread.agent, working) || held) return undefined;
+  const mutating = useThreadMutationPending(thread?.id ?? "");
+  if (!thread || forkUnavailable(thread.agent, working || mutating) || held) return undefined;
   return thread.owner?.brain === "hosted" || !placeOf(thread).elsewhere ? fork : undefined;
 }
 
