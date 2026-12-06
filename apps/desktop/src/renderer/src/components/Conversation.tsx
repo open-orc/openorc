@@ -149,8 +149,7 @@ function useCompact(thread: ThreadSummary | null) {
 
 /**
  * Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. While the
- * thread works, or a message sent from here may be starting its turn, only an agent whose session a fork can cut
- * mid-turn forks.
+ * thread works, or a message sent from here may be starting its turn, only an agent that can fork mid-turn forks.
  */
 function useFork(thread: ThreadSummary | null, working: boolean, fork: () => void): (() => void) | undefined {
   const held = useHostedCapabilities(thread).reason("fork") !== null;

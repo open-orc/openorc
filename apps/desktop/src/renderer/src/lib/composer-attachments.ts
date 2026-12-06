@@ -14,7 +14,7 @@ export interface Attachment {
   bytes?: number;
 }
 
-/** A local queued message retains its existing asset path when it returns to the composer. */
+/** A local message coming back to the composer, queued or rewound, retains its existing asset path. */
 export function returnedAttachment(path: string): Attachment {
   return { path, url: isImagePath(path) ? `openorc-asset://attachments/${attachmentFile(path)}` : null, name: attachmentName(path) };
 }
