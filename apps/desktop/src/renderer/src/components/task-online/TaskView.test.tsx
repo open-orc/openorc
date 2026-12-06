@@ -185,8 +185,8 @@ const local = {
   updatedAt: 1,
   completedAt: null,
 };
-/** Stands in the Personal space, with one task on this Mac and the cloud's list as `cloud` gives it. */
-function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevision: 1, tasks: [mine], cursor: null })) {
+/** Stands in the Personal space, with `here` as the tasks on this Mac and the cloud's list as `cloud` gives it. */
+function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevision: 1, tasks: [mine], cursor: null }), here: unknown[] = [local]) {
   navigation.inventory = [navigation.inventory[0]!, { id: "personal-a", accountId: "account-a", personal: true, projects: [], threads: [], taskIds: [] }];
   navigation.current = "personal-a";
   // As the server lists them: one Personal space, beside the organizations.
@@ -198,7 +198,7 @@ function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevi
     if (method === "tasks.online.get" || method === "tasks.online.seen") return { accessRevision: 1, task: mine };
     if (method === "tasks.online.attention") return { accessRevision: 1, count: 0 };
     if (method === "tasks.online.context") return { accessRevision: 1, task: mine, context: null };
-    if (method === "tasks.list") return [local];
+    if (method === "tasks.list") return here;
     if (method === "spaces.projects" || method === "projects.list") return [];
     throw new Error(`Unexpected RPC: ${method}`);
   });
@@ -233,6 +233,34 @@ it("shows this Mac's tasks without waiting for the cloud's, and says so beside t
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Draft the launch post")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("does not call a Personal list empty while the cloud's tasks are still being read", async () => {
+  let answer!: (page: unknown) => void;
+  enterPersonal(() => new Promise<unknown>((resolve) => (answer = resolve)), []);
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(await screen.findByLabelText("Loading tasks")).toBeTruthy();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  answer({ accessRevision: 1, tasks: [], cursor: null });
+  expect(await screen.findByText("No tasks yet")).toBeTruthy();
+});
+
+it("does not call an organization's list empty while its cloud tasks are still being read, when this Mac's only task there is off the shelf in view", async () => {
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  let fail!: (error: Error) => void;
+  vi.mocked(core.call).mockImplementation((method, params) => {
+    if (method === "tasks.list") return Promise.resolve([{ ...local, status: "done", completedAt: 2 }]);
+    if (method === "tasks.online.list") return new Promise((_resolve, reject) => (fail = reject));
+    return answer(method, params);
+  });
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(await screen.findByLabelText("Loading tasks")).toBeTruthy();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  fail(new Error("Out of reach"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Cloud tasks couldn’t load.");
+  expect(screen.getByText("No tasks yet")).toBeTruthy();
 });
 
 it("gives an organization's page to its cloud tasks when this Mac has none of its own to show", async () => {

@@ -74,6 +74,8 @@ export function useTaskListSource(projectId: string | null, assignedToMe: boolea
     availability: cloud.availability,
     error: local.error ?? (waits ? cloud.error : null),
     isLoading: local.isLoading || (waits && cloud.loading),
+    /** The cloud's tasks are still being read beside the ones the list shows, so a list with none in view is not yet empty. */
+    cloudLoading: !waits && cloud.loading,
     /** The cloud's tasks did not arrive beside the ones the list shows. */
     cloudError: waits ? null : cloud.error,
     refetch: async () => {
