@@ -45,9 +45,10 @@ export function Settings({ route }: { route: SettingsRoute }) {
   const content = useRef<HTMLDivElement>(null);
   // Each section opens at its top, unless the link that opened it points further down.
   useEffect(() => {
-    if (content.current) content.current.scrollTop = 0;
-    const frame = requestAnimationFrame(() => revealSetting(route));
-    return () => cancelAnimationFrame(frame);
+    const pane = content.current;
+    if (!pane) return;
+    pane.scrollTop = 0;
+    if (route.section === "usage" && route.provider) return revealUsage(pane, route.provider);
   }, [route]);
   const info = useRpc("system.info", { refresh: true });
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
@@ -72,12 +73,30 @@ export function Settings({ route }: { route: SettingsRoute }) {
   );
 }
 
-/** Brings what a link into Settings points at into view: a provider's usage. */
-function revealSetting(route: SettingsRoute) {
-  if (route.section !== "usage" || !route.provider) return;
-  const target = document.querySelector<HTMLElement>(`[data-usage-provider="${route.provider}"]`);
-  target?.scrollIntoView?.({ block: "start" });
-  target?.focus({ preventScroll: true });
+/** Keep the recovery target in view as account rows arrive, until the person takes over. */
+function revealUsage(pane: HTMLElement, provider: NonNullable<SettingsRoute["provider"]>) {
+  const section = pane.querySelector("#settings-usage");
+  if (!section) return;
+  let target: HTMLElement | null = null;
+  const observer = new ResizeObserver(() => {
+    if (target) {
+      if (document.activeElement === target) target.scrollIntoView({ block: "nearest" });
+      else observer.disconnect();
+      return;
+    }
+    target = section.querySelector<HTMLElement>(`[data-usage-provider="${provider}"]`);
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  });
+  observer.observe(section);
+  const stop = () => observer.disconnect();
+  pane.addEventListener("wheel", stop, { passive: true });
+  pane.addEventListener("pointerdown", stop);
+  return () => {
+    stop();
+    pane.removeEventListener("wheel", stop);
+    pane.removeEventListener("pointerdown", stop);
+  };
 }
 
 /** The open section's name, in the top bar. While the sidebar is hidden, it also switches sections. */
