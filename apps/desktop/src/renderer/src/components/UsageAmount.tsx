@@ -1,0 +1,93 @@
+import { percentLeft, type AllowanceWindow, type ProviderCredit } from "@openorc/protocol";
+import { allowanceState, creditBalanceLabel, formatUsageTime, usageResetLabel } from "@openorc/client";
+import type { UsageAccountReport } from "../lib/account-usage-data";
+import type { UsageAmount } from "../lib/usage-rows";
+import { AmountShare } from "./ContextUsage";
+
+/** A limit's disc in a table of accounts. */
+const USAGE_ICON = 16;
+
+/** What a row says in place of amounts it has none of. */
+export const emptyWords: Record<UsageAccountReport["status"], string> = {
+  loading: "Reading usage",
+  available: "No limits reported",
+  unavailable: "No limits reported",
+  disconnected: "Not signed in",
+  error: "Couldn’t read usage",
+};
+
+/** Cloud accounts report on turns. Their successful readings stay current until another turn reports. */
+export type Reading = "local" | "cloud" | "outdated";
+
+export function readingOf(status: UsageAccountReport["status"], cloud: boolean): Reading {
+  if (status === "error" || status === "disconnected" || status === "loading") return "outdated";
+  return cloud ? "cloud" : "local";
+}
+
+/** Amber for an exhausted or out-of-date limit, and for one nearly used up. */
+function limitTone(window: AllowanceWindow, shown: number, stale: boolean): "warn" | "low" | undefined {
+  if (window.exhausted || stale) return "warn";
+  return shown <= 10 ? "low" : undefined;
+}
+
+/**
+ * Under a limit: out of date, or when it resets. A reading of OpenOrc Cloud's says when it was taken on its row, and a
+ * reset already passed says nothing, since only a turn reads it again.
+ */
+function resetWords(window: AllowanceWindow, now: number, stale: boolean, reading: Reading): string {
+  if (stale) return "Out of date";
+  if (window.resetsAt === null || (reading === "cloud" && window.resetsAt <= now)) return "";
+  return usageResetLabel(window.resetsAt, now).replace(/^Resets /, "");
+}
+
+/** A balance: its figure, over its own name where the table has the width for it. */
+function CreditCell({ credit, roomy }: { credit: ProviderCredit; roomy: boolean }) {
+  return (
+    <td className="usage-table-cell" data-tip={roomy ? undefined : credit.label}>
+      <span className="usage-table-limit">
+        <span className="usage-table-value tabular">{creditBalanceLabel(credit)}</span>
+        <span className="usage-table-reset">{roomy ? credit.label : "Balance"}</span>
+      </span>
+    </td>
+  );
+}
+
+/** A limit: its disc and the share left, over when it resets, or over its own name where the column's head does not name it. */
+function LimitCell({ window, caption, left, now, reading, roomy }: { window: AllowanceWindow; caption: string | undefined; left: number; now: number; reading: Reading; roomy: boolean }) {
+  const shown = Math.round(left);
+  const stale = reading === "outdated" || (reading === "local" && allowanceState(window, now).stale);
+  const reset = resetWords(window, now, stale, reading);
+  const named = roomy ? [caption, reset].filter(Boolean).join(" · ") : caption;
+  const under = named && !stale ? named : reset;
+  return (
+    <td
+      className="usage-table-cell"
+      data-tone={limitTone(window, shown, stale)}
+      data-tip={[caption, window.resetsAt === null ? null : formatUsageTime(window.resetsAt)].filter(Boolean).join(" · ") || undefined}
+    >
+      <span className="usage-table-limit">
+        <AmountShare fraction={left / 100} size={USAGE_ICON} />
+        <span className="usage-table-value tabular">{shown}% left</span>
+        {under ? <span className="usage-table-reset">{under}</span> : null}
+      </span>
+    </td>
+  );
+}
+
+/**
+ * One amount in a table of accounts: a limit or a balance. A limit the account does not report says so, and a cell
+ * past a row's amounts stays empty. A `roomy` table has the width for a named limit's reset beside its name, and for a
+ * balance's own name.
+ */
+export function AmountCell({ amount, now, reading, roomy = false }: { amount: UsageAmount | null | undefined; now: number; reading: Reading; roomy?: boolean }) {
+  if (amount === undefined) return <td className="usage-table-cell" />;
+  if (amount && "credit" in amount) return <CreditCell credit={amount.credit} roomy={roomy} />;
+  const left = amount ? percentLeft(amount.limit) : null;
+  if (!amount || left === null)
+    return (
+      <td className="usage-table-cell" data-empty>
+        Not reported
+      </td>
+    );
+  return <LimitCell window={amount.limit} caption={amount.caption} left={left} now={now} reading={reading} roomy={roomy} />;
+}

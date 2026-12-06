@@ -60,7 +60,7 @@ it("starts with costs, labels missing prices, and switches to measured tokens an
   fireEvent.click(screen.getByRole("radio", { name: "Tokens" }));
   expect(within(summary).getAllByText("1K").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("radio", { name: "Limits" }));
-  expect(await screen.findByRole("region", { name: "Codex usage" })).toBeTruthy();
+  expect(await within(await screen.findByRole("list", { name: "No limits reported" })).findByText("Codex")).toBeTruthy();
 });
 
 it("shows a Codex API estimate when token pricing is available", () => {
@@ -109,7 +109,7 @@ it("opens Limits when a provider recovery link arrives while the dashboard is mo
   await screen.findByRole("region", { name: "Usage total" });
   act(() => useRouter.setState({ route: { view: "settings", section: "usage", provider: "codex" } }));
   expect(screen.getByRole("radio", { name: "Limits" }).getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByRole("region", { name: "Codex usage" })).toBeTruthy();
+  expect(await screen.findByText("Codex")).toBeTruthy();
 });
 
 it("shows a recoverable error instead of zero usage when history fails", async () => {

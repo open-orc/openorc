@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, it, vi } from "vitest";
 import type { ProviderUsage } from "@openorc/protocol";
 import { ResetControls } from "./settings-resets";
-import { ProviderReport, ProviderUsageOverview } from "./settings-usage";
+import { ProviderUsageOverview } from "./settings-usage";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), open: vi.fn() }));
 vi.mock("../lib/rpc", () => ({ core: { call: mocks.call, onReady: () => {}, onPush: () => () => {} } }));
@@ -93,6 +93,9 @@ it("keeps a terminal outcome visible if post-redemption usage refresh fails", as
   expect(screen.queryByRole("button", { name: "Use reset" })).toBeNull();
 });
 
+/** The account's first row in the table, by the name it leads with. */
+const rowOf = async (name: string) => (await screen.findByText(name)).closest("tr")!;
+
 it("refreshes only the opened provider once on return and does not infer a Claude reset count", async () => {
   Object.defineProperty(window, "openorc", { value: { openExternal: mocks.open }, configurable: true });
   mocks.call.mockImplementation(async (method, input) =>
@@ -105,12 +108,13 @@ it("refreshes only the opened provider once on return and does not infer a Claud
         },
   );
   mount(<ProviderUsageOverview active />);
-  const claude = await screen.findByRole("region", { name: "Claude · Existing CLI login usage" });
+  const claude = (await rowOf("Claude · Existing CLI login")).closest("tbody")!;
   await within(claude).findByText("Use your free reset in Claude Settings → Usage.");
   expect(within(claude).queryByText(/resets available/)).toBeNull();
-  expect(within(claude).queryByRole("button", { name: "Use reset" })).toBeNull();
+  expect(within(claude).queryByRole("button", { name: "Use reset", hidden: true })).toBeNull();
   const reads = (provider: string) => mocks.call.mock.calls.filter(([method, input]) => method === "providers.usage" && input.provider === provider).length;
   const before = { claude: reads("claude"), codex: reads("codex") };
+  fireEvent.click(within(claude).getByRole("button", { name: "Claude · Existing CLI login details" }));
   fireEvent.click(within(claude).getByRole("button", { name: "Open usage" }));
   fireEvent(window, new Event("focus"));
   await waitFor(() => expect(reads("claude")).toBe(before.claude + 1));
@@ -119,15 +123,28 @@ it("refreshes only the opened provider once on return and does not infer a Claud
   expect(reads("codex")).toBe(before.codex);
 });
 
+it("keeps a reset that waits on the person in sight on the account's row", async () => {
+  mocks.call.mockImplementation(async (method, input) => (method === "memory.settings.get" ? {} : { ...report, provider: input.provider, resets: input.provider === "codex" ? report.resets : undefined }));
+  mount(<ProviderUsageOverview active />);
+  expect(await within(await rowOf("Codex")).findByText("2 resets available")).toBeTruthy();
+});
+
 it("distinguishes a failed provider read from an account reporting no limits", async () => {
-  mocks.call.mockResolvedValueOnce({ ...report, status: "error", refreshedAt: null, resets: undefined }).mockResolvedValueOnce({ ...report, status: "unavailable", resets: undefined });
-  mount(<ProviderReport provider="codex" name="Codex" active now={report.checkedAt} />);
-  const card = screen.getByRole("region", { name: "Codex usage" });
-  expect(await within(card).findByText("Couldn’t read usage. Try refreshing.")).toBeTruthy();
-  expect(within(card).queryByText("No limits reported.")).toBeNull();
-  fireEvent.click(within(card).getByRole("button", { name: "Refresh Codex usage" }));
-  expect(await within(card).findByText("No limits reported.")).toBeTruthy();
-  expect(within(card).queryByRole("alert")).toBeNull();
+  let failing = true;
+  mocks.call.mockImplementation(async (method, input) => {
+    if (method === "memory.settings.get") return {};
+    if (input.provider === "codex" && failing) return { ...report, status: "error", refreshedAt: null, resets: undefined };
+    return { ...report, provider: input.provider, status: "unavailable", resets: undefined };
+  });
+  mount(<ProviderUsageOverview active />);
+  const codex = await rowOf("Codex");
+  expect((await within(codex).findByRole("alert")).textContent).toBe("Couldn’t read usage");
+  const quiet = await screen.findByRole("list", { name: "No limits reported" });
+  expect(within(quiet).queryByText("Codex")).toBeNull();
+  failing = false;
+  fireEvent.click(within(codex).getByRole("button", { name: "Try again" }));
+  expect(await within(quiet).findByText("Codex")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("keeps unknown amounts unknown and marks retained quota values out of date after a refresh fails", async () => {
@@ -150,16 +167,16 @@ it("keeps unknown amounts unknown and marks retained quota values out of date af
     };
   });
   mount(<ProviderUsageOverview active />);
-  const codex = screen.getByRole("region", { name: "Codex usage" });
-  const meter = await within(codex).findByRole("progressbar", { name: "Session: reported allowance remaining" });
-  expect(meter.getAttribute("aria-valuenow")).toBe("82");
-  expect(within(codex).getAllByRole("progressbar")).toHaveLength(1);
-  expect(within(codex).getByText("Not reported")).toBeTruthy();
+  const codex = await rowOf("Codex");
+  expect(await within(codex).findByText("82% left")).toBeTruthy();
+  expect(within(codex).getAllByText("Not reported")).toHaveLength(1);
+  expect(within(codex).queryByText("Out of date")).toBeNull();
   fail = true;
-  fireEvent.click(within(codex).getByRole("button", { name: "Refresh Codex usage" }));
-  await within(codex).findByRole("alert");
-  expect(meter.getAttribute("aria-valuenow")).toBe("82");
-  expect(meter.getAttribute("aria-valuetext")).toBe("82% remaining, out of date");
+  fireEvent.click(within(codex).getByRole("button", { name: "Codex details" }));
+  fireEvent.click(within(codex.closest("tbody")!).getByRole("button", { name: "Refresh" }));
+  expect((await within(codex).findByRole("alert")).textContent).toBe("Couldn’t refresh");
+  expect(within(codex).getByText("82% left")).toBeTruthy();
+  expect(within(codex).getByText("Out of date")).toBeTruthy();
 });
 
 it("shows fx balances without an empty-limits message or a fabricated percentage", async () => {
@@ -168,8 +185,9 @@ it("shows fx balances without an empty-limits message or a fabricated percentage
     return { ...report, provider: input.provider, context: "Vercel AI Gateway", resets: undefined, credits: [{ label: "AI Gateway balance", balance: "12.50", unlimited: false, currency: "USD" }] };
   });
   mount(<ProviderUsageOverview active />);
-  const fx = screen.getByRole("region", { name: "fx usage" });
+  const fx = await rowOf("fx");
   expect(await within(fx).findByText("$12.50")).toBeTruthy();
-  expect(within(fx).queryByText("No limits reported.")).toBeNull();
-  expect(within(fx).queryByRole("progressbar")).toBeNull();
+  expect(within(fx).getByText("AI Gateway balance")).toBeTruthy();
+  expect(within(fx).queryByText("No limits reported")).toBeNull();
+  expect(within(fx).queryByText(/% left/)).toBeNull();
 });

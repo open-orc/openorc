@@ -1,21 +1,20 @@
 import { Popover } from "@base-ui/react/popover";
-import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, isHarnessId, type HarnessId, percentLeft, type AllowanceWindow, type ProviderUsage, type ThreadSummary } from "@openorc/protocol";
-import { allowanceState, cloudAccountChoices, conversationCost, creditBalanceLabel, formatCost, formatUsageTime, usageMeter, usageResetLabel, type ModelChoice } from "@openorc/client";
+import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, isHarnessId, type HarnessId, type ProviderUsage, type ThreadSummary } from "@openorc/protocol";
+import { cloudAccountChoices, conversationCost, formatCost, usageMeter, type ModelChoice } from "@openorc/client";
 import { useEffect, useState, type ReactNode } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { useRpc } from "../lib/client";
 import { useUsageAccounts, usageAccountId, usageParams, usageReadStatus, USAGE_MAX_AGE_MS, type UsageAccount, type UsageAccountReport } from "../lib/account-usage-data";
 import { useClaudeAccountId } from "../lib/claude-account";
 import { useRouter } from "../lib/router";
-import { usageRows, type UsageAmount } from "../lib/usage-rows";
+import { usageRows } from "../lib/usage-rows";
 import { floatingGround } from "../lib/use-anchor-ground";
 import { HarnessLogo } from "./HarnessLogo";
 import { AmountShare } from "./ContextUsage";
+import { AmountCell, emptyWords, readingOf } from "./UsageAmount";
 import { Signal } from "./icons";
 import { Tooltip } from "./ui";
 
-/** A limit's disc in the table. */
-const USAGE_ICON = 16;
 /** The meter's disc in the model chip, the size of the chip's own marks. */
 const MARK = 14;
 
@@ -56,83 +55,12 @@ function useConversationCost(account: UsageAccount | null): number | null {
   return priced && runs.data ? conversationCost(runs.data) : null;
 }
 
-const emptyWords: Record<UsageAccountReport["status"], string> = {
-  loading: "Reading usage",
-  available: "No limits reported",
-  unavailable: "No limits reported",
-  disconnected: "Not signed in",
-  error: "Couldn’t read usage",
-};
-
 /** The time a reading of OpenOrc Cloud's was taken, as its cell states it. */
 const reportedAt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-/** Cloud accounts report on turns. Their successful readings stay current until another turn reports. */
-type Reading = "local" | "cloud" | "outdated";
-
-/** Amber for an exhausted or out-of-date limit, and for one nearly used up. */
-function limitTone(window: AllowanceWindow, shown: number, stale: boolean): "warn" | "low" | undefined {
-  if (window.exhausted || stale) return "warn";
-  return shown <= 10 ? "low" : undefined;
-}
 
 function noteWords(failed: boolean, answered: boolean): string {
   if (failed) return "Couldn’t read usage";
   return answered ? "No limits reported" : "Reading usage";
-}
-
-/**
- * Under a limit: out of date, or when it resets. A reading of OpenOrc Cloud's says when it was taken on its row, and a
- * reset already passed says nothing, since only a turn reads it again.
- */
-function resetWords(window: AllowanceWindow, now: number, stale: boolean, reading: Reading): string {
-  if (stale) return "Out of date";
-  if (window.resetsAt === null || (reading === "cloud" && window.resetsAt <= now)) return "";
-  return usageResetLabel(window.resetsAt, now).replace(/^Resets /, "");
-}
-
-/**
- * One amount in the table. A limit is its disc and the share left, over when it resets, or over its own name where the
- * column's head does not name it; a balance is its figure. A limit the account does not report says so, and a cell
- * past a row's amounts stays empty.
- */
-function AmountCell({ amount, now, reading }: { amount: UsageAmount | null | undefined; now: number; reading: Reading }) {
-  if (amount === undefined) return <td className="usage-table-cell" />;
-  if (amount && "credit" in amount)
-    return (
-      <td className="usage-table-cell" data-tip={amount.credit.label}>
-        <span className="usage-table-limit">
-          <span className="usage-table-value tabular">{creditBalanceLabel(amount.credit)}</span>
-          <span className="usage-table-reset">Balance</span>
-        </span>
-      </td>
-    );
-  const left = amount ? percentLeft(amount.limit) : null;
-  if (!amount || left === null)
-    return (
-      <td className="usage-table-cell" data-empty>
-        Not reported
-      </td>
-    );
-  const window = amount.limit;
-  const shown = Math.round(left);
-  const stale = reading === "outdated" || (reading === "local" && allowanceState(window, now).stale);
-  const under = amount.caption && !stale ? amount.caption : resetWords(window, now, stale, reading);
-  const tone = limitTone(window, shown, stale);
-  return (
-    <td className="usage-table-cell" data-tone={tone} data-tip={[amount.caption, window.resetsAt === null ? null : formatUsageTime(window.resetsAt)].filter(Boolean).join(" · ") || undefined}>
-      <span className="usage-table-limit">
-        <AmountShare fraction={left / 100} size={USAGE_ICON} />
-        <span className="usage-table-value tabular">{shown}% left</span>
-        {under ? <span className="usage-table-reset">{under}</span> : null}
-      </span>
-    </td>
-  );
-}
-
-function readingOf(status: UsageAccountReport["status"], cloud: boolean): Reading {
-  if (status === "error" || status === "disconnected" || status === "loading") return "outdated";
-  return cloud ? "cloud" : "local";
 }
 
 /**

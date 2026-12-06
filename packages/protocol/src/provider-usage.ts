@@ -78,13 +78,18 @@ export function weeklyWindow(windows: AllowanceWindow[]): AllowanceWindow | null
   return weekly.find((window) => !singleModel(window)) ?? weekly[0] ?? null;
 }
 
+/** The model a week-long limit covers alone, such as "Opus" for Claude's "7-day window · Opus"; null for any other limit. */
+export function limitModel(window: AllowanceWindow): string | null {
+  return singleModel(window) ? (/ · (.+)$/.exec(window.label)?.[1] ?? null) : null;
+}
+
 /** The limit of the given model alone, such as Claude's "7-day window · Fable" for claude-fable-5-2. */
 export function modelWindow(windows: AllowanceWindow[], model: string): AllowanceWindow | null {
   const id = model.toLowerCase();
   return (
     windows.find((window) => {
-      const name = singleModel(window) ? / · (.+)$/.exec(window.label)?.[1] : undefined;
-      return name !== undefined && id.includes(name.toLowerCase());
+      const name = limitModel(window);
+      return name !== null && id.includes(name.toLowerCase());
     }) ?? null
   );
 }
