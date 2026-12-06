@@ -9,6 +9,8 @@ const errors = [],
   requests = [],
   checks = [];
 const read = (code) => win.webContents.executeJavaScript(code);
+/** The rocket's launch. It is listed only while it runs or is held: 900 ms from when the rocket appears. */
+const LAUNCH = `document.querySelector('.fast-mode-rocket')?.getAnimations().find(a=>a.animationName==='rocket-launch')`;
 /** Where the rocket's middle sits along the slider. It moves by transform, so its box says where it is. */
 const ROCKET_CENTER = `(()=>{const box=document.querySelector('.fast-mode-rocket').getBoundingClientRect();return box.left+box.width/2-document.querySelector('.fast-mode-flight').getBoundingClientRect().left})()`;
 async function until(code) {
@@ -68,6 +70,8 @@ async function capture(name) {
   await read(`document.querySelector('input[aria-label="Search models"]').blur()`);
   assert.equal(await read(`document.querySelector('.model-picker-fast').disabled`), false);
   assert.equal(await read(`document.querySelector('.composer-effort-slider').hasAttribute('data-max')`), false);
+  // Holds the launch the moment the rocket appears, so the checks before its flight is sampled cannot outlast it.
+  await read(`new MutationObserver((_records,watch)=>{const launch=${LAUNCH};if(launch){launch.pause();watch.disconnect()}}).observe(document.body,{childList:true,subtree:true})`);
   await click(".model-picker-fast");
   await until(`document.querySelectorAll('.fast-mode-rocket[data-ready="true"]').length===1`);
   assert.equal(await read(`document.querySelector('.model-picker-fast').getAttribute('aria-pressed')`), "true");
@@ -84,7 +88,7 @@ async function capture(name) {
   await pause(350);
   assert.notEqual(await read(`document.querySelector('.fast-mode-flight canvas').toDataURL()`), frame, "rocket animates");
   const flight = await read(
-    `(()=>{const rocket=document.querySelector('.fast-mode-rocket'),animation=rocket.getAnimations().find(a=>a.animationName==='rocket-launch');animation.pause();const samples=[0,450,900].map(time=>{animation.currentTime=time;return (${ROCKET_CENTER})});animation.finish();const knob=(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64));return {samples,knob}})()`,
+    `(()=>{const animation=${LAUNCH};const samples=[0,450,900].map(time=>{animation.currentTime=time;return (${ROCKET_CENTER})});animation.finish();const knob=(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64));return {samples,knob}})()`,
   );
   assert.ok(flight.samples[0] < flight.samples[1] && flight.samples[1] < flight.samples[2]);
   assert.ok(Math.abs(flight.samples[2] - flight.knob) < 1, "flight terminates at knob");

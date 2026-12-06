@@ -437,7 +437,6 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 .sidebar-edge-chevron {
   flex-shrink: 0;
   width: 18px;
-  margin-right: 4px;
   color: var(--warn);
 }
 .sidebar-edge-words {
@@ -559,9 +558,14 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   flex-shrink: 0;
   width: 18px;
   height: 16px;
-  margin-right: 4px;
   align-items: center;
   justify-content: center;
+}
+/* A label's lead slot gives back after it what the rows' inset took before it, so the words keep the screens' column
+   at 42. */
+.sidebar-project-mark,
+.sidebar-edge-chevron {
+  margin-right: calc(12px - var(--workspace-row-inset, 8px));
 }
 /* A project's mark keeps a step under a screen's glyph, as its name keeps the screens' size. */
 .sidebar-project-mark > * {
