@@ -308,6 +308,7 @@ interface RawPullRequestDetail extends RawPullRequest {
   headRefOid: string;
   baseRefOid: string;
   isCrossRepository?: boolean;
+  headRepositoryOwner?: { login: string } | null;
 }
 
 const decisions: Record<string, PullRequestReviewDecision> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
@@ -553,13 +554,15 @@ export class GitHubPulls {
 
   async get(at: PullsAt, number: number): Promise<PullRequestDetail> {
     const [out, viewer] = await Promise.all([
-      this.gh(cwdOf(at), ["pr", "view", String(number), ...repoFlag(at), "--json", `${SUMMARY_FIELDS},body,headRefOid,baseRefOid,isCrossRepository`]).catch((error: unknown) => {
+      this.gh(cwdOf(at), ["pr", "view", String(number), ...repoFlag(at), "--json", `${SUMMARY_FIELDS},body,headRefOid,baseRefOid,isCrossRepository,headRepositoryOwner`]).catch((error: unknown) => {
         throw ghFailure(error, `Pull request #${number}`);
       }),
       this.viewer(at),
     ]);
     const raw = JSON.parse(out) as RawPullRequestDetail;
-    return { ...pullRequestSummary(raw), body: raw.body ?? "", headSha: raw.headRefOid, baseSha: raw.baseRefOid, fromFork: raw.isCrossRepository === true, viewer };
+    // A fork deleted since reads as the ghost's, as a deleted author does.
+    const forkOwner = raw.isCrossRepository === true ? (raw.headRepositoryOwner?.login ?? "ghost") : null;
+    return { ...pullRequestSummary(raw), body: raw.body ?? "", headSha: raw.headRefOid, baseSha: raw.baseRefOid, forkOwner, viewer };
   }
 
   /**
@@ -627,6 +630,19 @@ export class GitHubPulls {
     } catch (error) {
       if (error instanceof GhError && /HTTP 404/.test(error.stderr)) return false;
       throw ghFailure(error, `The branch ${branch}`);
+    }
+  }
+
+  /**
+   * Whether `login` can push to the repository. GitHub answers only an account that can push itself, and knows no
+   * app or organization by this name, so a question it won't answer reads as no.
+   */
+  async canWrite(at: PullsAt, login: string): Promise<boolean> {
+    try {
+      const permission = (await this.api(at, [`repos/{owner}/{repo}/collaborators/${encodeURIComponent(login)}/permission`, "--jq", ".permission"])).trim();
+      return permission === "admin" || permission === "write";
+    } catch {
+      return false;
     }
   }
 

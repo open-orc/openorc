@@ -147,8 +147,8 @@ export interface PullRequestDetail extends Omit<PullRequestSummary, "comments"> 
   body: string;
   headSha: string;
   baseSha: string;
-  /** Whether its branch is in another repository, so its author may have no write access to this one. */
-  fromFork: boolean;
+  /** Whose fork its branch is in, who may have no write access to this repository; null when the branch is in this one. */
+  forkOwner: string | null;
   /** The gh account that posts reviews; null when gh could not say. */
   viewer: string | null;
 }

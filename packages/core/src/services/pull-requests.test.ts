@@ -34,9 +34,10 @@ async function repository(root: string) {
   return { clone, base, head };
 }
 
-function detail(head: string, base: string, fromFork = false) {
+function detail(head: string, base: string, forkOwner?: string) {
   return JSON.stringify({
-    isCrossRepository: fromFork,
+    isCrossRepository: forkOwner !== undefined,
+    headRepositoryOwner: { login: forkOwner ?? "acme" },
     number: 7,
     title: "Add retries",
     url,
@@ -90,7 +91,8 @@ function setup(
     startFails?: Error;
     repo?: Awaited<ReturnType<typeof repository>>;
     head?: () => string;
-    fromFork?: boolean;
+    /** The pull request comes from this account's fork; `permission` is what GitHub says the account may do here. */
+    fork?: { owner: string; permission: string };
   } = {},
 ) {
   const source = overrides.repo ?? repo;
@@ -98,7 +100,9 @@ function setup(
   const project = projects.insert(db, { name: "App", rootPath: source.clone, gitRemote: "https://github.com/acme/app.git", defaultBranch: "main", settings: {} });
   const posted = overrides.posted ?? [];
   const gh: GhRunner = async (_cwd, args, input) => {
-    if (args[0] === "pr" && args[1] === "view") return detail(overrides.head?.() ?? source.head, source.base, overrides.fromFork);
+    if (args[0] === "pr" && args[1] === "view") return detail(overrides.head?.() ?? source.head, source.base, overrides.fork?.owner);
+    if (args[0] === "repo" && args[1] === "view") return "https://github.com/acme/app\n";
+    if (overrides.fork && args[0] === "api" && args[1] === `repos/{owner}/{repo}/collaborators/${overrides.fork.owner}/permission`) return `${overrides.fork.permission}\n`;
     if (args[0] === "api" && args[1] === "user") return "ada\n";
     if (args[0] === "api" && args[1] === "--method") {
       posted.push({ args, ...(input === undefined ? {} : { input }) });
@@ -282,11 +286,18 @@ describe("model reviews", () => {
     expect(service.brief(thread, "plan")).toContain("the code is not run");
   });
 
-  it("reads a fork's pull request without running it", async () => {
-    const { service, key, start, readyCheckout } = setup({ fromFork: true });
+  it("reads a pull request from a stranger's fork without running it", async () => {
+    const { service, key, start, readyCheckout } = setup({ fork: { owner: "mallory", permission: "read" } });
     await service.start(key, { agent: "claude", model: "claude-opus-5-5", effort: null, fastMode: false });
     expect(start.mock.calls[0]![0]).toMatchObject({ mode: "plan", permissionMode: "review" });
     expect(readyCheckout).not.toHaveBeenCalled();
+  });
+
+  it("runs a pull request from the fork of someone who can write to the repository", async () => {
+    const { service, key, start, readyCheckout } = setup({ fork: { owner: "grace", permission: "write" } });
+    await service.start(key, { agent: "claude", model: "claude-opus-5-5", effort: null, fastMode: false });
+    expect(start.mock.calls[0]![0]).toMatchObject({ mode: "act", permissionMode: "autonomous" });
+    expect(readyCheckout).toHaveBeenCalled();
   });
 
   it("follows the permission new work starts with, planning on an agent that can't work on it", async () => {

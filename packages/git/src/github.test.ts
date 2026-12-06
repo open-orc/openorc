@@ -265,6 +265,23 @@ describe("GitHubPulls choices", () => {
     expect(await new GitHubPulls(gh).get("/repo", 7)).toMatchObject({ number: 7, body: "", headSha: "h".repeat(40), baseSha: "b".repeat(40), viewer: "ada" });
   });
 
+  it("names the owner of the fork a pull request comes from", async () => {
+    const from = (head: object) =>
+      new GitHubPulls(fakeGh({ "pr view": JSON.stringify({ ...raw, body: null, headRefOid: "h".repeat(40), baseRefOid: "b".repeat(40), ...head }), "api user": "ada\n" }).gh).get("/repo", 7);
+    expect(await from({ isCrossRepository: false, headRepositoryOwner: { login: "acme" } })).toMatchObject({ forkOwner: null });
+    expect(await from({ isCrossRepository: true, headRepositoryOwner: { login: "grace" } })).toMatchObject({ forkOwner: "grace" });
+    // The fork was deleted after the pull request opened.
+    expect(await from({ isCrossRepository: true, headRepositoryOwner: null })).toMatchObject({ forkOwner: "ghost" });
+  });
+
+  it("says who can push to the repository, and no when GitHub won't answer", async () => {
+    const pulls = (answer: string | GhError) => new GitHubPulls(fakeGh({ "repo view": REPO_URL, "api repos/{owner}/{repo}/collaborators/grace/permission": answer }).gh);
+    expect(await pulls("admin\n").canWrite("/repo", "grace")).toBe(true);
+    expect(await pulls("write\n").canWrite("/repo", "grace")).toBe(true);
+    expect(await pulls("read\n").canWrite("/repo", "grace")).toBe(false);
+    expect(await pulls(new GhError("gh: Must have push access to view collaborator permission. (HTTP 403)")).canWrite("/repo", "grace")).toBe(false);
+  });
+
   it("reads the diff with the head it belongs to, again when a push lands in between", async () => {
     const heads = ["a", "b", "b", "b"].map((letter) => JSON.stringify({ headRefOid: letter.repeat(40) }));
     const patches = ["diff at a", "diff at b"];
