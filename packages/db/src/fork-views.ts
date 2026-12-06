@@ -103,14 +103,15 @@ const shows = (view: RunView, eventId: number) => eventId <= view.through && !vi
 /**
  * The turn Claude is still working on in a run: the event a fork made now shows the run up to, and the message that
  * started the turn: the user's, or else the newest of OpenOrc's since the turn before, such as another conversation's
- * message. One Claude took up on its own, as when a background task ended, with none of OpenOrc's before it, has no
- * message, and the fork stops before it. Null between turns.
+ * message, which may be all the turn holds until Claude takes it up. One Claude took up on its own, as when a
+ * background task ended, with none of OpenOrc's before it, has no message, and the fork stops before it. Null when the
+ * run holds none of these since the turn before.
  */
 function openTurn(db: Db, runId: string): { through: number; prompt: SentMessage | null } | null {
   const first = sinceLastTurn(db, runId, `(e.kind = 'turn.started' OR (${SAID} AND json_extract(${BODY}, '$.role') IN ('user', 'assistant')))`, "e.id");
-  if (!first) return null;
-  const sent = first.role === "user" ? first : sinceLastTurn(db, runId, `e.id < ? AND ${SAID} AND json_extract(${BODY}, '$.role') = 'system'`, "e.id DESC", first.id);
-  return sent ? { through: sent.id, prompt: { messageId: sent.messageId ?? "", text: sent.text ?? "" } } : { through: first.id - 1, prompt: null };
+  const sent = first?.role === "user" ? first : sinceLastTurn(db, runId, `e.id < ? AND ${SAID} AND json_extract(${BODY}, '$.role') = 'system'`, "e.id DESC", first?.id ?? WHOLE);
+  if (sent) return { through: sent.id, prompt: { messageId: sent.messageId ?? "", text: sent.text ?? "" } };
+  return first ? { through: first.id - 1, prompt: null } : null;
 }
 
 /** The first event of `runId` since its last turn ended that matches `where`, in `order`, with what it says when it is a message. */

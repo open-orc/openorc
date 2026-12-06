@@ -87,6 +87,26 @@ describe("a fork made while Claude works", () => {
     expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ messageId: "m3", keep: true }));
   });
 
+  it("stops right after another conversation's message that starts a new run, when made before the run's process is ready", async () => {
+    const { thread, run } = await conversation();
+    await core.runs.closeAndWait(run.id);
+    const start = vi.mocked(ClaudeAdapter.prototype.start);
+    const launch = start.getMockImplementation()!;
+    let fork: Thread | undefined;
+    start.mockImplementationOnce((spec, options) => {
+      fork = core.threads.fork(thread.id);
+      return launch(spec, options);
+    });
+    await core.threads.send(thread.id, "From another conversation", null, { messageId: "s3" });
+    working("Working on it");
+    await turn(thread, "three\n");
+
+    expect(await transcript(fork!.id)).toEqual(["First", "Wrote one\n", "Second", "Wrote two\n", "From another conversation"]);
+    cutPoint.mockImplementation(cuts);
+    expect(await nextMessage(fork!, "From the fork", "f1")).toMatchObject({ resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "the-message-itself" });
+    expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ messageId: "s3", text: "From another conversation", keep: true }));
+  });
+
   it("leaves out a turn Claude took up on its own, and says so when its Claude goes on whole", async () => {
     const { thread } = await conversation();
     working("A background task finished");

@@ -141,6 +141,18 @@ describe("a fork", () => {
     expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: { messageId: "system-From another conversation", text: "From another conversation" } });
   });
 
+  it("made after OpenOrc sent Claude a message and before Claude took it up shows the run up to that message, and names it as where its Claude stops", () => {
+    const { db, thread, run, fork, said } = world();
+    const parent = thread("parent");
+    run("first", parent, [...exchange("first", 10, "First"), sent("first", 20, "From another conversation")]);
+    const forked = fork(parent, "first");
+
+    run("first", parent, [started("first", 21), say("first", 22, "assistant", "Done"), turn("first", 23)]);
+
+    expect(said(forked, "first")).toEqual(["First", "Noted First", "From another conversation"]);
+    expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: { messageId: "system-From another conversation", text: "From another conversation" } });
+  });
+
   it("made while Claude works on a turn it took up on its own leaves that turn out", () => {
     const { db, thread, run, fork, said } = world();
     const parent = thread("parent");
