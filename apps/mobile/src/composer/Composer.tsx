@@ -1,5 +1,5 @@
 import { composerActivity, conversationPlaceholder, type ClientState } from "@openorc/client";
-import type { QueuedMessage, ThreadSummary } from "@openorc/protocol";
+import type { ThreadSummary } from "@openorc/protocol";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import { FootFade } from "../ui/ScrollFade";
@@ -32,8 +32,6 @@ export interface ComposerHandle {
 
 export interface ComposerProps extends Omit<ComposerInput, "threadId" | "notes"> {
   thread: ThreadSummary;
-  /** The messages waiting above the composer. */
-  queued: QueuedMessage[];
   settings: Settings;
   generatingImage: boolean;
   onLayout: (event: LayoutChangeEvent) => void;
@@ -106,7 +104,7 @@ function SecondaryActions({ composer, companion, threadId }: { composer: ReturnT
  * bar of attach, model and mode on the left, and activity, Queue, Stop and the send pill on the right. What a send does
  * (into the turn, after it, the warm process or a new one) is the desktop's send tree.
  */
-export function Composer({ thread, queued, settings, generatingImage, onLayout, to, handle, ...input }: ComposerProps) {
+export function Composer({ thread, settings, generatingImage, onLayout, to, handle, ...input }: ComposerProps) {
   const insets = useSafeAreaInsets();
   const phone = !useSplit();
   const notes = useComposerNotes(thread);
@@ -123,7 +121,7 @@ export function Composer({ thread, queued, settings, generatingImage, onLayout, 
       <View onLayout={onLayout} className={cn("pt-2", !restingPhone && "bg-bg")} style={{ paddingBottom: insets.bottom + 8 }}>
         {restingPhone ? <FootFade /> : null}
         <Measure className={cn("gap-2", restingPhone ? "px-6" : "px-3")}>
-          <ThreadQueue thread={thread} queued={queued} canSteer={input.canSteer} typing={typing} onSent={input.onSent} />
+          <ThreadQueue thread={thread} queued={composer.queued} arriving={composer.queueing} canSteer={input.canSteer} typing={typing} onSent={input.onSent} />
           {typing || input.working ? null : <SessionRecovery thread={thread} request={input.request} disabled={input.disabledReason !== null} onSent={input.onSent} />}
           <HandoffCard thread={thread} draft={composer.draft.text} onTag={composer.stage} />
           <ComposerNotice failure={failure} dim={composer.dimReason} />

@@ -1,4 +1,5 @@
 import type {
+  PullRequestActivity,
   PullRequestBranches,
   PullRequestCounts,
   PullRequestDetail,
@@ -7,44 +8,31 @@ import type {
   PullRequestLabel,
   PullRequestNarrowing,
   PullRequestReviewDecision,
-  PullRequestReviewFilter,
-  PullRequestSort,
   PullRequestReviewEvent,
   PullRequestSide,
   PullRequestState,
   PullRequestStateFilter,
   PullRequestSummary,
+  PullRequestThreads,
 } from "@openorc/protocol";
 import { PullRequestProjectRef, SearchName } from "@openorc/protocol";
 import os from "node:os";
-import { git, run, GitError } from "./exec.js";
+import { git, GitError } from "./exec.js";
+import { GhError, githubErrorReason, hostname, runGh, type GhRunner } from "./gh.js";
+import { directApi, orThroughGh, type GitHubApi } from "./github-api.js";
+import { ACTIVITY_LISTS, ACTIVITY_QUERY, pullRequestActivity, type PagedLists, type RawActivity } from "./pull-request-activity.js";
+import { STATES, isNarrowed, searchQuery } from "./pull-request-search.js";
+import { THREAD_LISTS, THREADS_QUERY, pullRequestThreads, type RawThreads } from "./pull-request-threads.js";
 
-/** Runs the user's own gh in a repository and returns what it printed. A failure rejects with a GhError. */
-export type GhRunner = (cwd: string, args: string[], input?: string) => Promise<string>;
+export { GhError, githubErrorReason, type GhRunner } from "./gh.js";
 
-/** gh exited with an error. `gh api` prints GitHub's error body, which names the actual problem, on stdout. */
-export class GhError extends Error {
-  constructor(
-    readonly stderr: string,
-    readonly stdout = "",
-  ) {
-    super(stderr.trim() || "gh failed");
-    this.name = "GhError";
-  }
-}
-
-const runGh: GhRunner = async (cwd, args, input) => {
-  const result = await run("gh", cwd, args, { timeoutMs: 60_000, okCodes: [0, 1], ...(input === undefined ? {} : { input }) });
-  if (result.code !== 0) throw new GhError(result.stderr, result.stdout);
-  return result.stdout;
-};
-
-const SUMMARY_FIELDS = "number,title,url,author,state,isDraft,headRefName,baseRefName,createdAt,updatedAt,additions,deletions,changedFiles,reviewDecision,labels";
 const LIST_LIMIT = "50";
 /** Labels a filter offers, by name. GitHub's own picker pages; few repositories come near this. */
 const LABEL_LIMIT = "500";
-/** Reads of a diff before giving up on a pull request that keeps receiving pushes. */
-const DIFF_READS = 3;
+/** Comparisons kept, newest last. One is its two commits' whole diff, and never changes. */
+const KEPT_COMPARISONS = 12;
+/** Pages of a hundred a pull request's comments, reviews, checks or conversations are read to. */
+const LIST_PAGES = 10;
 /** Pages of 100 branches a target picker reads before it stops. */
 const BRANCH_PAGES = 10;
 /**
@@ -70,9 +58,6 @@ function limitedGh(gh: GhRunner, most: number): GhRunner {
     }
   };
 }
-
-/** gh's api asks github.com unless told otherwise whenever more than one host is signed in, so another host is named. */
-const hostname = (host: string): string[] => (host === "github.com" ? [] : ["--hostname", host]);
 
 /**
  * Where gh finds a repository's pull requests: a clone's folder on this Mac, or, for a project with no folder here, its
@@ -123,87 +108,11 @@ interface RawBranchPage {
 /** The states the repository's own list shows unfiltered, as GitHub names them. It has no drafts alone, so those are a search. */
 const plainStates: Partial<Record<PullRequestStateFilter, string>> = { open: "[OPEN]", merged: "[MERGED]", closed: "[CLOSED]", any: "[OPEN, CLOSED, MERGED]" };
 
-/** Each state as search terms: drafts are open, and closed means closed without merging. */
-const stateTerms: Record<PullRequestStateFilter, string[]> = {
-  open: ["is:open"],
-  draft: ["is:open", "draft:true"],
-  merged: ["is:merged"],
-  closed: ["is:closed", "is:unmerged"],
-  any: [],
-};
-
-const STATES = Object.keys(stateTerms) as PullRequestStateFilter[];
-
-const reviewTerms: Record<PullRequestReviewFilter, string> = {
-  none: "review:none",
-  required: "review:required",
-  approved: "review:approved",
-  changes_requested: "review:changes_requested",
-  reviewed_by_you: "reviewed-by:@me",
-  not_reviewed_by_you: "-reviewed-by:@me",
-  awaiting_you: "user-review-requested:@me",
-  awaiting_you_or_team: "review-requested:@me",
-};
-
-const sortTerms: Record<PullRequestSort, string> = {
-  newest: "sort:created-desc",
-  oldest: "sort:created-asc",
-  most_commented: "sort:comments-desc",
-  least_commented: "sort:comments-asc",
-  recently_updated: "sort:updated-desc",
-  least_recently_updated: "sort:updated-asc",
-  best_match: "sort:relevance-desc",
-  reactions_thumbs_up: "sort:reactions-+1-desc",
-  reactions_thumbs_down: "sort:reactions--1-desc",
-  reactions_laugh: "sort:reactions-smile-desc",
-  reactions_hooray: "sort:reactions-tada-desc",
-  reactions_confused: "sort:reactions-thinking_face-desc",
-  reactions_heart: "sort:reactions-heart-desc",
-  reactions_rocket: "sort:reactions-rocket-desc",
-  reactions_eyes: "sort:reactions-eyes-desc",
-};
-
-/** Whether a list asks for more than its tab: any filter, or an order other than newest first. */
-export function isNarrowed(narrowing: PullRequestNarrowing): boolean {
-  return Object.entries(narrowing).some(([key, value]) => value !== undefined && !(key === "sort" && value === "newest"));
-}
-
-/** Each author once, compared as GitHub compares logins: without regard to case. */
-function distinctAuthors(authors: readonly string[]): string[] {
-  const seen = new Set<string>();
-  return authors.filter((author) => {
-    const key = author.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 /**
- * A filtered list of one repository (`owner/name`) as one GitHub search, the way GitHub's filter bar writes it: the
- * authors as alternatives, every label, one of each other filter, what must be missing, then the order. Names are
- * quoted; the schema keeps quotes out of them.
+ * The fields a list shows, and the two commits a pull request's changes run between, so its page can ask for them
+ * the moment it opens. gh's own list can't count comments: it reads every one, and only the conversation's.
  */
-export function searchQuery(repository: string, state: PullRequestStateFilter, narrowing: PullRequestNarrowing): string {
-  const authors = distinctAuthors(narrowing.authors ?? []);
-  const terms = [
-    `repo:${repository}`,
-    "is:pr",
-    ...stateTerms[state],
-    authors.length > 0 ? `(${authors.map((author) => `author:${author}`).join(" OR ")})` : null,
-    ...(narrowing.labels ?? []).map((name) => `label:"${name}"`),
-    narrowing.assignee ? `assignee:${narrowing.assignee}` : null,
-    narrowing.milestone ? `milestone:"${narrowing.milestone}"` : null,
-    narrowing.project ? `project:${narrowing.project}` : null,
-    narrowing.review ? reviewTerms[narrowing.review] : null,
-    ...(narrowing.missing ?? []).map((missing) => `no:${missing}`),
-    sortTerms[narrowing.sort ?? "newest"],
-  ];
-  return terms.filter(Boolean).join(" ");
-}
-
-/** The fields a list shows. gh's own list can't count comments: it reads every one, and only the conversation's. */
-const LIST_FIELDS = `number title url author { __typename login } state isDraft headRefName baseRefName createdAt updatedAt
+const LIST_FIELDS = `number title url author { __typename login } state isDraft headRefName baseRefName headRefOid baseRefOid createdAt updatedAt
         additions deletions changedFiles reviewDecision totalCommentsCount labels(first: 20) { nodes { name color description } }`;
 
 /**
@@ -237,24 +146,51 @@ const COUNTS_QUERY = `query(${STATES.map((state) => `$${state}: String!`).join("
   ${STATES.map((state) => `${state}: search(query: $${state}, type: ISSUE_ADVANCED, first: 0) { issueCount }`).join("\n  ")}
 }`;
 
+/** One pull request with what its page leads with, and the account gh is signed in as, which posts its reviews. */
+const DETAIL_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  viewer { login }
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) { ${LIST_FIELDS} body isCrossRepository headRepositoryOwner { login } }
+  }
+}`;
+
 /** A pull request as a GraphQL list gives it: its author with their kind, its labels one page of a connection. */
 type RawListNode = Omit<RawPullRequest, "author" | "labels"> & {
   author: { __typename: string; login: string } | null;
   labels?: { nodes: RawLabel[] } | null;
   /** GitHub's schema lets this be null; a list shows none then. */
   totalCommentsCount: number | null;
+  headRefOid: string;
+  baseRefOid: string;
 };
+
+interface RawDetail {
+  viewer: { login: string } | null;
+  repository: { pullRequest: RawListNode & { body: string | null; isCrossRepository: boolean; headRepositoryOwner: { login: string } | null } };
+}
+
+/** The two commits a pull request's changes run between. */
+interface Ends {
+  baseSha: string;
+  headSha: string;
+}
 
 /** The author as gh names them: anyone but a user, such as an app, is `app/<login>`, as a search asks for them. */
 const listedAuthor = (author: RawListNode["author"]) => (author && author.__typename !== "User" ? { login: `app/${author.login}` } : author);
 
 /** Anything the search finds that isn't a pull request comes back without its fields. */
 interface RawSearch {
-  data: { search: { nodes: Partial<RawListNode>[] } };
+  search: { nodes: Partial<RawListNode>[] };
 }
 
 interface RawRepositoryPulls {
-  data: { repository: { pullRequests: { nodes: RawListNode[] } } };
+  repository: { pullRequests: { nodes: RawListNode[] } };
+}
+
+/** A repository's `owner/name` as the two variables a query of it takes. */
+function named(repository: string): { owner: string; repo: string } {
+  const [owner = "", repo = ""] = repository.split("/");
+  return { owner, repo };
 }
 
 const listedPullRequest = (node: RawListNode): PullRequestSummary => ({
@@ -302,13 +238,6 @@ interface RawLabel {
 }
 
 const label = (raw: RawLabel): PullRequestLabel => ({ name: raw.name, color: raw.color ?? "", description: raw.description ?? "" });
-
-interface RawPullRequestDetail extends RawPullRequest {
-  body: string | null;
-  headRefOid: string;
-  baseRefOid: string;
-  isCrossRepository?: boolean;
-}
 
 const decisions: Record<string, PullRequestReviewDecision> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
 
@@ -359,17 +288,6 @@ export function commitPage(remote: string, sha: string): string | null {
   return repository?.host === "github.com" ? `https://github.com/${repository.path}/commit/${sha}` : null;
 }
 
-/** The specific reasons in a GitHub API error body, such as "Can not approve your own pull request". */
-export function githubErrorReason(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as { message?: string; errors?: (string | { message?: string })[] };
-    const reasons = (parsed.errors ?? []).map((item) => (typeof item === "string" ? item : item.message)).filter((reason): reason is string => Boolean(reason));
-    return reasons.length > 0 ? reasons.join(" ") : (parsed.message ?? null);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Turns gh's failures into what the user can do about them. gh prints several
  * paragraphs for a missing login; the remedy is one sentence.
@@ -377,10 +295,10 @@ export function githubErrorReason(body: string): string | null {
 function ghFailure(error: unknown, subject: string): Error {
   if (!(error instanceof GhError || error instanceof GitError)) return error instanceof Error ? error : new Error(String(error));
   const text = error.stderr.trim();
-  if (/gh auth login/.test(text)) return new Error("Sign in to GitHub first: run gh auth login in a terminal.");
+  if (/gh auth login|HTTP 401/.test(text)) return new Error("Sign in to GitHub first: run gh auth login in a terminal.");
   if (/none of the git remotes|no git remotes found|not a git repository/i.test(text)) return new Error("This project has no GitHub remote.");
   if (/could not resolve to a pullrequest/i.test(text)) return new Error(`${subject} was not found on GitHub.`);
-  if (/HTTP 406|diff exceeded|too large/i.test(text)) return new Error(`${subject} is too large for GitHub to send as one diff. Review it on GitHub.`);
+  if (/HTTP 406|diff exceeded|too large|too long to generate/i.test(text)) return new Error(`${subject} is too large for GitHub to send as one diff. Review it on GitHub.`);
   const reason = error instanceof GhError ? githubErrorReason(error.stdout) : null;
   if (reason) return new Error(`GitHub: ${reason}`);
   if (!text) return new Error(`gh could not read ${subject.toLowerCase()}. Check that the GitHub CLI is installed and signed in.`);
@@ -413,21 +331,35 @@ export function reviewPayload(review: ReviewSubmission): Record<string, unknown>
   };
 }
 
-/** The user's own gh, asked about one repository's pull requests. Nothing here reads credentials. */
+/**
+ * One repository's pull requests on GitHub, as the user's own gh sees them. What a page waits on is asked of GitHub's
+ * API directly, signed with gh's token; everything else, and anything the direct way can't reach, goes through gh.
+ */
 export class GitHubPulls {
   /** Each checkout's repository, by path. */
   private readonly repositories = new Map<string, Promise<Repository>>();
-  /** gh for what someone is waiting on: a pull request, its diff, a review, the branches to open one against. */
+  /** gh for what someone is waiting on: a review to post, the branches to open a pull request against. */
   private readonly gh: GhRunner;
   /**
    * gh for the list page's reads, many projects at a time: lists, counts and filter choices. Only `GH_PROCESSES` run at
    * once, and the rest queue among themselves, never in front of `gh`.
    */
   private readonly listing: GhRunner;
+  /** GitHub's API for one pull request's page, and for the list page; each falls back to its own gh. */
+  private readonly ask: GitHubApi;
+  private readonly askListing: GitHubApi;
+  /** Reads of one pull request under way, so its page and its diff share one. */
+  private readonly reading = new Map<string, Promise<PullRequestDetail>>();
+  /** The two commits each pull request was last seen between, in a list or on its own. */
+  private readonly ends = new Map<string, Ends>();
+  /** Comparisons by repository and commits, the most recently used last. */
+  private readonly comparisons = new Map<string, Promise<string>>();
 
-  constructor(gh: GhRunner = runGh) {
+  constructor(gh: GhRunner = runGh, direct: GitHubApi = directApi(gh)) {
     this.gh = gh;
     this.listing = limitedGh(gh, GH_PROCESSES);
+    this.ask = orThroughGh(direct, gh);
+    this.askListing = orThroughGh(direct, this.listing);
   }
 
   /**
@@ -437,39 +369,66 @@ export class GitHubPulls {
    */
   async list(at: PullsAt, state: PullRequestStateFilter, narrowing: PullRequestNarrowing = {}): Promise<PullRequestSummary[]> {
     const plain = plainStates[state];
-    if (plain && !isNarrowed(narrowing)) {
-      const out = await this.graphql(at, (repository) => {
-        const [owner, repo] = repository.split("/");
-        return ["-f", `owner=${owner}`, "-f", `repo=${repo}`, "-f", `query=${repositoryQuery(plain)}`];
-      }).catch((error: unknown) => {
-        throw ghFailure(error, "Pull requests");
-      });
-      return (JSON.parse(out) as RawRepositoryPulls).data.repository.pullRequests.nodes.map(listedPullRequest);
-    }
-    const out = await this.graphql(at, (repository) => ["-f", `q=${searchQuery(repository, state, narrowing)}`, "-f", `query=${SEARCH_QUERY}`]).catch((error: unknown) => {
+    const read =
+      plain && !isNarrowed(narrowing)
+        ? this.graphql<RawRepositoryPulls>(at, repositoryQuery(plain), named, "list").then((data) => data.repository.pullRequests.nodes)
+        : this.graphql<RawSearch>(at, SEARCH_QUERY, (repository) => ({ q: searchQuery(repository, state, narrowing) }), "list").then((data) =>
+            data.search.nodes.filter((node): node is RawListNode => typeof node.number === "number"),
+          );
+    const nodes = await read.catch((error: unknown) => {
       throw ghFailure(error, "Pull requests");
     });
-    return (JSON.parse(out) as RawSearch).data.search.nodes.filter((node): node is RawListNode => typeof node.number === "number").map(listedPullRequest);
+    const { host, name } = await this.repository(at, this.listing);
+    for (const node of nodes) this.ends.set(`${host}/${name}#${node.number}`, { baseSha: node.baseRefOid, headSha: node.headRefOid });
+    return nodes.map(listedPullRequest);
   }
 
   /** How many pull requests each state holds under the same filters. The order searched for changes no count. */
   async counts(at: PullsAt, narrowing: PullRequestNarrowing = {}): Promise<PullRequestCounts> {
     const { sort: _sort, ...filters } = narrowing;
-    const queries = (repository: string) => STATES.flatMap((state) => ["-f", `${state}=${searchQuery(repository, state, filters)}`]);
-    const out = await this.graphql(at, (repository) => [...queries(repository), "-f", `query=${COUNTS_QUERY}`]).catch((error: unknown) => {
+    const queries = (repository: string) => Object.fromEntries(STATES.map((state) => [state, searchQuery(repository, state, filters)]));
+    const data = await this.graphql<Record<PullRequestStateFilter, { issueCount: number }>>(at, COUNTS_QUERY, queries, "list").catch((error: unknown) => {
       throw ghFailure(error, "Pull request counts");
     });
-    const data = (JSON.parse(out) as { data: Record<PullRequestStateFilter, { issueCount: number }> }).data;
     return Object.fromEntries(STATES.map((state) => [state, data[state].issueCount])) as PullRequestCounts;
   }
 
   /**
-   * One GraphQL request on the checkout's repository, in raw fields: gh fills its `{owner}` and `:owner` placeholders
-   * into typed fields wherever they appear, label and milestone names included, and reads a name of digits as a number.
+   * One GraphQL request on the checkout's repository, whose `owner/name` its variables are made from. Answers with the
+   * request's data. gh fails a request GitHub answered with errors; asked directly, GitHub says so in the answer.
    */
-  private async graphql(at: PullsAt, fields: (repository: string) => string[]): Promise<string> {
-    const { name, host } = await this.repository(at, this.listing);
-    return this.listing(cwdOf(at), ["api", "graphql", ...fields(name), ...hostname(host)]);
+  private async graphql<T>(at: PullsAt, query: string, variables: (repository: string) => Record<string, unknown>, page: "list" | "pull" = "pull"): Promise<T> {
+    const { name, host } = await this.repository(at, page === "list" ? this.listing : this.gh);
+    const ask = page === "list" ? this.askListing : this.ask;
+    const answer = JSON.parse(await ask({ host, path: "graphql", body: { query, variables: variables(name) } })) as { data: T; errors?: { message: string }[] };
+    if (answer.errors?.length) throw new GhError(answer.errors.map((error) => error.message).join(" "), JSON.stringify(answer));
+    return answer.data;
+  }
+
+  /**
+   * A pull request read with `query`, each of its `lists` to its end: a list's cursor is the query's variable of the
+   * same name, and a page past a list's end is empty.
+   */
+  private async pull<T>(at: PullsAt, number: number, query: string, lists: PagedLists<T>): Promise<T> {
+    const cursors: Record<string, string> = {};
+    let whole: T | null = null;
+    for (let page = 0; page < LIST_PAGES; page += 1) {
+      const data = await this.graphql<{ repository: { pullRequest: T } }>(at, query, (repository) => ({ ...named(repository), number, ...cursors })).catch((error: unknown) => {
+        throw ghFailure(error, `Pull request #${number}`);
+      });
+      const read = data.repository.pullRequest;
+      const first = whole === null;
+      whole ??= read;
+      let more = false;
+      for (const [name, list] of Object.entries(lists)) {
+        const part = list(read);
+        if (!first) list(whole)?.nodes.push(...(part?.nodes ?? []));
+        if (part?.pageInfo.endCursor) cursors[name] = part.pageInfo.endCursor;
+        more ||= part?.pageInfo.hasNextPage === true;
+      }
+      if (!more) break;
+    }
+    return whole!;
   }
 
   /**
@@ -551,33 +510,81 @@ export class GitHubPulls {
       .map((project) => ({ value: `${project.owner.login}/${project.number}`, name: project.title, detail: project.owner.login! }));
   }
 
+  /** One pull request as its page leads with it. Asked for again while a read is under way, it shares that read. */
   async get(at: PullsAt, number: number): Promise<PullRequestDetail> {
-    const [out, viewer] = await Promise.all([
-      this.gh(cwdOf(at), ["pr", "view", String(number), ...repoFlag(at), "--json", `${SUMMARY_FIELDS},body,headRefOid,baseRefOid,isCrossRepository`]).catch((error: unknown) => {
+    const key = await this.key(at, number);
+    const under = this.reading.get(key);
+    if (under) return under;
+    const read = this.graphql<RawDetail>(at, DETAIL_QUERY, (repository) => ({ ...named(repository), number }))
+      .then(({ viewer, repository }) => {
+        const raw = repository.pullRequest;
+        // A fork deleted since reads as the ghost's, as a deleted author does.
+        const forkOwner = raw.isCrossRepository ? (raw.headRepositoryOwner?.login ?? "ghost") : null;
+        const { comments: _comments, ...summary } = listedPullRequest(raw);
+        this.ends.set(key, { baseSha: raw.baseRefOid, headSha: raw.headRefOid });
+        return { ...summary, body: raw.body ?? "", headSha: raw.headRefOid, baseSha: raw.baseRefOid, forkOwner, viewer: viewer?.login ?? null };
+      })
+      .catch((error: unknown) => {
         throw ghFailure(error, `Pull request #${number}`);
-      }),
-      this.viewer(at),
-    ]);
-    const raw = JSON.parse(out) as RawPullRequestDetail;
-    return { ...pullRequestSummary(raw), body: raw.body ?? "", headSha: raw.headRefOid, baseSha: raw.baseRefOid, fromFork: raw.isCrossRepository === true, viewer };
+      })
+      .finally(() => this.reading.delete(key));
+    this.reading.set(key, read);
+    return read;
+  }
+
+  /** A pull request by the repository it is in, wherever that repository is asked from. */
+  private async key(at: PullsAt, number: number): Promise<string> {
+    const { host, name } = await this.repository(at).catch((error: unknown) => {
+      throw ghFailure(error, `Pull request #${number}`);
+    });
+    return `${host}/${name}#${number}`;
+  }
+
+  /** The token gh signs in to github.com with, or null when it is signed out. GitHub wants it for a private repository's attachments. */
+  async token(at: PullsAt): Promise<string | null> {
+    return this.gh(cwdOf(at), ["auth", "token", "--hostname", "github.com"]).then(
+      (out) => out.trim() || null,
+      () => null,
+    );
+  }
+
+  /** Its commits, checks, reviewers, posted reviews and comments. */
+  async activity(at: PullsAt, number: number): Promise<PullRequestActivity> {
+    return pullRequestActivity(await this.pull<RawActivity>(at, number, ACTIVITY_QUERY, ACTIVITY_LISTS));
+  }
+
+  /** The conversations on its changes: what reviewers wrote on a line, and what was answered. */
+  async threads(at: PullsAt, number: number): Promise<PullRequestThreads> {
+    return pullRequestThreads(await this.pull<RawThreads>(at, number, THREADS_QUERY, THREAD_LISTS));
   }
 
   /**
-   * The changes as GitHub shows them, the head against where it left its base branch, and the head they are for.
-   * gh can't name that head with the diff, so it is read before and after; a push in between reads the diff again.
+   * The changes as GitHub shows them, the head against where it left its base branch, and the head they are for: the
+   * comparison of the two commits the pull request names. The commits it was last seen between are compared before it
+   * answers, so the changes are on their way while it says whether those are still its own.
    */
   async diff(at: PullsAt, number: number): Promise<{ patch: string; headSha: string }> {
-    const ask = (args: string[]) =>
-      this.gh(cwdOf(at), ["pr", ...args, ...repoFlag(at)]).catch((error: unknown) => {
-        throw ghFailure(error, `Pull request #${number}`);
-      });
-    const head = async () => (JSON.parse(await ask(["view", String(number), "--json", "headRefOid"])) as { headRefOid: string }).headRefOid;
-    for (let read = 0; read < DIFF_READS; read += 1) {
-      const before = await head();
-      const patch = await ask(["diff", String(number), "--color", "never"]);
-      if ((await head()) === before) return { patch, headSha: before };
-    }
-    throw new Error(`Pull request #${number} kept changing while it loaded. Try again.`);
+    const seen = this.ends.get(await this.key(at, number));
+    if (seen) void this.comparison(at, seen).catch(() => undefined);
+    const { baseSha, headSha } = await this.get(at, number);
+    const patch = await this.comparison(at, { baseSha, headSha }).catch((error: unknown) => {
+      throw ghFailure(error, `Pull request #${number}`);
+    });
+    return { patch, headSha };
+  }
+
+  /** Everything between two commits as one diff. It never changes, so the last few are kept. */
+  private async comparison(at: PullsAt, { baseSha, headSha }: Ends): Promise<string> {
+    const { host, name } = await this.repository(at);
+    const key = `${host}/${name}@${baseSha}...${headSha}`;
+    const kept = this.comparisons.get(key);
+    const read = kept ?? this.ask({ host, path: `repos/${name}/compare/${baseSha}...${headSha}`, accept: "application/vnd.github.diff" });
+    // Asked for again, it becomes the newest; the oldest makes room.
+    this.comparisons.delete(key);
+    this.comparisons.set(key, read);
+    if (!kept) read.catch(() => this.comparisons.delete(key));
+    if (this.comparisons.size > KEPT_COMPARISONS) this.comparisons.delete(this.comparisons.keys().next().value!);
+    return read;
   }
 
   /**
@@ -627,6 +634,19 @@ export class GitHubPulls {
     } catch (error) {
       if (error instanceof GhError && /HTTP 404/.test(error.stderr)) return false;
       throw ghFailure(error, `The branch ${branch}`);
+    }
+  }
+
+  /**
+   * Whether `login` can push to the repository. GitHub answers only an account that can push itself, and knows no
+   * app or organization by this name, so a question it won't answer reads as no.
+   */
+  async canWrite(at: PullsAt, login: string): Promise<boolean> {
+    try {
+      const permission = (await this.api(at, [`repos/{owner}/{repo}/collaborators/${encodeURIComponent(login)}/permission`, "--jq", ".permission"])).trim();
+      return permission === "admin" || permission === "write";
+    } catch {
+      return false;
     }
   }
 

@@ -275,7 +275,7 @@ export function OrclingChat({ chat, blocks, live, card }: { chat: OrclingChatSpe
   const own = chat.members[0]!;
   const speakerOf = (row: Theirs) => orclingById(everyone, row.from) ?? (row.block.runId ? chat.speakers.get(row.block.runId) : undefined) ?? own;
   // A message on its way gets typing dots at once, before the agent has even taken it.
-  const typing = live || arriving.pending || rows.some((row) => row.kind === "mine" && row.block.pending);
+  const typing = live || arriving.pending || rows.some((row) => row.kind === "mine" && row.block.pending && row.block.failed === undefined);
   const latest = blocks.findLast((block) => block.runId && chat.speakers.has(block.runId));
   const typist = (latest?.runId && chat.speakers.get(latest.runId)) || own;
   const grouped = groups(rows, speakerOf);
@@ -320,6 +320,8 @@ export function OrclingChat({ chat, blocks, live, card }: { chat: OrclingChatSpe
           return (
             <div key={row.id} className="orcling-chat-mine" data-turn={row.id} data-pending={row.block.pending || undefined}>
               <UserMessage
+                id={row.block.id}
+                failed={row.block.failed}
                 text={row.block.text}
                 at={row.block.at}
                 attachments={row.block.attachments}

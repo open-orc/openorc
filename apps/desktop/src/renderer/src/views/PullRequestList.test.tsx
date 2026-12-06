@@ -151,6 +151,15 @@ it("picks a state from tabs that count every project's pull requests", async () 
   expect(merged.getAttribute("aria-pressed")).toBe("true");
 });
 
+it("leaves a row's state unsaid under the tab that lists it, and titles the view of everything as the page", async () => {
+  page();
+  const row = await screen.findByRole("button", { name: /Create the welcome flow, #1, Open/ });
+  expect(within(row).queryByText("Open")).toBeNull();
+  expect(screen.getByRole("button", { name: "View: All pull requests" }).textContent).toBe("Pull requests");
+  fireEvent.click(await screen.findByRole("button", { name: "All 10" }));
+  await vi.waitFor(() => expect(within(screen.getByRole("button", { name: /Create the welcome flow, #1, Open/ })).getByText("Open")).toBeTruthy());
+});
+
 it("counts nothing on the tabs while a search is set, since it looks only through the pull requests loaded", async () => {
   sessionStorage.setItem("openorc.pull-list", JSON.stringify({ state: "open", query: "welcome", filters: {}, base: "builtin-all" }));
   page();
@@ -439,4 +448,25 @@ it("lists the pull requests of an organization's project that lives only in the 
   } finally {
     spaceNavigation.setState(before, true);
   }
+});
+
+it("starts reading a pull request's page once the pointer rests on its row, and not for a row only passed over", async () => {
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  const page = ["pulls.get", "pulls.activity", "pulls.threads", "pulls.diff"];
+  vi.mocked(core.call).mockImplementation(async (method, params) => (page.includes(method) ? (null as never) : answer(method, params)));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <PullRequestList />
+    </QueryClientProvider>,
+  );
+  const passed = await screen.findByRole("button", { name: /Create the welcome flow/ });
+  const rested = screen.getByRole("button", { name: /Polish the picker/ });
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  fireEvent.pointerEnter(passed);
+  fireEvent.pointerLeave(passed);
+  fireEvent.pointerEnter(rested);
+  vi.advanceTimersByTime(200);
+  for (const read of page) expect(vi.mocked(core.call)).toHaveBeenCalledWith(read, { projectId: "studio", number: 2 });
+  expect(vi.mocked(core.call)).not.toHaveBeenCalledWith("pulls.get", { projectId: "studio", number: 1 });
 });

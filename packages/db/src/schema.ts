@@ -754,4 +754,12 @@ export const migrations: Migration[] = [
   teamTaskRunMigration,
   claudeAccountColorMigration,
   threadRewindMigration,
+  `CREATE TABLE message_deliveries (
+    scope TEXT NOT NULL, message_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    PRIMARY KEY(scope, message_id)
+  );
+  INSERT OR IGNORE INTO message_deliveries(scope, message_id, run_id)
+    SELECT COALESCE(r.thread_id, 'task:' || r.task_id), m.message_id, r.id
+    FROM messages_fts m JOIN runs r ON r.id = m.run_id
+    WHERE m.role = 'user' AND m.message_id IS NOT NULL AND (r.thread_id IS NOT NULL OR r.task_id IS NOT NULL);`,
 ];

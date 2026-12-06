@@ -251,6 +251,7 @@ export const ThreadSession = z.object({
 export type ThreadSession = z.infer<typeof ThreadSession>;
 
 export const QueuedMessage = z.object({
+  requestKey: z.string().optional(),
   id: z.string(),
   text: z.string(),
   attachments: z.array(z.string()),

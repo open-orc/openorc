@@ -21,8 +21,7 @@ import type { ComposerSettings } from "./settings-bridge";
 import { SkillPicker } from "./SkillPicker";
 import { useSkillPicker } from "./use-skill-picker";
 
-/** The prompt grows with what is written up to six of the lines it draws (leading-5), then scrolls. */
-const PROMPT_MAX = 20 * 6;
+const MAX_PROMPT_LINES = 6;
 
 export interface ComposerPlaneProps {
   composerId: string;
@@ -137,15 +136,35 @@ interface PromptProps extends Pick<ComposerPlaneProps, "draft" | "onText" | "aut
 
 /** Keep a single native text field mounted as the phone composer expands, preserving its caret and dictation. */
 function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, placeholder, onText, onFocusChange }: PromptProps) {
+  const { text, tags = [] } = draft;
   const face = useTypeface();
   const { fontScale } = useWindowDimensions();
   const lineHeight = 22 * Math.min(fontScale, CHROME_SCALE);
   const hitInset = Math.max(0, (44 - lineHeight) / 2);
-  const expandedMin = phone ? 30 : undefined;
+  const expandedPhone = phone && !collapsed;
+  const expandedMin = 30;
+  const bounds = collapsed ? { minHeight: lineHeight, maxHeight: lineHeight } : { maxHeight: phone ? undefined : 20 * MAX_PROMPT_LINES * fontScale };
+  const typography = cn(face.className, phone ? "text-lg" : "text-md leading-5");
+  const runs = promptRuns(picker.segments, tags, face.bold);
   // The input keeps its placeholder for screen readers. At rest a label fits the same words between the buttons.
-  const restingHint = collapsed && !draft.text;
+  const restingHint = collapsed && !text;
   return (
     <View className="min-w-0 flex-1 flex-row items-center self-stretch">
+      {/* A restored draft can leave the native input at its previous height. Lay out its formatted lines at the field's width. */}
+      {expandedPhone && (
+        <NativeText
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          numberOfLines={MAX_PROMPT_LINES}
+          className={cn("mx-2 min-w-0 flex-1 opacity-0", typography)}
+          style={{ minHeight: expandedMin }}
+        >
+          {text ? runs : placeholder}
+          {text.endsWith("\n") ? "\u200b" : null}
+        </NativeText>
+      )}
       <TextInput
         ref={dictation.input}
         multiline
@@ -163,16 +182,12 @@ function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, pl
         onBlur={() => onFocusChange(false)}
         placeholder={placeholder}
         accessibilityLabel="Message"
-        className={cn("min-w-0 flex-1 p-0 text-ink", phone ? "text-lg" : "text-md leading-5", phone && !collapsed && "mx-2")}
+        className={cn("p-0 text-ink", typography, expandedPhone ? "absolute inset-x-2 inset-y-0" : "min-w-0 flex-1")}
         textAlign={restingHint ? "center" : "left"}
         placeholderTextColorClassName={restingHint ? "accent-transparent" : "accent-ink-4"}
-        style={{
-          maxHeight: collapsed ? lineHeight : PROMPT_MAX * fontScale,
-          minHeight: collapsed ? lineHeight : expandedMin,
-          textAlignVertical: "top",
-        }}
+        style={{ ...bounds, textAlignVertical: "top" }}
       >
-        {promptRuns(picker.segments, draft.tags ?? [], face.bold)}
+        {runs}
       </TextInput>
       {restingHint ? (
         <Text aria-hidden pointerEvents="none" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} ellipsizeMode="tail" className="absolute inset-x-0 text-center text-lg text-ink-4">

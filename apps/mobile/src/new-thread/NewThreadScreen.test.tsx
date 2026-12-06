@@ -106,7 +106,8 @@ it("opens Home with a resting composer and keeps Home behind a new thread", asyn
   expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
   keyboard.up = true;
   act(() => (field().onFocus as () => void)());
-  expect(field()).toMatchObject({ maxFontSizeMultiplier: 0, style: { maxHeight: 120 * window.fontScale } });
+  expect(field()).toMatchObject({ maxFontSizeMultiplier: 0, style: { maxHeight: undefined } });
+  expect(nativeProps.get(screen.getByText("Ask OpenOrc"))).toMatchObject({ numberOfLines: 6, accessibilityElementsHidden: true });
   expect(onEditing).toHaveBeenCalledWith(true);
   expect(screen.queryByText("Recent thread")).toBeNull();
   expect(screen.getByRole("button", { name: /^Model,/ })).toBeTruthy();

@@ -4,8 +4,25 @@ import { ownPaused, threadTogetherOf, turnSeen, useTogether } from "../thread/cl
 import { Text } from "../ui/Text";
 import { MessageQueue } from "./MessageQueue";
 
-/** Messages waiting for the running turn, each able to go now or leave the queue. */
-export function ThreadQueue({ thread, queued, canSteer, typing, onSent }: { thread: ThreadSummary; queued: QueuedMessage[]; canSteer: boolean; typing: boolean; onSent: () => void }) {
+/**
+ * Messages waiting for the running turn, each able to go now or leave the queue. While one sent from here is still on
+ * its way into the queue (`arriving`), the queue's controls wait for it.
+ */
+export function ThreadQueue({
+  thread,
+  queued,
+  arriving,
+  canSteer,
+  typing,
+  onSent,
+}: {
+  thread: ThreadSummary;
+  queued: QueuedMessage[];
+  arriving: boolean;
+  canSteer: boolean;
+  typing: boolean;
+  onSent: () => void;
+}) {
   const unqueue = useRpcMutation("threads.unqueue");
   const sendQueued = useRpcMutation("threads.sendQueued");
   const startQueued = useRpcMutation("threads.startQueued");
@@ -17,7 +34,7 @@ export function ThreadQueue({ thread, queued, canSteer, typing, onSent }: { thre
       <MessageQueue
         messages={queued}
         canSend={canSteer}
-        pending={unqueue.isPending || sendQueued.isPending || startQueued.isPending}
+        pending={unqueue.isPending || sendQueued.isPending || startQueued.isPending || arriving}
         agentName={harnessShortName(isHarnessId(thread.agent) ? thread.agent : "codex")}
         typing={typing}
         onSend={(messageId) => {
