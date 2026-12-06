@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OnlineTaskView } from "./TaskView";
 import { TaskListView } from "../../views/TaskList";
+import { NewTask } from "../../views/NewTask";
 import { core } from "../../lib/rpc";
 import { queryClient } from "../../lib/client";
 import { onlineReference, onlineTask } from "../../lib/test-fixtures/online-task";
@@ -33,6 +34,7 @@ vi.mock("../ScopedTitle", () => ({ ScopedTitle: ({ children }: { children: React
 vi.mock("../DocumentEditor", () => ({ DocumentEditor: () => <div /> }));
 let task = onlineTask();
 let getFails = false;
+let listFails = false;
 let access = taskAccess();
 const completed = onlineTask({ id: "task-completed", title: "Finished server work", status: "done" });
 beforeEach(() => {
@@ -45,6 +47,7 @@ beforeEach(() => {
     viewer: { ...onlineTask().viewer, unseenAssignment: true, attention: ["assignment"] },
   });
   getFails = false;
+  listFails = false;
   access = taskAccess();
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
@@ -58,7 +61,10 @@ beforeEach(() => {
   vi.mocked(core.call).mockImplementation(async (method, params) => {
     if (method === "spaces.refresh") return { ...access, heardAt: Date.now() };
     if (method === "tasks.online.state") return { state: "ready", ...onlineReference, execution: false, personal: false };
-    if (method === "tasks.online.list") return { accessRevision: 1, tasks: "status" in params && params.status === "done" ? [completed] : [task], cursor: null };
+    if (method === "tasks.online.list") {
+      if (listFails) throw new Error("Out of reach");
+      return { accessRevision: 1, tasks: "status" in params && params.status === "done" ? [completed] : [task], cursor: null };
+    }
     if (method === "tasks.online.get") {
       if (getFails) throw new Error("Not found");
       return { accessRevision: 1, task };
@@ -154,40 +160,41 @@ it("replaces an open protected document with the shared frozen screen while reta
   expect(vi.mocked(core.call).mock.calls.some(([method]) => method === "tasks.update" || method === "tasks.online.update")).toBe(false);
 });
 
-it("lists the person's own Personal cloud tasks beside this Mac's, with no assignment, and opens one with no assignee", async () => {
-  navigation.inventory = [...navigation.inventory, { id: "personal-a", accountId: "account-a", personal: true, projects: [], threads: [], taskIds: [] }];
+const personal = { ...onlineReference, spaceId: "personal-a", id: "task-personal" };
+const mine = onlineTask({ id: personal.id, spaceId: personal.spaceId, title: "Draft the launch post" });
+const local = {
+  id: "local-task",
+  projectId: "project-a",
+  title: "Tidy the README",
+  spec: null,
+  status: "backlog",
+  priority: "none",
+  labels: [],
+  workspaceMode: "current",
+  baseRef: null,
+  baseSha: null,
+  branch: null,
+  worktreePath: null,
+  parentTaskId: null,
+  threadId: null,
+  executionThreadId: null,
+  origin: "user",
+  reviewedSnapshotId: null,
+  costUsd: 0,
+  createdAt: 1,
+  updatedAt: 1,
+  completedAt: null,
+};
+/** Stands in the Personal space, with one task on this Mac and the cloud's list as `cloud` gives it. */
+function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevision: 1, tasks: [mine], cursor: null })) {
+  navigation.inventory = [navigation.inventory[0]!, { id: "personal-a", accountId: "account-a", personal: true, projects: [], threads: [], taskIds: [] }];
   navigation.current = "personal-a";
   // As the server lists them: one Personal space, beside the organizations.
   access = { ...access, spaces: [...access.spaces, { id: "personal-a", kind: "personal" }] };
-  const personal = { ...onlineReference, spaceId: "personal-a", id: "task-personal" };
-  const mine = onlineTask({ id: personal.id, spaceId: personal.spaceId, title: "Draft the launch post" });
-  const local = {
-    id: "local-task",
-    projectId: "project-a",
-    title: "Tidy the README",
-    spec: null,
-    status: "backlog",
-    priority: "none",
-    labels: [],
-    workspaceMode: "current",
-    baseRef: null,
-    baseSha: null,
-    branch: null,
-    worktreePath: null,
-    parentTaskId: null,
-    threadId: null,
-    executionThreadId: null,
-    origin: "user",
-    reviewedSnapshotId: null,
-    costUsd: 0,
-    createdAt: 1,
-    updatedAt: 1,
-    completedAt: null,
-  };
   vi.mocked(core.call).mockImplementation(async (method) => {
     if (method === "spaces.refresh") return { ...access, heardAt: Date.now() };
     if (method === "tasks.online.state") return { state: "ready", accountId: "account-a", spaceId: "personal-a", execution: false, personal: true };
-    if (method === "tasks.online.list") return { accessRevision: 1, tasks: [mine], cursor: null };
+    if (method === "tasks.online.list") return cloud();
     if (method === "tasks.online.get" || method === "tasks.online.seen") return { accessRevision: 1, task: mine };
     if (method === "tasks.online.attention") return { accessRevision: 1, count: 0 };
     if (method === "tasks.online.context") return { accessRevision: 1, task: mine, context: null };
@@ -195,6 +202,10 @@ it("lists the person's own Personal cloud tasks beside this Mac's, with no assig
     if (method === "spaces.projects" || method === "projects.list") return [];
     throw new Error(`Unexpected RPC: ${method}`);
   });
+}
+
+it("lists the person's own Personal cloud tasks beside this Mac's, with no assignment, and opens one with no assignee", async () => {
+  enterPersonal();
   const list = render(wrap(<TaskListView onNewTask={() => {}} />));
   expect(await screen.findByText("Draft the launch post")).toBeTruthy();
   expect(screen.getByText("Tidy the README")).toBeTruthy();
@@ -205,4 +216,36 @@ it("lists the person's own Personal cloud tasks beside this Mac's, with no assig
   render(wrap(<OnlineTaskView reference={personal} tab="spec" />));
   await screen.findByRole("textbox", { name: "Task title" });
   expect(screen.queryByRole("button", { name: /^Assignee/ })).toBeNull();
+});
+
+it("shows this Mac's tasks without waiting for the cloud's, and says so beside them when the cloud's fail", async () => {
+  let fail!: (error: Error) => void;
+  let cloud = () => new Promise<unknown>((_resolve, reject) => (fail = reject));
+  enterPersonal(() => cloud());
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(await screen.findByText("Tidy the README")).toBeTruthy();
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  fail(new Error("Out of reach"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Cloud tasks couldn’t load.");
+  expect(screen.getByText("Tidy the README")).toBeTruthy();
+  cloud = async () => ({ accessRevision: 1, tasks: [mine], cursor: null });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Draft the launch post")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("gives an organization's page to its cloud tasks when this Mac has none of its own to show", async () => {
+  listFails = true;
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+  expect(await screen.findByText("Tasks couldn’t load")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("opens a Personal space's new task form before the cloud has answered", async () => {
+  enterPersonal();
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation((method, params) => (method === "tasks.online.state" ? new Promise(() => {}) : answer(method, params)));
+  render(wrap(<NewTask />));
+  expect(await screen.findByText("Give your work a home")).toBeTruthy();
 });

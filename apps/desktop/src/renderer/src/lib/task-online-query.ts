@@ -44,6 +44,8 @@ export function useTaskOnlineScope(): {
   scope: (TaskOnlineScope & { personal: boolean }) | null;
   availability: Extract<OnlineTaskAvailability, { state: "ready" }> | null;
   status: ReturnType<typeof useTaskOnlineQuery<"tasks.online.state">>;
+  /** Whether the current space is the person's Personal one, known before the cloud answers. */
+  personal: boolean;
 } {
   const space = useSpaceNavigation((state) => state.inventory.find((space) => space.id === state.current));
   const personal = Boolean(space?.personal);
@@ -53,5 +55,5 @@ export function useTaskOnlineScope(): {
   const candidate = enabled && space?.accountId ? { accountId: space.accountId, spaceId: space.id } : null;
   const status = useTaskOnlineQuery(candidate, "tasks.online.state", { spaceId: space?.id ?? "" });
   const ready = enabled && !status.error && status.data?.state === "ready" && status.data.accountId === space?.accountId ? status.data : null;
-  return { scope: ready ? { accountId: ready.accountId, spaceId: ready.spaceId, personal } : null, availability: ready, status };
+  return { scope: ready ? { accountId: ready.accountId, spaceId: ready.spaceId, personal } : null, availability: ready, status, personal };
 }
