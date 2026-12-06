@@ -305,7 +305,7 @@ it("puts the message back in the composer when the rewind answers after its dial
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("says in the dialog why a rewind failed while the dialog is open", async () => {
+it("says in the dialog why a rewind failed while the dialog is open, and Cancel closes it for good", async () => {
   const reason = "Another conversation is working in this folder. Rewind once it finishes, or rewind the conversation only.";
   rewindReply = async () => {
     throw new Error(reason);
@@ -317,6 +317,8 @@ it("says in the dialog why a rewind failed while the dialog is open", async () =
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
 
   expect((await within(dialog).findByRole("alert")).textContent).toBe(reason);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("says why a rewind failed after a turn closed its dialog, until it is dismissed", async () => {
