@@ -603,6 +603,31 @@ describe("transcriptRows", () => {
   });
 });
 
+it("keeps the live end, tool completion and reply with the original prompt when a steer fails", () => {
+  const { frame } = runStore();
+  const run = frame(...finishedTurn.slice(0, 4));
+  const steer: Outgoing<null> = {
+    id: "steer",
+    text: "also this",
+    attachments: [],
+    at: 1110,
+    failedAt: 1111,
+    error: "offline",
+    now: true,
+    place: "conversation",
+    message: { text: "also this", attachments: [] },
+    draft: null,
+    task: undefined,
+  };
+  const rows = (current: typeof run) => transcriptRows(withOutgoing(current, [steer])!.blocks, activity(current), "r", emptyRowMemo());
+  const liveRows = rows(run);
+  const end = liveRows.find((row) => row.kind === "end");
+  expect(end).toMatchObject({ key: "end:r:0/status-start", live: true });
+  expect(outline(liveRows).indexOf("prompt:steer")).toBeGreaterThan(outline(liveRows).indexOf(end!.key));
+  const completed = rows(frame(...finishedTurn.slice(4)));
+  expect(outline(completed)).toEqual(["prompt:ask-1", expect.stringMatching(/^work:/), "reply:reply-1:0", "end:r:0/status-start", "prompt:steer", "presence"]);
+});
+
 it("keeps the running turn live when a message that did not go waits above the message it runs for", () => {
   const { frame } = runStore();
   frame(...finishedTurn);
@@ -618,7 +643,6 @@ it("keeps the running turn live when a message that did not go waits above the m
     attachments: [],
     at: 1_140,
     place: "conversation",
-    queuedBefore: [],
     now: false,
     message: { text: "This one did not go", attachments: [] },
     task: undefined,

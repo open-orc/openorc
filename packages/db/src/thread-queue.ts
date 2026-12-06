@@ -16,9 +16,19 @@ interface QueueRow {
 export interface ThreadQueueEntry extends QueuedMessage {
   id: string;
   state: QueueState;
+  requestKey: string;
 }
 function entry(row: QueueRow): ThreadQueueEntry {
-  return { id: row.id, text: row.text, attachments: JSON.parse(row.attachments) as string[], queuedAt: row.created_at, state: row.state, error: row.error, interrupted: row.state === "interrupted" };
+  return {
+    id: row.id,
+    requestKey: row.request_key,
+    text: row.text,
+    attachments: JSON.parse(row.attachments) as string[],
+    queuedAt: row.created_at,
+    state: row.state,
+    error: row.error,
+    interrupted: row.state === "interrupted",
+  };
 }
 
 /** Persistent receipts prevent repeated requests from becoming repeated messages. */
@@ -42,7 +52,7 @@ export const threadQueue = {
         at,
         at,
       );
-      return { id, text: input.text, attachments: input.attachments, queuedAt: at, state: "pending", error: null, interrupted: false };
+      return { id, requestKey: input.requestKey, text: input.text, attachments: input.attachments, queuedAt: at, state: "pending", error: null, interrupted: false };
     });
   },
   list(db: Db, threadId: string): ThreadQueueEntry[] {

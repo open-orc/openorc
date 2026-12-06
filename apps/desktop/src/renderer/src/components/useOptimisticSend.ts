@@ -1,11 +1,12 @@
-import { useMemo, type RefObject } from "react";
+import { useMemo } from "react";
 import { queuedWithOutgoing, queueing, useOutbox, useOutgoing, withOutgoing, type OutgoingMessage, type Route, type RunTranscript, type SubmitPlan, type SubmitRequest } from "@openorc/client";
+import { hostedSender } from "@openorc/hosted";
 import type { HostedFileScope, OnlineTaskThreadDraft, QueuedMessage } from "@openorc/protocol";
 import { restoreDraftAttachments, returnedAttachment } from "../lib/composer-attachments";
-import { returnToDraft } from "../lib/conversation-draft";
+import { announceDraft, withReturnedWords } from "../lib/conversation-draft";
 import { outbox, type SentDraft } from "../lib/outbox";
 import { keepReturnedFiles } from "../lib/returned-files";
-import type { ComposerHandle } from "./Composer";
+import { readDraft, writeDraft } from "../lib/drafts";
 
 type Submitter = { submit(request: SubmitRequest, message: OutgoingMessage): Promise<SubmitPlan["kind"]> };
 
@@ -15,6 +16,7 @@ const newId = () => crypto.randomUUID();
 /** Where a composer saves what it holds, which takes a message back once the composer has closed. */
 interface SavedDraft {
   draftKey: string;
+  prompt?: string;
   /** As the composer is given it: with one, even null, the files are a cloud draft's, which the composer restores when it next shows. */
   hostedFiles?: HostedFileScope | null | undefined;
 }
@@ -22,17 +24,29 @@ interface SavedDraft {
 /** The prepared task a composer holds, which goes with its message and comes back with it. */
 interface PreparedTask {
   held: OnlineTaskThreadDraft | undefined;
-  returned(task: OnlineTaskThreadDraft): void;
+  canRestore(): boolean;
 }
 
 /**
  * A message back in a composer that has closed, as when another thread opened before its send failed: its words after
  * what the saved draft holds, which the send had emptied, and its files with the draft's, for the composer to open on.
  */
-function returnToSavedDraft({ draftKey, hostedFiles }: SavedDraft, draft: SentDraft): void {
-  if (draft.text) returnToDraft(draftKey, draft.text, "");
-  if (hostedFiles !== undefined) keepReturnedFiles(`${draftKey}.attachments`, draft.attachments);
-  else restoreDraftAttachments(`${draftKey}.attachments`, draft.attachments.map(returnedAttachment));
+function returnToSavedDraft({ draftKey, hostedFiles, prompt = "" }: SavedDraft, draft: SentDraft, task?: PreparedTask) {
+  const rawKey = `openorc.draft.${draftKey}`;
+  const before = localStorage.getItem(rawKey);
+  const current = readDraft<{ text: string; task?: OnlineTaskThreadDraft }>(draftKey, { text: prompt });
+  if (draft.task && (!task?.canRestore() || (current.task && current.task.requestId !== draft.task.requestId))) throw new Error("The prepared task can’t be put back in this draft.");
+  const text = draft.text ? withReturnedWords(current.text, draft.text) : current.text;
+  if (!writeDraft(draftKey, { ...current, text, ...(draft.task && { task: draft.task }) })) throw new Error("The draft couldn’t be saved on this device.");
+  try {
+    if (hostedFiles !== undefined) keepReturnedFiles(`${draftKey}.attachments`, draft.attachments, true);
+    else restoreDraftAttachments(`${draftKey}.attachments`, draft.attachments.map(returnedAttachment), true);
+  } catch (error) {
+    if (before === null) localStorage.removeItem(rawKey);
+    else localStorage.setItem(rawKey, before);
+    throw error;
+  }
+  announceDraft(draftKey, text);
 }
 
 /**
@@ -41,43 +55,33 @@ function returnToSavedDraft({ draftKey, hostedFiles }: SavedDraft, draft: SentDr
  * which puts its words, its files and its prepared task back in the composer.
  */
 export function useOptimisticSend({
-  conversation: { id: conversationId },
   submitter,
   request,
   run,
   queued = NO_QUEUE,
-  composer,
   task,
   route,
   ...saved
 }: SavedDraft & {
-  /** The conversation whose outbox this is. */
-  conversation: { id: string };
   submitter: Submitter;
   request: Omit<SubmitRequest, "now">;
   /** The conversation as recorded, which the messages not in it yet join. */
   run: RunTranscript | null;
   /** The thread's queue as the Mac holds it. */
   queued?: QueuedMessage[] | undefined;
-  composer: RefObject<ComposerHandle | null>;
   task?: PreparedTask | undefined;
   /** Where a message goes instead of to the agent, when somewhere else takes it. */
   route?: ((message: OutgoingMessage) => Route | undefined) | undefined;
 }) {
   const { send } = useOutbox(outbox, {
-    key: conversationId,
+    key: saved.draftKey,
     submitter,
-    request,
-    queued,
+    request: saved.hostedFiles ? { ...request, sender: hostedSender(saved.hostedFiles) } : request,
     newId,
-    giveBack: (draft) => {
-      if (composer.current) composer.current.append(draft.text, draft.attachments);
-      else returnToSavedDraft(saved, draft);
-      if (draft.task) task?.returned(draft.task);
-    },
+    giveBack: (draft) => returnToSavedDraft(saved, draft, task),
     route,
   });
-  const outgoing = useOutgoing(outbox, conversationId);
+  const outgoing = useOutgoing(outbox, saved.draftKey, run, queued);
   const shown = useMemo(() => withOutgoing(run, outgoing), [run, outgoing]);
   const shownQueue = useMemo(() => queuedWithOutgoing(queued, outgoing), [queued, outgoing]);
   return {

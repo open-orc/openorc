@@ -5,6 +5,7 @@ import { harnessCatalog, type ActivityRecovery } from "@openorc/protocol";
 import { WorkMessage, WorkAgent, ChevronDown, ChevronRight, Lightbulb } from "./icons";
 import { WorkingMark } from "./StateMark";
 import {
+  lastRecordedTurn,
   workTurns,
   type Block,
   type RunTranscript,
@@ -382,7 +383,9 @@ export function WorkTranscript({ blocks, live = false, onFork, reveal, ...props 
   const voiced = useVoicedTurns(turns, props.runId, props.author);
   const topNotes = useTopNotes();
   // A message sent while a call runs is read once that call ends: until then the newest turn has nothing of its own.
-  const carried = useMemo(() => (live ? turns.slice(0, -1).flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done)) : []), [live, turns]);
+  const liveId = live ? lastRecordedTurn(turns) : undefined;
+  const liveIndex = liveId ? turns.findIndex((turn) => turn.id === liveId) : -1;
+  const carried = useMemo(() => turns.slice(0, Math.max(0, liveIndex)).flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done)), [turns, liveIndex]);
   // A fork carries the conversation and its session up to now, never from an earlier message, so it is offered only at the
   // latest message. While Claude works, both stop at the message that started its turn; other agents fork between turns.
   const forkTurn = onFork ? turns.findLastIndex((turn) => turn.blocks.some((block) => block.kind === "message" && block.role === "user")) : -1;
@@ -399,8 +402,8 @@ export function WorkTranscript({ blocks, live = false, onFork, reveal, ...props 
             reveal={reveal && turn.blocks.some((block) => block.id === reveal.messageId) ? reveal : undefined}
             blocks={turn.blocks}
             voiced={voiced[index]}
-            live={live && index === turns.length - 1}
-            carried={index === turns.length - 1 ? carried : undefined}
+            live={turn.id === liveId}
+            carried={turn.id === liveId ? carried : undefined}
           />
           {rewound.after(turn.blocks)}
         </Fragment>

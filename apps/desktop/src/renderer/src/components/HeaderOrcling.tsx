@@ -73,7 +73,7 @@ export function HeaderOrcling() {
         <CoversPreview />
         <Popover.Positioner {...PLACE} collisionPadding={8} className="z-50">
           <Popover.Popup ref={floatingGround} className="floating-popover orcling-small-chat no-drag" aria-label={label} initialFocus={false}>
-            {chat ? <SmallChat orcling={orcling} thread={chat} onLeave={() => setOpen(false)} /> : null}
+            {chat ? <SmallChat key={chat.id} orcling={orcling} thread={chat} onLeave={() => setOpen(false)} /> : null}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -113,7 +113,7 @@ function SmallChat({ orcling, thread, onLeave }: { orcling: Orcling; thread: Thr
       </div>
       <div ref={scroller} className="orcling-small-chat-body">
         <div ref={messages}>
-          <OutboxKey.Provider value={thread.id}>
+          <OutboxKey.Provider value={conversationDraftKey(thread.id)}>
             <OrclingChat chat={spec} blocks={blocks} live={talk.typing} card={(block) => <BlockView block={block} runId={block.runId ?? talk.run?.runId ?? ""} taskCards actions={false} />} />
           </OutboxKey.Provider>
         </div>
@@ -153,7 +153,7 @@ function useSmallChatSend(thread: ThreadSummary, sent: () => void) {
     waitForSave: settings.waitForSave,
   };
   const composer = useRef<ComposerHandle>(null);
-  const optimistic = useOptimisticSend({ conversation: thread, submitter, request, run: merged, queued: thread.queued, composer, draftKey });
+  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread.queued, prompt, draftKey });
   const disabledReason = conversationSendDisabledReason({ permissionReady, historyLoading: runsQuery.isLoading, historyFailed: Boolean(runsQuery.error), hasModel: Boolean(choice), thread });
   const run = optimistic.run ? heardTranscript(optimistic.run, thread) : null;
   return {

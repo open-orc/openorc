@@ -34,8 +34,8 @@ function setup(queued: QueuedMessage[] = [], outbox = createOutbox<string>()) {
   let ids = 0;
   const hook = renderHook(
     ({ current, run }: { current: Omit<SubmitRequest, "now">; run: RunTranscript | null }) => {
-      const { send } = useOutbox(outbox, { key: "home", submitter, request: current, queued, newId: () => `id-${++ids}`, giveBack });
-      const outgoing = useOutgoing(outbox, "home");
+      const { send } = useOutbox(outbox, { key: "home", submitter, request: current, newId: () => `id-${++ids}`, giveBack });
+      const outgoing = useOutgoing(outbox, "home", run, queued);
       return { send, shown: withOutgoing(run, outgoing), queue: queuedWithOutgoing(queued, outgoing) };
     },
     { initialProps: { current: request, run: null as RunTranscript | null } },
@@ -149,8 +149,9 @@ function textStore(): OutboxStore<string> & { kept: Map<string, string> } {
   const kept = new Map<string, string>();
   return {
     kept,
-    read: (key) => JSON.parse(kept.get(key) ?? "[]") as Outgoing<string>[],
-    write: (key, unsent) => void (unsent.length ? kept.set(key, JSON.stringify(unsent)) : kept.delete(key)),
+    read: (key) => [...kept].filter(([k]) => k.startsWith(key + "/")).map(([, value]) => JSON.parse(value) as Outgoing<string>),
+    put: (key, message) => void kept.set(key + "/" + message.id, JSON.stringify(message)),
+    remove: (key, id) => void kept.delete(key + "/" + id),
   };
 }
 
@@ -158,11 +159,10 @@ it("keeps a message that did not go through a reload, where Retry and Edit still
   const store = textStore();
   const first = setup([], createOutbox(store));
   act(() => first.hook.result.current.send({ ...request, now: true }, { text: "keep these words", attachments: ["/tmp/shot.png"] }, "draft words"));
-  // One still on its way is not kept: only the Mac knows whether it went.
-  expect(store.kept.size).toBe(0);
+  expect(store.kept.size).toBe(1);
   await vi.waitFor(() => expect(first.calls).toHaveLength(1));
   await act(async () => first.calls[0]!.reply.reject(new Error("offline")));
-  expect(store.kept.get("home")).toContain("keep these words");
+  expect(store.kept.get("home/user-id-1")).toContain("keep these words");
   first.hook.unmount();
 
   const reloaded = setup([], createOutbox(store));
@@ -171,7 +171,7 @@ it("keeps a message that did not go through a reload, where Retry and Edit still
   await vi.waitFor(() => expect(reloaded.calls).toHaveLength(1));
   expect(reloaded.calls[0]!.message).toMatchObject({ text: "keep these words", attachments: ["/tmp/shot.png"], messageId: "user-id-1" });
   await act(async () => reloaded.calls[0]!.reply.reject(new Error("still offline")));
-  expect(store.kept.get("home")).toContain("still offline");
+  expect(store.kept.get("home/user-id-1")).toContain("still offline");
   reloaded.hook.unmount();
 
   const again = setup([], createOutbox(store));
@@ -194,6 +194,30 @@ it("forgets a kept message once Retry sends it", async () => {
   expect(store.kept.size).toBe(0);
 });
 
+it("restores a held Retry after quitting, then removes it when history records that exact ID", async () => {
+  const store = textStore();
+  const first = setup([], createOutbox(store));
+  act(() => first.hook.result.current.send({ ...request, now: true }, { text: "before quit", attachments: [] }, "draft"));
+  await vi.waitFor(() => expect(first.calls).toHaveLength(1));
+  await act(async () => first.calls[0]!.reply.reject(new Error("offline")));
+  act(() => first.outbox.retry("home", "user-id-1"));
+  await vi.waitFor(() => expect(first.calls).toHaveLength(2));
+  act(() => first.outbox.edit("home", "user-id-1"));
+  expect(first.giveBack).not.toHaveBeenCalled();
+  first.hook.unmount();
+
+  const reopened = setup([], createOutbox(store));
+  expect(reopened.hook.result.current.shown?.blocks).toMatchObject([{ id: "user-id-1", failed: "offline" }]);
+  reopened.hook.rerender({ current: request, run: { ...recorded("user-id-1", "before quit"), blockIndex: new Map() } });
+  expect(reopened.hook.result.current.shown?.blocks).toHaveLength(1);
+  expect(reopened.outbox.read("home")).toEqual([]);
+  expect(store.kept.size).toBe(0);
+  act(() => reopened.outbox.retry("home", "user-id-1"));
+  expect(reopened.calls).toHaveLength(0);
+  await act(async () => first.calls[1]!.reply.reject(new Error("lost acknowledgement")));
+  expect(store.kept.size).toBe(0);
+});
+
 const said = (id: string, role: "user" | "assistant", at: number): Block => ({ id, kind: "message", role, text: id, streaming: false, at });
 const sent = (id: string, at: number, failed?: { error: string; failedAt: number }): Outgoing<string> => ({
   id,
@@ -201,7 +225,6 @@ const sent = (id: string, at: number, failed?: { error: string; failedAt: number
   attachments: [],
   at,
   place: "conversation",
-  queuedBefore: [],
   now: false,
   message: { text: id, attachments: [] },
   task: undefined,
@@ -234,4 +257,32 @@ it("leaves a message that did not go last while nothing was recorded after it, a
     "second",
     "ask-2",
   ]);
+});
+
+it("recovers the first pending RPC and the send still behind it, by ID even when the words match", async () => {
+  const store = textStore();
+  const first = setup([], createOutbox(store));
+  act(() => {
+    for (const draft of ["first draft", "second draft"]) first.hook.result.current.send({ ...request, now: false }, { text: "same words", attachments: [] }, draft);
+  });
+  expect(store.kept.size).toBe(2);
+  await vi.waitFor(() => expect(first.calls).toHaveLength(1));
+  first.hook.unmount();
+  const queue = [{ id: "queue-row", requestKey: "user-id-2", text: "same words", attachments: [], queuedAt: 1 }];
+  const restored = setup(queue, createOutbox(store));
+  expect(restored.outbox.read("home").map((row) => row.draft)).toEqual(["first draft"]);
+  expect(store.kept.size).toBe(1);
+  restored.hook.rerender({ current: request, run: recorded("user-id-1", "same words") });
+  expect(store.kept.size).toBe(0);
+});
+
+it("leaves the composer owning its draft if the first recovery write fails", () => {
+  const store = textStore();
+  store.put = () => {
+    throw new Error("Quota exceeded");
+  };
+  const first = setup([], createOutbox(store));
+  expect(() => first.hook.result.current.send({ ...request, now: false }, { text: "quota", attachments: [] }, "quota")).toThrow("Quota exceeded");
+  expect(first.outbox.read("home")).toEqual([]);
+  expect(first.calls).toHaveLength(0);
 });

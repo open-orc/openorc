@@ -1,27 +1,90 @@
 import { createOutbox, type Outgoing } from "@openorc/client";
-import { createContext } from "react";
-import { shownMacId, storage } from "../client";
+import { createContext, useContext } from "react";
+import { cloud, queryClient, shownMacId, storage } from "../client";
 import type { Draft } from "./drafts";
 
-const unsentKey = (threadId: string) => `unsent.${shownMacId() ?? "none"}.${threadId}`;
+import type { SpacesStatus, ThreadSummary } from "@openorc/protocol";
+import { originFingerprint } from "@openorc/hosted";
+import { departed, localPhoneKey, phoneScope } from "./phone-scope";
 
-function kept(threadId: string): Outgoing<Draft>[] {
+export { localPhoneKey as phoneConversationKey } from "./phone-scope";
+
+export function currentPhoneScope(threadId: string) {
+  const thread = queryClient.getQueryData<ThreadSummary>(["threads.get", { id: threadId }]);
+  const status = queryClient.getQueryData<SpacesStatus>(["spaces.status", {}]);
+  const hosted = cloud.hosted;
+  if (hosted?.threads.holds({ thread: threadId })) {
+    const now = hosted.spaces.status();
+    const row = hosted.threads.row?.(threadId);
+    if (!row || now.state !== "ready" || status?.state !== "ready" || status.userId !== now.userId || status.originId !== originFingerprint(now.apiOrigin)) return null;
+    return phoneScope(
+      shownMacId(),
+      threadId,
+      { brain: "hosted", reach: now.reach, heardAt: now.heardAt, member: { accountId: now.userId, spaceId: row.space } },
+      { ...now, originId: status.originId },
+    );
+  }
+  if (cloud.holds && thread?.owner?.brain === "hosted") return null;
+  return phoneScope(shownMacId(), threadId, thread?.owner, status);
+}
+
+export const reconcilePhoneOutbox = (status: SpacesStatus, mac: string | null) => purge((scope) => Boolean(departed(scope, status, mac)));
+
+// PhoneCloud forgets its session's cache even when the server signs it out before the first spaces read.
+const memberKey = "cloud.outbox.member";
+export function rememberPhoneMember(status: SpacesStatus) {
+  if (status.state === "ready" && status.originId) storage.set(memberKey, JSON.stringify([status.originId, status.userId]));
+}
+
+export function forgetPhoneMember() {
+  const member = storage.getString(memberKey);
+  if (!member) return;
+  const prefix = "online:" + member.slice(0, -1) + ",";
+  purge((scope) => scope.startsWith(prefix));
+  storage.remove(memberKey);
+}
+
+export function forgetUnownedPhoneDraft(macId: string | null, threadId: string) {
+  const legacy = localPhoneKey(macId, threadId);
+  storage.remove("draft." + legacy);
+  storage.remove("unsent." + legacy);
+  outbox.forget((scope) => scope === legacy);
+}
+
+function purge(matches: (scope: string) => boolean) {
+  for (const key of storage.getAllKeys()) {
+    if ((key.startsWith("draft.") || key.startsWith("unsent.")) && matches(key.slice(key.indexOf(".") + 1))) storage.remove(key);
+  }
+  outbox.forget(matches);
+}
+
+function kept(scope: string): Outgoing<Draft>[] {
   try {
-    const saved: unknown = JSON.parse(storage.getString(unsentKey(threadId)) ?? "[]");
+    const saved: unknown = JSON.parse(storage.getString("unsent." + scope) ?? "[]");
     return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
   }
 }
 
-/**
- * This phone's messages on their way, by thread; Edit puts a draft back in its composer. One that did not go is kept
- * on the phone per Mac and thread, as drafts are, so it still waits after iOS ends the app.
- */
+function save(scope: string, messages: Outgoing<Draft>[]) {
+  if (messages.length) storage.set("unsent." + scope, JSON.stringify(messages));
+  else storage.remove("unsent." + scope);
+}
+
+/** MMKV has one synchronous writer on the phone. Each operation updates one ID in the current stored value. */
 export const outbox = createOutbox<Draft>({
   read: kept,
-  write: (threadId, messages) => (messages.length ? storage.set(unsentKey(threadId), JSON.stringify(messages)) : storage.remove(unsentKey(threadId))),
+  put: (scope, message) => save(scope, [...kept(scope).filter((each) => each.id !== message.id), message]),
+  remove: (scope, id) =>
+    save(
+      scope,
+      kept(scope).filter((each) => each.id !== id),
+    ),
 });
 
-/** The thread a transcript shows, whose messages that did not go take Retry and Edit there. */
 export const OutboxKey = createContext<string | null>(null);
+
+export function usePhoneConversationKey(threadId: string) {
+  return useContext(OutboxKey) ?? currentPhoneScope(threadId) ?? `unavailable:${threadId}`;
+}

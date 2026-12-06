@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AccountStatus, Project, Run, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
+import { spaceNavigation } from "../lib/space-navigation";
 import { useRouter } from "../lib/router";
 import { runs as runStore } from "../lib/client";
 import { core } from "../lib/rpc";
@@ -10,7 +11,7 @@ import { Conversation } from "./Conversation";
 import { outbox } from "../lib/outbox";
 
 /** Messages a test left on their way would show in the next one's conversation, which has the same id. */
-const forgetOutgoing = () => outbox.read("cloud").forEach((message) => outbox.remove("cloud", message.id));
+const forgetOutgoing = () => outbox.forget(() => true);
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -119,6 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   forgetOutgoing();
 });
 
@@ -348,6 +350,38 @@ it("keeps a cloud thread's unsent words and files to the signed-in person and sp
     spaceId: "personal",
     destination: { kind: "hosted", projectId: "server-project", threadId: "cloud" },
   });
+});
+
+it("keeps a failed send private when another member opens the same cloud thread on this profile", async () => {
+  const membership = (userId: string): SpacesStatus => ({
+    ...spaces,
+    userId,
+    spaces: [...spaces.spaces, { kind: "organization", id: "shared-org", name: "Shared", logo: null, role: "member", memberId: userId + "-member", memberCount: 2 }],
+  });
+  const previous = spaceNavigation.getState().current;
+  spaceNavigation.setState({ current: "shared-org" });
+  try {
+    await open({}, pro, membership("ada"));
+    vi.mocked(core.call).mockImplementation((async (method: string) => {
+      if (method === "runs.start") throw new Error("offline");
+      if (method === "events.page") return { events: [], fromTurn: 0, live: false };
+    }) as never);
+    await act(async () => void (await composer.props!.onSubmit("Ada private words", [], false)));
+    await screen.findByRole("button", { name: "Retry" });
+    cleanup();
+    forgetOutgoing();
+    await open({}, pro, membership("bea"));
+    expect(composer.props!.draftKey).toContain("bea");
+    expect(composer.props!.draftKey).toContain("shared-org");
+    expect(screen.queryByText("Ada private words")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    cleanup();
+    await open({}, pro, membership("ada"));
+    expect(await screen.findByText("Ada private words")).toBeTruthy();
+  } finally {
+    cleanup();
+    spaceNavigation.setState({ current: previous });
+  }
 });
 
 it("says so when the account server can't be reached, rather than showing an empty thread", async () => {

@@ -46,11 +46,6 @@ export function acceptStoredTask(key: string, expected: OnlineTaskThreadDraft, s
   save(key, { text });
   return text;
 }
-/** Puts back the task a message was sent with, as the message comes back to the composer, unless another was prepared since. */
-export function returnStoredTask(key: string, task: OnlineTaskThreadDraft): void {
-  const current = storedDraft(key);
-  if (!current.task) save(key, { ...current, task });
-}
 export function subscribeTaskDraft(key: string, change: () => void): () => void {
   const group = listeners.get(key) ?? new Set<() => void>();
   group.add(change);
