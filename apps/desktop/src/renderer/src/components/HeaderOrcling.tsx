@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { conversationActivity, conversationSendDisabledReason, conversationSteerReason, heardTranscript, processFit, type SubmitRequest } from "@openorc/client";
 import type { Orcling, ThreadSummary } from "@openorc/protocol";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { useConversationSettings, useConversationTranscript, useRpc, useRpcs, useSubmit } from "../lib/client";
 import { useConversationDraft } from "../lib/conversation-draft";
@@ -18,6 +18,7 @@ import { OrclingAvatar } from "./OrclingAvatar";
 import { OrclingChat } from "./OrclingChat";
 import { UnreadMark } from "./StateMarks";
 import { BlockView } from "./Transcript";
+import { useFollowTail } from "./transcript-tail";
 import { IconButton, Tooltip } from "./ui";
 import { useOptimisticSend } from "./useOptimisticSend";
 
@@ -83,16 +84,14 @@ export function HeaderOrcling() {
 /** Her name and model, the way into her full chat, her latest messages as her chat draws them, and a line to her. */
 function SmallChat({ orcling, thread, onLeave }: { orcling: Orcling; thread: ThreadSummary; onLeave: () => void }) {
   const models = useRpc("agents.models", {}, { staleTime: 5 * 60_000 });
-  const talk = useSmallChatSend(thread);
-  const spec = useMemo(() => ({ threadId: thread.id, members: [orcling], speakers: new Map(talk.runs.map((run) => [run.id, orcling])), group: false }), [thread.id, orcling, talk.runs]);
   const scroller = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
+  // The newest message is the one in view, as it is in her full chat.
+  const toNewest = useFollowTail(scroller, messages);
+  const talk = useSmallChatSend(thread, toNewest);
+  const spec = useMemo(() => ({ threadId: thread.id, members: [orcling], speakers: new Map(talk.runs.map((run) => [run.id, orcling])), group: false }), [thread.id, orcling, talk.runs]);
   const blocks = talk.run?.blocks ?? [];
   useReadWhileShown(thread);
-  // The newest message is the one in view, as it is in her full chat.
-  useLayoutEffect(() => {
-    const body = scroller.current;
-    if (body) body.scrollTop = body.scrollHeight;
-  }, [blocks.length, talk.typing]);
   return (
     <>
       <div className="orcling-small-chat-head">
@@ -113,17 +112,22 @@ function SmallChat({ orcling, thread, onLeave }: { orcling: Orcling; thread: Thr
         </Tooltip>
       </div>
       <div ref={scroller} className="orcling-small-chat-body">
-        <OutboxKey.Provider value={conversationDraftKey(thread.id)}>
-          <OrclingChat chat={spec} blocks={blocks} live={talk.typing} card={(block) => <BlockView block={block} runId={block.runId ?? talk.run?.runId ?? ""} taskCards actions={false} />} />
-        </OutboxKey.Provider>
+        <div ref={messages}>
+          <OutboxKey.Provider value={conversationDraftKey(thread.id)}>
+            <OrclingChat chat={spec} blocks={blocks} live={talk.typing} card={(block) => <BlockView block={block} runId={block.runId ?? talk.run?.runId ?? ""} taskCards actions={false} />} />
+          </OutboxKey.Provider>
+        </div>
       </div>
       <Composer {...talk.composer} presentation="small" placeholder={`Message ${orcling.name}…`} />
     </>
   );
 }
 
-/** Her conversation as recorded with the messages on their way, and a composer that sends as her full chat's does. */
-function useSmallChatSend(thread: ThreadSummary) {
+/**
+ * Her conversation as recorded with the messages on their way, and a composer that sends as her full chat's does.
+ * `sent` hears each message the person sends.
+ */
+function useSmallChatSend(thread: ThreadSummary, sent: () => void) {
   const runsQuery = useRpc("runs.listForThread", { threadId: thread.id });
   const runs = useMemo(() => runsQuery.data ?? [], [runsQuery.data]);
   const activeRun = runs.at(-1);
@@ -165,6 +169,7 @@ function useSmallChatSend(thread: ThreadSummary) {
       onSubmit: async (text: string, attachments: string[], now: boolean) => {
         optimistic.send({ ...request, now }, { text, attachments });
         clearDraft();
+        sent();
       },
       model: choice,
       onModel: settings.selectModel,

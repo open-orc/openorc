@@ -1,6 +1,6 @@
-import { Fragment, lazy, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps, type RefObject } from "react";
+import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps, type RefObject } from "react";
 import { useVisited } from "../lib/use-visited";
-import { useTail } from "./transcript-tail";
+import { useReaderHold, useTail } from "./transcript-tail";
 import { harnessCatalog, type ActivityRecovery } from "@openorc/protocol";
 import { WorkMessage, WorkAgent, ChevronDown, ChevronRight, Lightbulb } from "./icons";
 import { WorkingMark } from "./StateMark";
@@ -112,44 +112,14 @@ export function Transcript({
   const filled = useArrivals(waiting, scrollKey);
   const follow = useRef(() => {});
   follow.current = () => (filled ? tail.glide() : tail.jump());
+  const keepAnchor = useCallback((el: HTMLElement) => {
+    // The anchor serves a reader away from the tail. Following it, every frame of new content is a scroll.
+    anchor.current = pinned.current ? null : firstTurnInView(el);
+  }, []);
+  useReaderHold(parentRef, pinned, lastScrollTop, keepAnchor);
   useEffect(() => {
     const el = parentRef.current;
     if (!el) return;
-    const atBottom = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
-    const onScroll = () => {
-      const top = el.scrollTop;
-      // The browser also moves up to stay in range when the view grows or the content shrinks, such as the
-      // composer emptying after a send. That leaves the view at the bottom, so only rising above it lets go.
-      if (top < lastScrollTop.current && !atBottom()) pinned.current = false;
-      else if (top > lastScrollTop.current && atBottom()) pinned.current = true;
-      lastScrollTop.current = top;
-      // The anchor serves a reader away from the tail. Following it, every frame of new content is a scroll.
-      anchor.current = pinned.current ? null : firstTurnInView(el);
-    };
-    // Input arrives before scroll events. Release the tail before a render or
-    // ResizeObserver can undo the first few pixels of an upward gesture.
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) pinned.current = false;
-      else if (event.deltaY > 0 && atBottom()) pinned.current = true;
-    };
-    let touchY: number | undefined;
-    const onTouchStart = (event: TouchEvent) => {
-      touchY = event.touches[0]?.clientY;
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      const nextY = event.touches[0]?.clientY;
-      if (nextY !== undefined && touchY !== undefined && nextY > touchY) pinned.current = false;
-      touchY = nextY;
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) pinned.current = false;
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("wheel", onWheel, { passive: true });
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: true });
-    el.addEventListener("keydown", onKeyDown);
     // Child task cards keep streaming after the parent turn ends. Observe their
     // layout too, including wrapping when the window or composer changes size.
     const observer = new ResizeObserver(() => {
@@ -158,14 +128,7 @@ export function Transcript({
     });
     observer.observe(el, { box: "border-box" });
     if (contentRef.current) observer.observe(contentRef.current, { box: "border-box" });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("keydown", onKeyDown);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [showFilled]);
 
   // Follow the tail only while pinned to it; scrolling up hands the transcript to the reader. When older turns load

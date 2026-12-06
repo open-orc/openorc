@@ -16,6 +16,7 @@ import { AgentPresence } from "./AgentPresence";
 import { newArrivals, useArrival } from "./arrivals";
 import { countArrivals } from "./perf-probe";
 import { Card, RevealCard } from "./cards";
+import { FOLLOW_REACH, useFollowEnd, type ScrollPosition } from "./follow-end";
 import { Notice, Prompt, Reply } from "./messages";
 import { notePlaces } from "./note-places";
 import { NoteRow } from "./NoteRow";
@@ -30,9 +31,6 @@ import { FrameWindowContext, useFramePlacement } from "./visualization-window";
 import type { WaitingApproval } from "./waiting-approvals";
 import { WorkRow } from "./WorkRow";
 import { SubagentCards } from "./SubagentCards";
-
-/** What a scroll event says about where the reader is. */
-type ScrollPosition = { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number }; contentInset?: { bottom?: number } };
 
 /**
  * The keyboard rises as a card's field takes focus; once it has, the field's bottom comes to the foot of what stays in
@@ -115,15 +113,6 @@ function useNotesOnScreen(rows: Row[], listRef: RefObject<LegendListRef | null>,
   }, [unread, look]);
   return look;
 }
-
-/** How near the end still counts as reading the newest turn. */
-const AT_END = 24;
-
-/**
- * How far from the end, in screens, the list keeps the end while the reader follows. LegendList's own tenth of a screen
- * lets a code block or table that lands at once, taller than that with the keyboard up, leave the reader behind.
- */
-export const FOLLOW_REACH = 10;
 
 function RowView({ row }: { row: Row }): ReactElement | null {
   switch (row.kind) {
@@ -308,30 +297,22 @@ export function Transcript({
   if (following) seen.current = end;
 
   const nearStart = useRef(false);
-  // Only the reader lets go of the end. Layout moves the list too (rows measuring, the keyboard, a page above), and
-  // those moves must not stop it following; reaching the end by any route resumes it.
-  const touching = useRef(false);
+  const follow = useFollowEnd(listRef, followKey, onFollow);
   const onScroll = useCallback(
     ({ nativeEvent }: { nativeEvent: ScrollPosition }) => {
-      const { contentOffset, layoutMeasurement, contentSize, contentInset } = nativeEvent;
-      const atEnd = contentOffset.y + layoutMeasurement.height - (contentInset?.bottom ?? 0) >= contentSize.height - AT_END;
-      nearStart.current = contentOffset.y < layoutMeasurement.height;
-      if (atEnd || touching.current) onFollow(atEnd);
-      if (atEnd) place();
+      nearStart.current = nativeEvent.contentOffset.y < nativeEvent.layoutMeasurement.height;
+      if (follow.scrolled(nativeEvent)) place();
       else placeAtRest();
       lookForNotes();
     },
-    [onFollow, place, placeAtRest, lookForNotes],
+    [follow, place, placeAtRest, lookForNotes],
   );
-  const grab = useCallback(() => {
-    touching.current = true;
-  }, []);
   const settle = useCallback(
     (event: { nativeEvent: ScrollPosition }) => {
       onScroll(event);
-      touching.current = false;
+      follow.released(event.nativeEvent);
     },
-    [onScroll],
+    [onScroll, follow],
   );
   const showNew = !following && filled && isNews(seen.current, end);
   const toEnd = () => {
@@ -340,15 +321,6 @@ export function Transcript({
   };
   useOlderPages(rows, { hasOlder, filled, loadOlder }, listRef, nearStart);
   useMentionOpening(mention, rows, filled, listRef, onFollow);
-  const still = useReducedMotion();
-  const sent = useRef(followKey);
-  useEffect(() => {
-    if (sent.current === followKey) return;
-    sent.current = followKey;
-    touching.current = false;
-    onFollow(true);
-    void listRef.current?.scrollToEnd({ animated: !still });
-  }, [followKey, onFollow, listRef, still]);
 
   const loaded = useEndAcrossWidths(following, listRef, place);
 
@@ -368,7 +340,7 @@ export function Transcript({
             composerInset={composerInset}
             listRef={listRef}
             onScroll={onScroll}
-            onGrab={grab}
+            onGrab={follow.grabbed}
             onSettle={settle}
             onLoad={loaded}
           />
