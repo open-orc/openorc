@@ -28,7 +28,7 @@ interface Starts {
  */
 export function newAction(tab: HomeTab, { newThread, newTask, makesOrclings, addsTo }: Starts): NewAction {
   const thread: NewAction = { kind: "press", label: "New thread", onPress: newThread };
-  const newThreadItem = { label: "New Thread", icon: "square.and.pencil", onPress: newThread } as const;
+  const newThreadItem = { label: "New Thread", icon: "plus", onPress: newThread } as const;
   if (tab === "tasks") return { kind: "press", label: "New task", onPress: newTask };
   if (tab === "orclings") {
     if (!makesOrclings) return thread;

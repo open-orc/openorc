@@ -1,5 +1,6 @@
 /* Tabs on the window's chrome line, the work column's threads and the panel's alike: plain words, the current one
-   underlined (below). A tab's close shows on the current one, under the pointer and while focus is in it. */
+   underlined (below). A tab's close shows under the pointer and on keyboard focus; where there is no hover, the
+   current one shows it. */
 .work-tabs-row {
   display: flex;
   align-items: center;
@@ -121,6 +122,7 @@
   border-radius: var(--radius-pill);
   color: var(--ink-3);
   opacity: 0;
+  pointer-events: none;
   transition:
     opacity var(--duration-quick) var(--ease-out),
     background-color var(--duration-quick) var(--ease-out);
@@ -130,8 +132,15 @@
 .thread-header .work-tab .work-tab-close {
   position: absolute;
 }
-.work-tab:is(:hover, :focus-within, .work-tab-current) .work-tab-close {
+.work-tab:is(:hover, :has(:focus-visible)) .work-tab-close {
   opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .work-tab-current .work-tab-close {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .work-tab-close:hover {
   background-color: var(--surface-2);
@@ -144,7 +153,8 @@
 
 /* Both strips draw a tab the same way: its mark and name as plain words in the third ink, the second under the pointer
    and full ink with a 2px line, round at its ends, on the header's foot for the current one. The strip runs the header's full height so
-   that line meets the header's foot. Every tab keeps the room for its close, so choosing one never changes a width.
+   that line meets the header's foot. Every tab keeps the room for its close after its name, so the name never sits
+   under the close and no width changes as it shows.
    A tab takes its name's width up to 220px and gives way, as the row fills, down to 136px (room for a name to read)
    or its own width if that is less; past that the strip scrolls sideways. */
 .work-tabs-row:has(> .thread-tabs) {

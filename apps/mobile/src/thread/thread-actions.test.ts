@@ -32,7 +32,7 @@ describe("a thread's menu on the phone", () => {
   });
 
   it("starts a subthread under any thread but a team's or an Orcling's", () => {
-    expect(threadMenu(thread("t-plan"), "row", wednesday)[0]).toEqual([{ kind: "screen", label: "New Subthread", icon: "square.and.pencil", pathname: "/new-subthread" }]);
+    expect(threadMenu(thread("t-plan"), "row", wednesday)[0]).toEqual([{ kind: "screen", label: "New Subthread", icon: "plus", pathname: "/new-subthread" }]);
     for (const other of [{ teamInstanceId: "team-1" }, { orclingId: "orc-1" }]) {
       for (const place of ["row", "header"] as const) expect(outline(threadMenu({ ...thread("t-plan"), ...other }, place, wednesday)).flat()).not.toContain("New Subthread");
     }
@@ -53,7 +53,7 @@ describe("a thread's menu on the phone", () => {
       threadMenu(cloud, "header", wednesday, { ...panels, startsUnder })
         .flat()
         .find((action) => action.label === "New Subthread");
-    expect(item(null)).toEqual({ kind: "screen", label: "New Subthread", icon: "square.and.pencil", pathname: "/new-subthread" });
+    expect(item(null)).toEqual({ kind: "screen", label: "New Subthread", icon: "plus", pathname: "/new-subthread" });
     expect(item("Creating a subthread isn't available in this cloud thread yet.")).toMatchObject({ held: "Creating a subthread isn't available in this cloud thread yet." });
     expect(outline(threadMenu(cloud, "header", wednesday, panels)).flat()).not.toContain("New Subthread");
     expect(outline(threadMenu(cloud, "row", wednesday)).flat()).not.toContain("New Subthread");

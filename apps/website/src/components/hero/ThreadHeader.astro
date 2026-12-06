@@ -34,7 +34,7 @@ const { journey, tabs, title, tablist, panel, fresh, menu, more } = Astro.props;
       <div class="hs-tabs" role={tablist ? "tablist" : undefined} aria-label={tablist}>
         {tabs.map((tab) => <WorkTab journey={journey} {...tab} />)}
       </div>
-      <span class="hs-round" aria-hidden="true"><ProductIcon name="penSquare" /></span>
+      <span class="hs-round" aria-hidden="true"><ProductIcon name="plus" /></span>
     </div>
   ) : (
     <span class="hs-title">{title}</span>

@@ -671,8 +671,8 @@
 
 /* Tabs on the top line (work-tabs.css), the work column's and the panel's alike. A tab stands the header's full
    height: its mark and name as plain words in the third ink, the current one in ink over a 2-unit line with round ends
-   on the header's foot. Each takes its name's width up to 220 and keeps the room for its close, which shows on the
-   current one. */
+   on the header's foot. Each takes its name's width up to 220 and keeps the room for its close, which shows under the
+   pointer and on keyboard focus. */
 .hs-tabs-row {
   display: flex;
   flex: 0 1 auto;
@@ -775,19 +775,25 @@
 .hs-tab-close {
   position: absolute;
   right: calc(4 * var(--u));
-  display: none;
+  display: grid;
   place-items: center;
   width: calc(18 * var(--u));
   height: calc(18 * var(--u));
   color: var(--hs-ink-3);
+  opacity: 0;
   pointer-events: none;
 }
-.hs-tab[data-current] .hs-tab-close {
-  display: grid;
+.hs-tab:is(:hover, :has(:focus-visible)) .hs-tab-close {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hs-tab[data-current] .hs-tab-close {
+    opacity: 1;
+  }
 }
 .hs-tab-close .hs-icon {
-  width: calc(12 * var(--u));
-  height: calc(12 * var(--u));
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
 }
 
 /* Transcript: pinned to its newest line, like a conversation scrolled to the end (Transcript.tsx). */

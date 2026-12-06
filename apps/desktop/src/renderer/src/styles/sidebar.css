@@ -293,6 +293,9 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   flex-direction: column;
   min-height: 0;
 }
+.sidebar-workspaces {
+  --workspace-row-inset: 6px;
+}
 .sidebar-browser-slot[hidden] {
   display: none;
 }
@@ -416,7 +419,7 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   align-items: center;
   gap: 4px;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 8px 0 var(--workspace-row-inset);
   border-radius: var(--radius-md);
   font-size: var(--text-base);
   color: var(--ink);
@@ -438,7 +441,6 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 .sidebar-edge-chevron {
   flex-shrink: 0;
   width: 18px;
-  margin-right: 4px;
   color: var(--warn);
 }
 .sidebar-edge-words {
@@ -554,16 +556,20 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 .sidebar-project-tool:active {
   background-color: var(--surface-3);
 }
-/* The project's mark leads its label in full, centred in the sidebar's 18px lead slot so the name starts at
-   42 as a screen's does. Rows stay flush with the slot's start. */
+/* The project's mark sits in an 18px slot. Its visible edge aligns with the Workspaces heading. */
 .sidebar-project-mark {
   display: inline-flex;
   flex-shrink: 0;
   width: 18px;
   height: 16px;
-  margin-right: 4px;
   align-items: center;
   justify-content: center;
+}
+/* A label's lead slot gives back after it what the rows' inset took before it, so the words keep the screens' column
+   at 42. */
+.sidebar-project-mark,
+.sidebar-edge-chevron {
+  margin-right: calc(12px - var(--workspace-row-inset, 8px));
 }
 /* A project's mark keeps a step under a screen's glyph, as its name keeps the screens' size. */
 .sidebar-project-mark > * {
@@ -584,7 +590,7 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   width: 100%;
   min-width: 0;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 8px 0 var(--workspace-row-inset, 8px);
   border-radius: var(--radius-md);
   color: var(--ink-2);
   text-align: left;
@@ -689,6 +695,9 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   font-size: var(--text-sm);
   color: var(--ink-3);
   transition: color var(--duration-quick) var(--ease-out);
+}
+.sidebar-project-head .sidebar-section-toggle {
+  padding-left: var(--workspace-row-inset);
 }
 .sidebar-section-toggle:hover {
   color: var(--ink);
