@@ -21,8 +21,7 @@ import type { ComposerSettings } from "./settings-bridge";
 import { SkillPicker } from "./SkillPicker";
 import { useSkillPicker } from "./use-skill-picker";
 
-/** The prompt grows with what is written up to six of the lines it draws (leading-5), then scrolls. */
-const PROMPT_MAX = 20 * 6;
+const MAX_PROMPT_LINES = 6;
 
 export interface ComposerPlaneProps {
   composerId: string;
@@ -140,35 +139,49 @@ function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, pl
   const { fontScale } = useWindowDimensions();
   const lineHeight = 22 * fontScale;
   const hitInset = Math.max(0, (44 - lineHeight) / 2);
-  const expandedMin = phone ? 30 : undefined;
+  const expandedPhone = phone && !collapsed;
+  const typography = phone ? "font-native text-lg" : "font-sans text-md leading-5";
+  const runs = promptRuns(picker.segments, draft.tags ?? []);
   return (
-    <TextInput
-      ref={dictation.input}
-      multiline
-      hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
-      autoFocus={autoFocus}
-      editable={!dictation.phase}
-      onChangeText={onText}
-      selection={picker.selection}
-      onSelectionChange={({ nativeEvent }) => {
-        dictation.onSelection(nativeEvent.selection);
-        picker.onSelectionChange(nativeEvent.selection.end);
-      }}
-      onFocus={() => onFocusChange(true)}
-      onBlur={() => onFocusChange(false)}
-      placeholder={placeholder}
-      accessibilityLabel="Message"
-      className={cn("min-w-0 flex-1 p-0 text-ink", phone ? "font-native text-lg" : "font-sans text-md leading-5", phone && !collapsed && "mx-2")}
-      textAlign={collapsed && !draft.text ? "center" : "left"}
-      placeholderTextColorClassName="accent-ink-4"
-      style={{
-        maxHeight: collapsed ? lineHeight : PROMPT_MAX * fontScale,
-        minHeight: collapsed ? lineHeight : expandedMin,
-        textAlignVertical: "top",
-      }}
-    >
-      {promptRuns(picker.segments, draft.tags ?? [])}
-    </TextInput>
+    <>
+      {/* A restored draft can leave the native input at its previous height. Lay out its formatted lines at the field's width. */}
+      {expandedPhone && (
+        <NativeText
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          numberOfLines={MAX_PROMPT_LINES}
+          className={cn("mx-2 min-h-[30px] min-w-0 flex-1 opacity-0", typography)}
+        >
+          {draft.text ? runs : placeholder}
+          {draft.text.endsWith("\n") ? "\u200b" : null}
+        </NativeText>
+      )}
+      <TextInput
+        ref={dictation.input}
+        multiline
+        hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
+        autoFocus={autoFocus}
+        editable={!dictation.phase}
+        onChangeText={onText}
+        selection={picker.selection}
+        onSelectionChange={({ nativeEvent }) => {
+          dictation.onSelection(nativeEvent.selection);
+          picker.onSelectionChange(nativeEvent.selection.end);
+        }}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => onFocusChange(false)}
+        placeholder={placeholder}
+        accessibilityLabel="Message"
+        className={cn("p-0 text-ink", typography, expandedPhone ? "absolute inset-x-2 inset-y-0" : "min-w-0 flex-1")}
+        textAlign={collapsed && !draft.text ? "center" : "left"}
+        placeholderTextColorClassName="accent-ink-4"
+        style={{ height: collapsed ? lineHeight : undefined, maxHeight: phone ? undefined : 20 * MAX_PROMPT_LINES * fontScale, textAlignVertical: "top" }}
+      >
+        {runs}
+      </TextInput>
+    </>
   );
 }
 

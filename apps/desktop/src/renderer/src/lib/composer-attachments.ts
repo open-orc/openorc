@@ -40,12 +40,12 @@ function releaseSettledDraft(key: string, draftKey?: string): void {
   if (!draftKey || !state.error) drafts.delete(key);
 }
 
-function updateState(key: string, draftKey: string | undefined, update: (state: AttachmentState) => AttachmentState): void {
+function updateState(key: string, draftKey: string | undefined, update: (state: AttachmentState) => AttachmentState, requireSave = false): void {
   const previous = currentState(key, draftKey);
   const state = update(previous);
   if (draftKey && state.attachments !== previous.attachments) {
     const saved = readDraft(draftKey, { attachments: [] as Attachment[] });
-    writeDraft(draftKey, { ...saved, attachments: state.attachments });
+    if (!writeDraft(draftKey, { ...saved, attachments: state.attachments }) && requireSave) throw new Error("The draft’s attachments couldn’t be saved on this device.");
   }
   drafts.set(key, state);
   for (const listener of listeners.get(key) ?? []) listener();
@@ -119,10 +119,15 @@ export function draftAttachments(draftKey: string | undefined, paths: readonly s
 }
 
 /** Gives a failed send's attachments back to its draft, ahead of any added since. */
-export function restoreDraftAttachments(draftKey: string | undefined, attachments: readonly Attachment[]): void {
+export function restoreDraftAttachments(draftKey: string | undefined, attachments: readonly Attachment[], requireSave = false): void {
   if (!draftKey || !attachments.length) return;
-  updateState(`draft:${draftKey}`, draftKey, (state) => {
-    const kept = state.attachments.filter((attachment) => !attachments.some((back) => back.path === attachment.path));
-    return { ...state, attachments: [...attachments, ...kept] };
-  });
+  updateState(
+    `draft:${draftKey}`,
+    draftKey,
+    (state) => {
+      const kept = state.attachments.filter((attachment) => !attachments.some((back) => back.path === attachment.path));
+      return { ...state, attachments: [...attachments, ...kept] };
+    },
+    requireSave,
+  );
 }

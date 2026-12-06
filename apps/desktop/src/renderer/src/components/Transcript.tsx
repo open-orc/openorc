@@ -1,9 +1,11 @@
 import { Fragment, lazy, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type ComponentProps, type RefObject } from "react";
 import { useVisited } from "../lib/use-visited";
+import { useTail } from "./transcript-tail";
 import { harnessCatalog, type ActivityRecovery } from "@openorc/protocol";
 import { WorkMessage, WorkAgent, ChevronDown, ChevronRight, Lightbulb } from "./icons";
 import { WorkingMark } from "./StateMark";
 import {
+  lastRecordedTurn,
   workTurns,
   type Block,
   type RunTranscript,
@@ -100,19 +102,16 @@ export function Transcript({
   const contentRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastScrollTop = useRef(0);
+  const tail = useTail(parentRef, pinned, lastScrollTop);
   /** The first turn in view, how far below the top it sat, and the scroll position then. */
   const anchor = useRef<Anchor | null>(null);
   const firstTurn = useRef<string | undefined>(undefined);
   const olderRef = useRef<HTMLDivElement>(null);
-  // Opening a conversation waits, unseen, until its newest turns fill the view or nothing older is left, so they
-  // first appear at the bottom where they belong instead of sliding down as earlier turns arrive above them.
-  const [filledKey, setFilledKey] = useState<string | null>(null);
-  const waiting = hasOlder && filledKey !== scrollKey;
-  const showFilled = useRef(() => {});
-  showFilled.current = () => {
-    const el = parentRef.current;
-    if (el && waiting && el.scrollHeight > el.clientHeight) setFilledKey(scrollKey);
-  };
+  const { waiting, showFilled, fill } = useFillWait(parentRef, hasOlder, scrollKey);
+  // Once the conversation has filled and drawn, new blocks arrive and the tail glides to them; until then both jump.
+  const filled = useArrivals(waiting, scrollKey);
+  const follow = useRef(() => {});
+  follow.current = () => (filled ? tail.glide() : tail.jump());
   useEffect(() => {
     const el = parentRef.current;
     if (!el) return;
@@ -154,7 +153,7 @@ export function Transcript({
     // Child task cards keep streaming after the parent turn ends. Observe their
     // layout too, including wrapping when the window or composer changes size.
     const observer = new ResizeObserver(() => {
-      if (pinned.current) scrollToTail(el, lastScrollTop);
+      if (pinned.current) follow.current();
       showFilled.current();
     });
     observer.observe(el, { box: "border-box" });
@@ -167,7 +166,7 @@ export function Transcript({
       el.removeEventListener("keydown", onKeyDown);
       observer.disconnect();
     };
-  }, []);
+  }, [showFilled]);
 
   // Follow the tail only while pinned to it; scrolling up hands the transcript to the reader. When older turns load
   // above, the browser keeps the reader's place, except at the very top where it does not; there the turn they were
@@ -188,13 +187,17 @@ export function Transcript({
     lastScrollTop.current = el.scrollTop;
     anchor.current = firstTurnInView(el);
     showFilled.current();
-  }, [run.blocks]);
+  }, [run.blocks, showFilled]);
 
   useLoadOlder(parentRef, olderRef, { hasOlder, blocks: run.blocks, onLoadOlder });
+  // A conversation opens at its newest turn; a message sent in it follows there.
+  const opened = useRef<string | null>(null);
   useLayoutEffect(() => {
     pinned.current = true;
-    if (parentRef.current) scrollToTail(parentRef.current, lastScrollTop);
-  }, [scrollKey, followKey]);
+    if (opened.current === scrollKey) return follow.current();
+    opened.current = scrollKey;
+    tail.jump();
+  }, [scrollKey, followKey, tail]);
   // After the tail, so a conversation opened at a message goes to it instead.
   useMessageReveal(parentRef, contentRef, {
     reveal,
@@ -204,19 +207,14 @@ export function Transcript({
       pinned.current = false;
       lastScrollTop.current = el.scrollTop;
       anchor.current = firstTurnInView(el);
-      setFilledKey(scrollKey);
+      fill();
     },
   });
-  // Loading that stalls must not keep the conversation hidden; after a moment it shows what it has.
-  useEffect(() => {
-    const timer = setTimeout(() => setFilledKey(scrollKey), 1500);
-    return () => clearTimeout(timer);
-  }, [scrollKey]);
-  const arrivals = useArrivals(waiting, scrollKey) && (working || run.live);
+  const arrivals = filled && (working || run.live);
 
   return (
     <ThreadMedia scopeKey={scrollKey} {...media} mentionNames={mentionNames}>
-      <div ref={parentRef} data-transcript data-arrivals={arrivals || undefined} className={cn("h-full overflow-y-auto", waiting && "invisible")}>
+      <div ref={parentRef} data-transcript data-filled={filled || undefined} data-arrivals={arrivals || undefined} className={cn("h-full overflow-y-auto", waiting && "invisible")}>
         <div ref={contentRef} className="max-w-chat mx-auto px-6 py-5">
           {hasOlder ? <div ref={olderRef} aria-hidden /> : null}
           {children ?? <ConversationBody runId={run.runId} blocks={run.blocks} live={working || run.turnOpen} onFork={onFork} trailing={trailing} reveal={reveal} />}
@@ -228,6 +226,27 @@ export function Transcript({
 }
 
 type Anchor = { id: string; offset: number; scrollTop: number };
+
+/**
+ * Opening a conversation waits, unseen, until its newest turns fill the view or nothing older is left, so they first
+ * appear at the bottom where they belong instead of sliding down as earlier turns arrive above them. Loading that
+ * stalls must not keep the conversation hidden; after a moment it shows what it has.
+ */
+function useFillWait(parentRef: RefObject<HTMLElement | null>, hasOlder: boolean, scrollKey: string) {
+  const [filledKey, setFilledKey] = useState<string | null>(null);
+  const waiting = hasOlder && filledKey !== scrollKey;
+  const fill = () => setFilledKey(scrollKey);
+  const showFilled = useRef(() => {});
+  showFilled.current = () => {
+    const el = parentRef.current;
+    if (el && waiting && el.scrollHeight > el.clientHeight) fill();
+  };
+  useEffect(() => {
+    const timer = setTimeout(() => setFilledKey(scrollKey), 1500);
+    return () => clearTimeout(timer);
+  }, [scrollKey]);
+  return { waiting, showFilled, fill };
+}
 
 /** Older turns load a screen before the reader reaches them, and keep loading while the top stays in reach. */
 function useLoadOlder(
@@ -255,12 +274,6 @@ function useLoadOlder(
   useEffect(() => {
     if (hasOlder && olderInView.current) loadOlder.current?.();
   }, [blocks, hasOlder]);
-}
-
-/** Shows the newest turn, and remembers where so the scroll event this causes is not taken for the reader leaving. */
-function scrollToTail(el: HTMLElement, lastScrollTop: RefObject<number>) {
-  el.scrollTop = el.scrollHeight;
-  lastScrollTop.current = el.scrollTop;
 }
 
 /** The first turn whose bottom is below the top of the scroller, found by halving since turns are in order. */
@@ -407,7 +420,9 @@ export function WorkTranscript({ blocks, live = false, onFork, reveal, ...props 
   const voiced = useVoicedTurns(turns, props.runId, props.author);
   const topNotes = useTopNotes();
   // A message sent while a call runs is read once that call ends: until then the newest turn has nothing of its own.
-  const carried = useMemo(() => (live ? turns.slice(0, -1).flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done)) : []), [live, turns]);
+  const liveId = live ? lastRecordedTurn(turns) : undefined;
+  const liveIndex = liveId ? turns.findIndex((turn) => turn.id === liveId) : -1;
+  const carried = useMemo(() => turns.slice(0, Math.max(0, liveIndex)).flatMap((turn) => turn.blocks.filter((block) => block.kind === "tool" && !block.done)), [turns, liveIndex]);
   // A fork carries the conversation and its session up to now, never from an earlier message, so it is offered only at the
   // latest message. While Claude works, both stop at the message that started its turn; other agents fork between turns.
   const forkTurn = onFork ? turns.findLastIndex((turn) => turn.blocks.some((block) => block.kind === "message" && block.role === "user")) : -1;
@@ -424,8 +439,8 @@ export function WorkTranscript({ blocks, live = false, onFork, reveal, ...props 
             reveal={reveal && turn.blocks.some((block) => block.id === reveal.messageId) ? reveal : undefined}
             blocks={turn.blocks}
             voiced={voiced[index]}
-            live={live && index === turns.length - 1}
-            carried={index === turns.length - 1 ? carried : undefined}
+            live={turn.id === liveId}
+            carried={turn.id === liveId ? carried : undefined}
           />
           {rewound.after(turn.blocks)}
         </Fragment>
@@ -597,6 +612,7 @@ export function TranscriptContents({
           <div
             key={item.block.id}
             data-message={item.block.kind === "message" ? item.block.id : undefined}
+            data-sending={(item.block.kind === "message" && item.block.pending) || undefined}
             className={cn("transcript-block", isCompact(item.block) && compact(items[i - 1]) ? "mt-0" : "mt-3")}
           >
             <BlockView block={item.block} runId={runId} onFork={onFork} taskCards={taskCards} toolDetails={toolDetails} actions={replyActions} />
@@ -661,7 +677,9 @@ export const BlockView = memo(function BlockView({
   switch (block.kind) {
     case "message":
       if (block.role === "user")
-        return block.text || block.attachments?.length ? <UserMessage id={block.id} runId={block.runId} text={block.text} at={block.at} attachments={block.attachments} onFork={onFork} /> : null;
+        return block.text || block.attachments?.length ? (
+          <UserMessage id={block.id} runId={block.runId} text={block.text} at={block.at} attachments={block.attachments} onFork={onFork} failed={block.failed} />
+        ) : null;
       if (block.role === "system")
         return (
           <div>
