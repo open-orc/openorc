@@ -19,7 +19,21 @@ On macOS the same page lists what the system must allow, Accessibility and Scree
 | `do`         | `steps`, optional `expect`, `app`, `window`              | Each step's outcome, whether the expected text was seen, and what changed in the window.     |
 | `screenshot` | optional `app`, `window`                                 | A picture of the app's window, or of the screen.                                             |
 
-`look` returns only what can be acted on unless `all` asks for plain text too. `find` searches the window, `under` reads one part of it, and `menu` reads the app's menu commands.
+Every `look` requires `app`. The following combinations select where to read or search.
+
+| Selectors in addition to `app`               | Without `find`                                      | With `find`                              |
+| -------------------------------------------- | --------------------------------------------------- | ---------------------------------------- |
+| None                                         | Read the default window.                            | Search that window.                      |
+| `window`                                     | Read the named window.                              | Search that window.                      |
+| `under`                                      | Read the ref's subtree.                             | Search that subtree.                     |
+| `window` and `under`                         | Read the subtree if the ref belongs to that window. | Search it with the same ownership check. |
+| `menu`                                       | Read the app's menubar.                             | Search the menubar.                      |
+| `menu` and `under`                           | Read the subtree of a verified menubar ref.         | Search that subtree.                     |
+| `menu` and `window`, with or without `under` | Refused. Choose the app's menubar or a window.      | Same refusal.                            |
+
+For every read, `all: true` includes plain text and labels alongside controls. Searches already include matching text and labels with either value of `all`. Both boolean flags default to false.
+
+A ref must belong to the requested app. To get a verified menubar ref, read or search with `menu: true`. Refs returned from that menu subtree also qualify. If the conversation can no longer verify the ref, read the menubar again.
 
 `do` runs up to 20 steps in order and stops at the first one that fails:
 
@@ -45,10 +59,10 @@ On macOS the same page lists what the system must allow, Accessibility and Scree
 Every `do` result is evidence, not a claim:
 
 - Each step says **done**, **sent, not confirmed**, or why it failed.
-- `expect` names text that should be on screen once the steps worked. The result says whether it was seen within 3 seconds.
+- `expect` names text that should be on screen once the steps worked. The result says whether it was seen within 3 seconds and whether this conversation also saw it on its last read of that window.
 - The window is read again and compared with the last read. It is the window the steps' refs are in; `app` and `window` name it when no step does. The result lists the lines that are new and the lines that are gone, or says that nothing changed.
 
-A ref stays good until its control changes. An agent that uses an old one is told to look again.
+Each conversation runs one command at a time. It keeps refs from its last 40 looks and outlines of its eight most recently read windows. OpenOrc keeps the 32 most recently used idle conversations. When a control changes or its ref expires, the agent is told to look again.
 
 ## Working in the background
 
@@ -64,4 +78,4 @@ An agent uses the tool only during an active turn of its own conversation. What 
 
 ## What runs on your computer
 
-OpenOrc carries [agent-desktop](https://github.com/vercel-labs/agent-desktop) for macOS, Windows and Linux and runs it from the app's main process, one session for each conversation, ended after five quiet minutes. Its record of the windows it read is kept in OpenOrc's data folder and removed when the session ends. When OpenOrc runs inside a WSL distribution, the engine still runs on Windows, where the desktop is.
+OpenOrc carries [agent-desktop](https://github.com/vercel-labs/agent-desktop) for macOS, Windows and Linux and runs it from the app's main process, one session for each conversation, ended after five quiet minutes. Its record of the windows it read is kept in OpenOrc's data folder and removed when the session ends. On startup, OpenOrc removes any sessions left by a quit or crash before a conversation can use the computer. When OpenOrc runs inside a WSL distribution, the engine still runs on Windows, where the desktop is.
