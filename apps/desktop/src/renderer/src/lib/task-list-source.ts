@@ -23,7 +23,7 @@ export function useTaskProjects(scope: TaskOnlineScope | null) {
 
 /** The cloud's reads behind the list, with no ID guessing or local persistence of online records. */
 function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf) {
-  const { scope, availability } = useTaskOnlineScope();
+  const { scope, availability, status } = useTaskOnlineScope();
   const projects = useTaskProjects(scope);
   const selected = projects.data?.find((project) => project.key === projectId);
   const input = {
@@ -42,12 +42,12 @@ function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shel
     refetchOnWindowFocus: true,
     refetchInterval: (query) => taskRefreshInterval(query.state.data),
   });
-  return { scope, availability, projects, online, enabled };
+  return { scope, availability, availabilityLoading: status.isLoading, projects, online, enabled };
 }
 
 /** The current space's tasks on OpenOrc Cloud as the list shows them, and whether they are still being read or failed. */
 function useCloudTaskRows(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf) {
-  const { scope, availability, projects, online, enabled } = useOnlineTaskList(projectId, assignedToMe, shelf);
+  const { scope, availability, availabilityLoading, projects, online, enabled } = useOnlineTaskList(projectId, assignedToMe, shelf);
   const presentations = useSpaceProjects();
   const reads = scope ? [projects, ...(enabled ? [online] : [])] : [];
   return {
@@ -55,7 +55,7 @@ function useCloudTaskRows(projectId: string | null, assignedToMe: boolean, shelf
     availability,
     rows: onlineRecords(scope && enabled && !online.error ? scope : null, online.data, projects.data, presentations.data),
     error: reads.find((read) => read.error)?.error ?? null,
-    loading: reads.some((read) => read.isLoading),
+    loading: availabilityLoading || reads.some((read) => read.isLoading),
     refetch: () => Promise.all(reads.map((read) => read.refetch())),
   };
 }

@@ -204,6 +204,16 @@ function enterPersonal(cloud: () => Promise<unknown> = async () => ({ accessRevi
   });
 }
 
+function holdTaskRead(held: "tasks.online.state" | "tasks.online.list") {
+  const reply = vi.mocked(core.call).getMockImplementation()!;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  vi.mocked(core.call).mockImplementation(async (method, params) => {
+    if (method === held) await promise;
+    return reply(method, params);
+  });
+  return resolve;
+}
+
 it("lists the person's own Personal cloud tasks beside this Mac's, with no assignment, and opens one with no assignee", async () => {
   enterPersonal();
   const list = render(wrap(<TaskListView onNewTask={() => {}} />));
@@ -222,10 +232,14 @@ it("shows this Mac's tasks without waiting for the cloud's, and says so beside t
   let fail!: (error: Error) => void;
   let cloud = () => new Promise<unknown>((_resolve, reject) => (fail = reject));
   enterPersonal(() => cloud());
+  const releaseAvailability = holdTaskRead("tasks.online.state");
   render(wrap(<TaskListView onNewTask={() => {}} />));
-  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
   expect(await screen.findByText("Tidy the README")).toBeTruthy();
   expect(screen.queryByLabelText("Loading tasks")).toBeNull();
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+  releaseAvailability();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.anything()));
+  expect(screen.getByText("Tidy the README")).toBeTruthy();
   fail(new Error("Out of reach"));
   expect((await screen.findByRole("alert")).textContent).toContain("Cloud tasks couldn’t load.");
   expect(screen.getByText("Tidy the README")).toBeTruthy();
@@ -233,6 +247,28 @@ it("shows this Mac's tasks without waiting for the cloud's, and says so beside t
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Draft the launch post")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["Personal", "organization"])("keeps an empty local list loading until %s cloud availability and the task list both answer", async (space) => {
+  if (space === "Personal") enterPersonal(undefined, []);
+  queryClient.setQueryData(["tasks.list", { spaceId: navigation.current }], []);
+  const releaseAvailability = holdTaskRead("tasks.online.state");
+  const releaseList = holdTaskRead("tasks.online.list");
+  render(wrap(<TaskListView onNewTask={() => {}} />));
+
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.state", { spaceId: navigation.current }));
+  expect(core.call).not.toHaveBeenCalledWith("tasks.online.list", expect.anything());
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseAvailability();
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("tasks.online.list", expect.objectContaining({ spaceId: navigation.current })));
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.getByLabelText("Loading tasks")).toBeTruthy();
+
+  releaseList();
+  expect(await screen.findByText(space === "Personal" ? mine.title : task.title)).toBeTruthy();
+  expect(screen.queryByLabelText("Loading tasks")).toBeNull();
 });
 
 it("does not call a Personal list empty while the cloud's tasks are still being read", async () => {
