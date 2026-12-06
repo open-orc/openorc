@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +45,18 @@ describe("PullRequestMediaService", () => {
     expect(token).toHaveBeenCalledTimes(1);
     const [kept] = await readdir(folder);
     expect(await readFile(path.join(folder, kept!), "utf8")).toBe("png bytes");
+  });
+
+  it("names a kept file by its real path, the one the file viewer serves, when the folder is behind a link", async () => {
+    const real = await mkdtemp(path.join(tmpdir(), "pull-media-"));
+    const linked = `${real}-linked`;
+    folders.push(real, linked);
+    await symlink(real, linked);
+    const service = new PullRequestMediaService({ folder: linked, token: async () => "gho_secret", fetch: async () => png(), viewerUrl: (file) => file as SignedFileUrl });
+    const fetched = await service.get({ projectId: "p", url: ATTACHMENT });
+    const kept = await service.get({ projectId: "p", url: ATTACHMENT });
+    expect(path.dirname(fetched.url)).toBe(await realpath(real));
+    expect(kept).toEqual(fetched);
   });
 
   it("says a film is a video", async () => {
