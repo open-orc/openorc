@@ -119,6 +119,12 @@ function useNotesOnScreen(rows: Row[], listRef: RefObject<LegendListRef | null>,
 /** How near the end still counts as reading the newest turn. */
 const AT_END = 24;
 
+/**
+ * How far from the end, in screens, the list keeps the end while the reader follows. LegendList's own tenth of a screen
+ * lets a code block or table that lands at once, taller than that with the keyboard up, leave the reader behind.
+ */
+export const FOLLOW_REACH = 10;
+
 function RowView({ row }: { row: Row }): ReactElement | null {
   switch (row.kind) {
     case "prompt":
@@ -334,14 +340,15 @@ export function Transcript({
   };
   useOlderPages(rows, { hasOlder, filled, loadOlder }, listRef, nearStart);
   useMentionOpening(mention, rows, filled, listRef, onFollow);
+  const still = useReducedMotion();
   const sent = useRef(followKey);
   useEffect(() => {
     if (sent.current === followKey) return;
     sent.current = followKey;
     touching.current = false;
     onFollow(true);
-    void listRef.current?.scrollToEnd({ animated: false });
-  }, [followKey, onFollow, listRef]);
+    void listRef.current?.scrollToEnd({ animated: !still });
+  }, [followKey, onFollow, listRef, still]);
 
   const loaded = useEndAcrossWidths(following, listRef, place);
 
@@ -414,7 +421,9 @@ const RowList = memo(function RowList({ rows, arrivals, hasOlder, filled, follow
       drawDistance={600}
       initialScrollAtEnd
       alignItemsAtEnd
+      // At once: LegendList's animated keeping shows the list's top for a moment when a new run's first rows land.
       maintainScrollAtEnd={following ? { animated: false } : false}
+      maintainScrollAtEndThreshold={following ? FOLLOW_REACH : undefined}
       maintainVisibleContentPosition={{ data: true }}
       onStartReached={hasOlder ? loadOlder : undefined}
       onStartReachedThreshold={1}

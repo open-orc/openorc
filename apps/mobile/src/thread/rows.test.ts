@@ -396,8 +396,8 @@ describe("transcriptRows", () => {
       { type: "turn.completed", turnId: "t2", status: "cancelled", durationMs: 26_000 },
     );
     const rows = transcriptRows(run.blocks, activity(run), "r", emptyRowMemo());
-    expect(outline(rows).slice(4)).toEqual(["prompt:ask-2", "prompt:steer", "reply:reply-2:0", "end:r:1/ask-2", "presence"]);
-    expect(rows.find((row) => row.key === "end:r:1/ask-2")).toMatchObject({ outcome: "cancelled", durationMs: 26_000, text: "Sentence one. Sentence two." });
+    expect(outline(rows).slice(4)).toEqual(["prompt:ask-2", "prompt:steer", "reply:reply-2:0", "end:prompt/ask-2", "presence"]);
+    expect(rows.find((row) => row.key === "end:prompt/ask-2")).toMatchObject({ outcome: "cancelled", durationMs: 26_000, text: "Sentence one. Sentence two." });
   });
 
   it("sets a turn that answers a prompt sent as a turn of its own 28 below it, as the desktop does", () => {

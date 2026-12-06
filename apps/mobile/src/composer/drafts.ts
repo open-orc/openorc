@@ -45,7 +45,7 @@ export function addToDraft(threadId: string, words: string): void {
 
 /**
  * What the person is writing in a thread, kept on the phone per Mac and thread as they type, so leaving the thread or
- * the app keeps it. A send empties it at once; a send the Mac refuses puts back what it took.
+ * the app keeps it. A send empties it at once; Edit on a message that did not go, or one the queue refused, puts back what it took.
  */
 export function useDraft(threadId: string): [Draft, (update: (draft: Draft) => Draft) => void] {
   const [draft, setDraft] = useState(() => read(threadId));

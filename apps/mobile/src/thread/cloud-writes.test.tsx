@@ -56,6 +56,7 @@ const together = (facts: Partial<ThreadCollaboration>): ThreadCollaboration => (
 const runId = "hosted:t1";
 const input = (state: ThreadCollaboration): ComposerInput => ({
   threadId: "t1",
+  queued: [],
   request: {
     target: { kind: "thread", threadId: "t1" },
     working: true,
@@ -172,7 +173,7 @@ it("sends a waiting message now into the running turn it saw, in a cloud thread 
   const queued = [{ id: "q1", text: "And the footer too", attachments: [], queuedAt: 1 }];
   render(
     <TogetherContext.Provider value={together({})}>
-      <ThreadQueue thread={thread} queued={queued} canSteer typing={false} onSent={() => undefined} />
+      <ThreadQueue thread={thread} queued={queued} arriving={false} canSteer typing={false} onSent={() => undefined} />
     </TogetherContext.Provider>,
     { wrapper: mac.phone!.wrapper },
   );

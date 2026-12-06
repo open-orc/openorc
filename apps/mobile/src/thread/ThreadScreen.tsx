@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { conversationActivity, processFit, threadWriteBlock, type SubmitRequest } from "@openorc/client";
+import { conversationActivity, processFit, threadWriteBlock, useOutgoing, withOutgoing, type SubmitRequest } from "@openorc/client";
 import { isSubagentThread, placeOf, type OrclingChatSummary, type Run, type ThreadCollaboration, type ThreadSummary } from "@openorc/protocol";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -10,6 +10,7 @@ import { client, useLinkState, useRpc } from "../client";
 import { useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
+import { outbox, OutboxKey } from "../composer/outbox";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useOwnCloud } from "../cloud/use-own-cloud";
 import { useCoverHome } from "../home/home-cover";
@@ -87,7 +88,10 @@ function LoadFailed({ retry }: { retry: () => void }) {
  * composer hear only when the conversation starts or stops being busy.
  */
 function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActivity, composerInset, listRef, followKey }: PaneProps) {
-  const { merged, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
+  const { merged: recorded, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
+  // This phone's messages on their way show after what the Mac recorded, until its copy takes their place.
+  const outgoing = useOutgoing(outbox, threadId);
+  const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
   const waiting = useWaitingApprovals(threadId, shown);
   const notes = useThreadNotes(thread);
   const seeNotes = useNoteReading(threadId);
@@ -278,19 +282,21 @@ export function ThreadScreen() {
       <ConversationHeader chat={chat} title={thread ? () => <ThreadTitle thread={thread} onRename={actions.rename} /> : null} menu={menu} />
       <ThreadProviders contexts={contexts}>
         {thread ? (
-          <ConversationPane
-            chat={chat}
-            threadId={id}
-            thread={thread}
-            runs={runs}
-            loading={runsQuery.isLoading}
-            failed={Boolean(runsQuery.error)}
-            retry={() => void runsQuery.refetch()}
-            onActivity={setActivity}
-            composerInset={room.composerInset}
-            listRef={room.listRef}
-            followKey={room.sends}
-          />
+          <OutboxKey.Provider value={id}>
+            <ConversationPane
+              chat={chat}
+              threadId={id}
+              thread={thread}
+              runs={runs}
+              loading={runsQuery.isLoading}
+              failed={Boolean(runsQuery.error)}
+              retry={() => void runsQuery.refetch()}
+              onActivity={setActivity}
+              composerInset={room.composerInset}
+              listRef={room.listRef}
+              followKey={room.sends}
+            />
+          </OutboxKey.Provider>
         ) : (
           <View className="flex-1 items-center justify-center">{threadQuery.isLoading ? <WorkingMark /> : <Text className="text-ink-4">Thread not found</Text>}</View>
         )}

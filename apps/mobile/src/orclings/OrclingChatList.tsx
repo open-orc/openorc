@@ -11,6 +11,7 @@ import { VisualizationRow } from "../thread/VisualizationRow";
 import { ImageTile } from "../thread/images";
 import { Markdown } from "../thread/Markdown";
 import { Prompt } from "../thread/messages";
+import { FOLLOW_REACH } from "../thread/Transcript";
 import { replySegments } from "../thread/reply-images";
 import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
@@ -246,13 +247,14 @@ export function OrclingChatList({ chat, blocks, typing, runId, hasOlder, loadOld
     const state = listRef.current?.getState();
     if (hasOlder && state && state.contentLength <= state.scrollLength) loadOlder();
   }, [items, hasOlder, loadOlder, listRef]);
+  const still = useReducedMotion();
   const sent = useRef(followKey);
   useEffect(() => {
     if (sent.current === followKey) return;
     sent.current = followKey;
     setFollowing(true);
-    void listRef.current?.scrollToEnd({ animated: false });
-  }, [followKey, listRef]);
+    void listRef.current?.scrollToEnd({ animated: !still });
+  }, [followKey, listRef, still]);
   const onScroll = useCallback(({ nativeEvent }: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number } } }) => {
     const { contentOffset, layoutMeasurement, contentSize } = nativeEvent;
     setFollowing(contentOffset.y + layoutMeasurement.height >= contentSize.height - AT_END);
@@ -277,6 +279,7 @@ export function OrclingChatList({ chat, blocks, typing, runId, hasOlder, loadOld
       initialScrollAtEnd
       alignItemsAtEnd
       maintainScrollAtEnd={following ? { animated: false } : false}
+      maintainScrollAtEndThreshold={following ? FOLLOW_REACH : undefined}
       maintainVisibleContentPosition={{ data: true }}
       onStartReached={hasOlder ? loadOlder : undefined}
       onStartReachedThreshold={1}

@@ -1,10 +1,11 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { conversationActivity } from "@openorc/client";
+import { conversationActivity, useOutgoing, withOutgoing } from "@openorc/client";
 import type { OrclingChatSummary, Run, ThreadSummary } from "@openorc/protocol";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useMemo, type RefObject } from "react";
 import { View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { client } from "../client";
+import { outbox } from "../composer/outbox";
 import { WorkingMark } from "../ui/StateMark";
 import { Text } from "../ui/Text";
 import { OrclingChatList } from "./OrclingChatList";
@@ -35,7 +36,9 @@ export function OrclingChatPane({
   listRef: RefObject<LegendListRef | null>;
   followKey: number;
 }) {
-  const { merged, liveTranscript, hasOlder, loadOlder } = client.useConversationTranscript({ runs, threadId: thread.id });
+  const { merged: recorded, liveTranscript, hasOlder, loadOlder } = client.useConversationTranscript({ runs, threadId: thread.id });
+  const outgoing = useOutgoing(outbox, thread.id);
+  const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
   const { live, working, generatingImage } = conversationActivity({ thread, activeRun: runs.at(-1), liveTranscript, compacting: false });
   useEffect(() => onActivity({ live, working, generatingImage }), [live, working, generatingImage, onActivity]);
   const blocks = merged?.blocks;
@@ -56,7 +59,8 @@ export function OrclingChatPane({
     <OrclingChatList
       chat={chat}
       blocks={blocks}
-      typing={Boolean(working || merged.turnOpen)}
+      // It reads a message the moment it is sent, as the Mac's chat shows it.
+      typing={Boolean(working || merged.turnOpen || blocks.some((block) => block.kind === "message" && block.pending && block.failed === undefined))}
       runId={merged.runId}
       hasOlder={hasOlder}
       loadOlder={loadOlder}

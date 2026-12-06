@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FakeMac } from "../test-fixtures/fake-mac";
 import { felt } from "../test-fixtures/haptics";
 import { KEYBOARD_LEFTOVER_MS } from "./keyboard-leftover";
+import { outbox } from "./outbox";
 import { useComposer, type ComposerInput } from "./use-composer";
 
 /** A Mac whose `runs.start` answers when the test says, recording each start. */
@@ -21,6 +22,7 @@ vi.mock("./use-image-attach", () => ({ useImageAttach: () => ({ uploading: 0, ch
 
 const input = (disabledReason: string | null = null): ComposerInput => ({
   threadId: "t1",
+  queued: [],
   request: {
     target: { kind: "thread", threadId: "t1" },
     working: false,
@@ -53,22 +55,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  for (const message of outbox.read("t1")) outbox.remove("t1", message.id);
 });
 
-it("empties the prompt as it sends, so what is written during the send goes once, as the next message", async () => {
+it("shows a message as sent and empties the prompt at once, so what is written meanwhile goes as the next message", async () => {
   const composer = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
   act(() => composer.result.current.setText("Run the tests"));
   act(() => composer.result.current.primary());
+  expect(outbox.read("t1").map((message) => message.text)).toEqual(["Run the tests"]);
+  expect(felt).toEqual(["success"]);
   await waitFor(() => expect(mac.starts).toHaveLength(1));
   aMomentLater();
   act(() => composer.result.current.setText(`${composer.result.current.draft.text}and the lint`));
+  expect(composer.result.current.controls.canSend).toBe(true);
   await act(async () => mac.starts[0]!.done({ id: "r1", threadId: "t1" }));
-  await waitFor(() => expect(composer.result.current.sending).toBe(false));
   expect(composer.result.current.draft.text).toBe("and the lint");
   act(() => composer.result.current.primary());
   await waitFor(() => expect(mac.starts).toHaveLength(2));
   expect(mac.starts.map((start) => start.text)).toEqual(["Run the tests", "and the lint"]);
-  expect(felt).toEqual(["success"]);
 });
 
 it("keeps out the autocorrection iOS lands in the emptied prompt as it sends, but not what is typed next", async () => {
@@ -93,7 +97,7 @@ it("takes a word the reader puts in a moment after the send, such as a suggestio
   expect(composer.result.current.draft.text).toBe("Thanks");
 });
 
-it("puts back what a failed send took, ahead of anything written since, and says why", async () => {
+it("keeps a message that did not go where it shows, and Edit puts it back ahead of anything written since", async () => {
   const composer = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
   act(() => composer.result.current.setText("Run the tests"));
   act(() => composer.result.current.primary());
@@ -101,10 +105,12 @@ it("puts back what a failed send took, ahead of anything written since, and says
   aMomentLater();
   act(() => composer.result.current.setText("and the lint"));
   await act(async () => mac.starts[0]!.fail(new Error("The Mac went away.")));
-  await waitFor(() => expect(composer.result.current.sending).toBe(false));
+  const [failed] = outbox.read("t1");
+  expect(failed).toMatchObject({ text: "Run the tests", error: "The Mac went away." });
+  expect(composer.result.current.draft.text).toBe("and the lint");
+  act(() => outbox.edit("t1", failed!.id));
   expect(composer.result.current.draft.text).toBe("Run the tests\nand the lint");
-  expect(composer.result.current.error).toBe("The Mac went away.");
-  expect(felt).toEqual(["error"]);
+  expect(outbox.read("t1")).toEqual([]);
 });
 
 it("sends once for two quick taps, and keeps no saved draft of what went", async () => {
