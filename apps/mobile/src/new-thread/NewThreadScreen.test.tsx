@@ -40,7 +40,10 @@ vi.mock("../client", async () => {
   // `asleep`: the Mac does not answer, as when it sleeps.
   return { ...mac.phone.module, useLinkState: () => (mac.asleep ? { kind: "waiting", mac: { id: "mac-1", name: "Studio" }, why: "timeout", retryAt: null } : connected()) };
 });
-vi.mock("react-native-keyboard-controller", () => ({ useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }) }));
+vi.mock("react-native-keyboard-controller", () => ({
+  useReanimatedKeyboardAnimation: () => ({ height: { value: 0 }, progress: { value: 0 } }),
+  useKeyboardState: <T,>(select: (state: { isVisible: boolean }) => T) => select({ isVisible: keyboard.up }),
+}));
 vi.mock("expo-router", () => ({
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   useLocalSearchParams: () => ({ projectId: "openorc", composerId: "new-thread" }),
@@ -53,6 +56,7 @@ beforeEach(() => {
   mac.phone!.saved.clear();
   mac.phone!.module.queryClient.clear();
   mac.start.mockReset();
+  keyboard.up = false;
   mac.focused = true;
   mac.asleep = false;
   Object.assign(mac.git, { openorc: "ready", notes: "none", later: "none" });
@@ -85,6 +89,36 @@ async function openAndWrite(prompt: string) {
   act(() => (nativeProps.get(screen.getByLabelText("Message"))!.onChangeText as (text: string) => void)(prompt));
   await waitFor(() => expect(button("Start").getAttribute("aria-disabled")).toBe("false"));
 }
+
+it("opens Home with a resting composer and keeps Home behind a new thread", async () => {
+  const onEditing = vi.fn();
+  const home = { onEditing, suggestion: <span>Recent thread</span> };
+  const view = render(<NewThreadScreen home={home} />, { wrapper: mac.phone!.wrapper });
+  const input = await screen.findByLabelText("Message");
+  const field = () => nativeProps.get(input)!;
+  expect(field().autoFocus).toBe(false);
+  expect(screen.getByText("Recent thread")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
+  keyboard.up = true;
+  act(() => (field().onFocus as () => void)());
+  expect(onEditing).toHaveBeenCalledWith(true);
+  expect(screen.queryByText("Recent thread")).toBeNull();
+  expect(screen.getByRole("button", { name: /^Model,/ })).toBeTruthy();
+  act(() => (field().onChangeText as (text: string) => void)("Check the layout"));
+  await waitFor(() => expect(button("Start").getAttribute("aria-disabled")).toBe("false"));
+  // Interactive dismissal can leave the native field focused.
+  keyboard.up = false;
+  view.rerender(<NewThreadScreen home={home} />);
+  expect(onEditing).toHaveBeenLastCalledWith(false);
+  expect(screen.getByText("Recent thread")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Model,/ })).toBeNull();
+  expect(screen.getByLabelText("Message")).toBe(input);
+  expect(input.textContent).toBe("Check the layout");
+  mac.start.mockResolvedValue({ thread: { id: "new-thread" } });
+  await act(async () => fireEvent.click(button("Start")));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/thread/[id]", params: { id: "new-thread" } });
+  expect(router.replace).not.toHaveBeenCalled();
+});
 
 it("swaps itself for the started thread", async () => {
   await openAndWrite("Fix the build");
@@ -159,7 +193,7 @@ it("opens a searchable project list and restores the draft when switching back",
   expect(screen.getByLabelText("Message").textContent).toBe("Fix the build");
   await chooseProject("Workspace");
   expect(button("Project, Workspace")).toBeTruthy();
-  expect(screen.getByRole("header").textContent).toBe("What should we work on outside\u00a0a\u00a0project?");
+  expect(screen.getByRole("header").textContent).toBe("What should we work on?");
 });
 
 it("keeps the project and draft when an empty search is dismissed", async () => {
@@ -193,6 +227,7 @@ it("says why Start is dim when it is tapped, and starts nothing", async () => {
 });
 
 it("offers the project's skills as a / word is typed, and puts the one tapped into the prompt in the Bold face", async () => {
+  keyboard.up = true;
   mac.reads["skills.list"] = [
     { name: "release-notes", description: "Write release notes.", source: "project", path: "" },
     { name: "code-review", description: "Review the changes.", source: "system", path: "" },
@@ -300,7 +335,7 @@ it("holds Start in a Mac folder while the Mac is out of reach and says why on a 
   expect(mac.start.mock.calls[0]![0]).toMatchObject({ projectId: "cloud-project:h-notes", hosted: true });
 });
 
-it("shows a cloud start as the thread it is becoming, the message and Starting the thread, and gives the draft and the error back when it fails", async () => {
+it("shows a cloud start as the thread it is becoming, the message and start progress, and gives the draft and the error back when it fails", async () => {
   const personal = { id: "personal-me", kind: "personal" as const };
   mac.reads["spaces.status"] = {
     state: "ready",

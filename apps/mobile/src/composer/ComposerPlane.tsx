@@ -1,11 +1,15 @@
 import type { FileScope } from "@openorc/protocol";
-import { useState, type ReactNode } from "react";
-import { Keyboard, Text as NativeText, Pressable, TextInput, View } from "react-native";
+import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Keyboard, Text as NativeText, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { DictationKey, DictationNotice, DictationPill } from "../dictation/DictationControls";
 import { useComposerDictation } from "../dictation/use-composer-dictation";
 import { Plus } from "../generated/icons";
+import { currentLook, subscribeLook } from "../look/look";
 import { cn } from "../ui/cn";
 import { GlassPane } from "../ui/Glass";
+import { useMode } from "../ui/mode";
+import { Text } from "../ui/Text";
 import { fonts, radius } from "../generated/tokens";
 import { ComposerChips } from "./ComposerChips";
 import { ComposerImages } from "./ComposerImages";
@@ -29,8 +33,10 @@ export interface ComposerPlaneProps {
   uploading: number;
   placeholder: string;
   autoFocus?: boolean;
-  /** The prompt took or gave up the keyboard. */
-  onFocusChange?: (focused: boolean) => void;
+  /** An empty draft can still stop a running turn. */
+  canStop?: boolean;
+  activity?: string | null;
+  onEditingChange?: (editing: boolean) => void;
   onText: (text: string) => void;
   onRemoveImage: (path: string) => void;
   onAttach: () => void;
@@ -38,17 +44,15 @@ export interface ComposerPlaneProps {
   attachDimmed?: boolean;
   /** Model and mode in the bar; an Orcling's chat leaves them to the Orcling, as texting has no such controls. */
   chips?: boolean;
-  /** The bar's end: activity, then the actions, the ink pill last. */
-  children: ReactNode;
+  primaryAction: ReactNode;
+  /** Secondary actions available while editing. */
+  children?: ReactNode;
   /** In a cloud thread where the reader may post notes: `@` offers its people, and a pick tags one in the draft. */
   tagging?: Tagging | null;
   /** In a thread: how the passages the draft quotes are noted and removed. */
-  quoting?: QuoteWriters | undefined;
-  /**
-   * What the composer is made of: a thread's solid plane; New thread's, the one thing on its screen, with the
-   * desktop's wider corner (`hero`); or that as a pane of glass where New thread stands over its picture.
-   */
-  surface?: "plane" | "hero" | "glass";
+  quoting?: Pick<QuoteWriters, "onNote" | "onRemove"> | undefined;
+  /** The phone capsule, the conversation plane, or the wider New thread composer with or without a painting behind it. */
+  surface?: "plane" | "hero" | "glass" | "phone";
 }
 
 /** Tagging people in a draft: the thread whose people `@` offers, the reader it leaves out, and a pick's tag. */
@@ -83,7 +87,6 @@ function promptRuns(segments: readonly { text: string; skill?: unknown }[], tags
 }
 
 type SkillPicking = ReturnType<typeof useSkillPicker>;
-type Dictating = ReturnType<typeof useComposerDictation>;
 
 /** What opens above the plane while the prompt has the keyboard: the thread's people at an `@` word, else the skills a `/` word finds. */
 function PromptPicker({ picker, tagging, word }: { picker: SkillPicking; tagging: Tagging | null; word: ReturnType<typeof tagWordAt> }) {
@@ -99,103 +102,200 @@ function PromptPicker({ picker, tagging, word }: { picker: SkillPicking; tagging
   return word ? null : <SkillPicker matches={picker.matches} notice={picker.notice} onPick={picker.pick} />;
 }
 
-/** The plane's bar: attach, then the model and mode, on the left; the dictation key and the actions on the right. A recording takes the left side. */
-function ComposerBar({ dictation, attachDimmed, onAttach, chips, children }: { dictation: Dictating; attachDimmed: boolean; onAttach: () => void; chips: ReactNode; children: ReactNode }) {
+function AttachKey({ phone, dimmed, onPress }: { phone: boolean; dimmed: boolean; onPress: () => void }) {
   return (
-    <View className="flex-row items-center justify-between gap-2">
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Attach image"
+      hitSlop={phone ? 0 : 8}
+      onPress={() => {
+        Keyboard.dismiss();
+        onPress();
+      }}
+      className={cn("items-center justify-center rounded-full active:bg-surface-2", phone ? "size-touch" : "h-control-sm w-7")}
+    >
+      <Plus size={phone ? 23 : 16} className={cn(phone ? "text-ink" : "text-ink-4", dimmed && "opacity-40")} />
+    </Pressable>
+  );
+}
+
+type Dictation = ReturnType<typeof useComposerDictation>;
+type Surface = NonNullable<ComposerPlaneProps["surface"]>;
+
+function planeClass(surface: Surface, collapsed: boolean, glass: boolean) {
+  if (surface === "phone") return cn("rounded-[23px]", collapsed ? "justify-center px-1" : "gap-1 px-2 pb-1 pt-3");
+  return cn("gap-3.5 rounded-3xl pb-3 pl-4 pr-3 pt-3.5", surface !== "plane" && "rounded-5xl", !glass && "bg-composer-input");
+}
+
+interface PromptProps extends Pick<ComposerPlaneProps, "draft" | "onText" | "autoFocus" | "placeholder"> {
+  phone: boolean;
+  collapsed: boolean;
+  picker: SkillPicking;
+  dictation: Dictation;
+  onFocusChange: (focused: boolean) => void;
+}
+
+/** Keep a single native text field mounted as the phone composer expands, preserving its caret and dictation. */
+function PromptField({ phone, collapsed, picker, dictation, draft, autoFocus, placeholder, onText, onFocusChange }: PromptProps) {
+  const { fontScale } = useWindowDimensions();
+  const lineHeight = 22 * fontScale;
+  const hitInset = Math.max(0, (44 - lineHeight) / 2);
+  const expandedMin = phone ? 30 : undefined;
+  return (
+    <TextInput
+      ref={dictation.input}
+      multiline
+      hitSlop={collapsed ? { top: hitInset, bottom: hitInset } : undefined}
+      autoFocus={autoFocus}
+      editable={!dictation.phase}
+      onChangeText={onText}
+      selection={picker.selection}
+      onSelectionChange={({ nativeEvent }) => {
+        dictation.onSelection(nativeEvent.selection);
+        picker.onSelectionChange(nativeEvent.selection.end);
+      }}
+      onFocus={() => onFocusChange(true)}
+      onBlur={() => onFocusChange(false)}
+      placeholder={placeholder}
+      accessibilityLabel="Message"
+      className={cn("min-w-0 flex-1 p-0 text-ink", phone ? "font-native text-lg" : "font-sans text-md leading-5", phone && !collapsed && "mx-2")}
+      textAlign={collapsed && !draft.text ? "center" : "left"}
+      placeholderTextColorClassName="accent-ink-4"
+      style={{
+        maxHeight: collapsed ? lineHeight : PROMPT_MAX * fontScale,
+        minHeight: collapsed ? lineHeight : expandedMin,
+        textAlignVertical: "top",
+      }}
+    >
+      {promptRuns(picker.segments, draft.tags ?? [])}
+    </TextInput>
+  );
+}
+
+interface BarProps extends Pick<ComposerPlaneProps, "composerId" | "settings" | "chips" | "children"> {
+  phone: boolean;
+  dictation: Dictation;
+  attach: ReactNode;
+}
+
+function ComposerBar({ composerId, settings, chips, children, phone, dictation, attach }: BarProps) {
+  return (
+    <View className="flex-row items-center justify-between gap-1">
       {dictation.phase ? <DictationPill phase={dictation.phase} since={dictation.since} onFinish={dictation.toggle} onCancel={dictation.cancel} /> : null}
-      <View className={cn("min-w-0 flex-1 flex-row items-center gap-1.5", dictation.phase && "hidden")}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Attach image"
-          onPress={() => {
-            // The photo picker and the camera come up over the composer, so the keyboard goes first.
-            Keyboard.dismiss();
-            onAttach();
-          }}
-          hitSlop={8}
-          className="h-control-sm w-7 items-center justify-center rounded-full active:bg-surface-2"
-        >
-          <Plus size={16} className={cn("text-ink-4", attachDimmed && "opacity-40")} />
-        </Pressable>
-        {chips}
+      <View className={cn("min-w-0 flex-1 flex-row items-center gap-1", dictation.phase && "hidden")}>
+        {attach}
+        {chips ? <ComposerChips composerId={composerId} settings={settings} quiet={phone} /> : null}
       </View>
-      <View className="flex-row items-center gap-2.5">
-        {dictation.phase ? null : <DictationKey onPress={dictation.toggle} />}
+      <View className="flex-row items-center gap-2">
+        {dictation.phase ? null : <DictationKey phone={phone} onPress={dictation.toggle} />}
         {children}
       </View>
     </View>
   );
 }
 
-/**
- * The composer's one r20 plane, for a thread and for a new one: the draft's quotes and images, the prompt, and a bar with attach,
- * model and mode on the left and the actions on the right. While the prompt has the keyboard, a `/` word opens the
- * skill picker in a piece above it.
- */
-export function ComposerPlane({
-  composerId,
-  skillScope,
-  settings,
-  draft,
-  uploading,
-  placeholder,
-  autoFocus,
-  onFocusChange,
-  onText,
-  onRemoveImage,
-  onAttach,
-  attachDimmed = false,
-  chips = true,
-  children,
-  tagging = null,
-  quoting,
-  surface = "plane",
-}: ComposerPlaneProps) {
-  const [focused, setFocused] = useState(Boolean(autoFocus));
-  const picker = useSkillPicker({ scope: skillScope, agent: settings.choice?.agent, claudeAccountId: settings.claudeAccount?.chosen ?? settings.claudeAccountId, text: draft.text, onText });
-  const word = tagging ? tagWordAt(draft.text, picker.caret) : null;
-  const dictation = useComposerDictation({ owner: composerId, text: draft.text, onText, onCaret: picker.place });
+const paneRadius: Record<Surface, number> = { phone: 23, plane: radius["3xl"], hero: radius["5xl"], glass: radius["5xl"] };
+
+function ComposerSurface({ surface, collapsed, extras, children }: { surface: Surface; collapsed: boolean; extras: ReactNode; children: ReactNode }) {
+  const { preset } = useSyncExternalStore(subscribeLook, currentLook);
+  const dark = useMode() === "dark" && preset === "openorc";
+  const glass = dark || surface === "phone" || surface === "glass";
+  const plainTint = dark ? "writing" : undefined;
   return (
     <>
-      {focused ? <PromptPicker picker={picker} tagging={tagging} word={word} /> : null}
-      <View className={cn("gap-3.5 rounded-3xl pb-3 pl-4 pr-3 pt-3.5", surface !== "plane" && "rounded-5xl", surface !== "glass" && "bg-composer-input")}>
-        {surface === "glass" ? <GlassPane radius={radius["5xl"]} /> : null}
-        {quoting ? <ComposerQuotes quotes={draft.quotes ?? []} {...quoting} /> : null}
-        <ComposerImages images={draft.images} uploading={uploading} onRemove={onRemoveImage} />
-        <TextInput
-          ref={dictation.input}
-          multiline
-          autoFocus={autoFocus}
-          // Spoken into, the draft takes no typing: the words would land in two places at once.
-          editable={!dictation.phase}
-          onChangeText={onText}
-          selection={picker.selection}
-          onSelectionChange={(event) => {
-            dictation.onSelection(event.nativeEvent.selection);
-            picker.onSelectionChange(event.nativeEvent.selection.end);
-          }}
-          onFocus={() => {
-            setFocused(true);
-            onFocusChange?.(true);
-          }}
-          onBlur={() => {
-            setFocused(false);
-            onFocusChange?.(false);
-          }}
-          placeholder={placeholder}
-          accessibilityLabel="Message"
-          className="p-0 font-sans text-md leading-5 text-ink"
-          placeholderTextColorClassName="accent-ink-4"
-          style={{ maxHeight: PROMPT_MAX }}
-        >
-          {promptRuns(picker.segments, draft.tags ?? [])}
-        </TextInput>
-        {dictation.notice ? <DictationNotice kind={dictation.notice} /> : null}
-        <ComposerBar dictation={dictation} attachDimmed={attachDimmed} onAttach={onAttach} chips={chips ? <ComposerChips composerId={composerId} settings={settings} /> : null}>
-          {children}
-        </ComposerBar>
+      {surface === "phone" ? extras : null}
+      <View className={planeClass(surface, collapsed, glass)}>
+        {glass ? <GlassPane radius={paneRadius[surface]} tint={surface === "glass" ? "painting" : plainTint} /> : null}
+        {surface === "phone" ? null : extras}
+        {children}
       </View>
+    </>
+  );
+}
+
+function useComposerFocus(phone: boolean, { autoFocus, onEditingChange }: ComposerPlaneProps) {
+  const [focused, setFocused] = useState(Boolean(autoFocus));
+  const [noteFocused, setNoteFocused] = useState(false);
+  const keyboard = useKeyboardState((state) => state.isVisible);
+  const editing = (focused || noteFocused) && (!phone || keyboard);
+  // A composer taken away while written in, as a cloud start does, ends the writing it reported.
+  useLayoutEffect(() => {
+    onEditingChange?.(editing);
+    return () => {
+      if (editing) onEditingChange?.(false);
+    };
+  }, [editing, onEditingChange]);
+  return { editing, picking: editing && focused, setFocused, setNoteFocused };
+}
+
+/** The send key, which the phone leaves out while there is nothing to send or stop: the microphone stands alone then. */
+function primaryKey(phone: boolean, recording: boolean, { draft, uploading, canStop, activity, primaryAction }: ComposerPlaneProps) {
+  const hasPayload = Boolean(draft.text.trim() || draft.images.length || draft.quotes?.length || uploading);
+  return !phone || hasPayload || canStop || activity || recording ? primaryAction : null;
+}
+
+function DraftExtras({
+  draft,
+  uploading,
+  quoting,
+  onRemoveImage,
+  onNoteFocus,
+  children,
+}: Pick<ComposerPlaneProps, "draft" | "uploading" | "quoting" | "onRemoveImage" | "children"> & { onNoteFocus: (focused: boolean) => void }) {
+  return (
+    <>
+      {quoting ? <ComposerQuotes quotes={draft.quotes ?? []} {...quoting} onFocusChange={onNoteFocus} /> : null}
+      <ComposerImages images={draft.images} uploading={uploading} onRemove={onRemoveImage} />
+      {children}
+    </>
+  );
+}
+
+/** Shared prompt, pickers and actions for new threads and ongoing conversations. */
+export function ComposerPlane(props: ComposerPlaneProps) {
+  const { composerId, settings, draft, onText, surface = "plane", tagging = null, chips = true, attachDimmed = false, activity } = props;
+  const phone = surface === "phone";
+  const focus = useComposerFocus(phone, props);
+  const picker = useSkillPicker({ scope: props.skillScope, agent: settings.choice?.agent, claudeAccountId: settings.claudeAccount?.chosen ?? settings.claudeAccountId, text: draft.text, onText });
+  const dictation = useComposerDictation({ owner: composerId, text: draft.text, onText, onCaret: picker.place });
+  const primary = primaryKey(phone, Boolean(dictation.phase), props);
+  const collapsed = phone && !focus.editing && !dictation.phase;
+  const attach = <AttachKey phone={phone} dimmed={attachDimmed} onPress={props.onAttach} />;
+  const status = activity ? <Text className="text-sm text-ink-4">{activity}</Text> : null;
+  const extras = (
+    <DraftExtras draft={draft} uploading={props.uploading} quoting={props.quoting} onRemoveImage={props.onRemoveImage} onNoteFocus={focus.setNoteFocused}>
+      {dictation.notice ? <DictationNotice kind={dictation.notice} /> : null}
+      {collapsed ? status : null}
+    </DraftExtras>
+  );
+  return (
+    <>
+      {focus.picking ? <PromptPicker picker={picker} tagging={tagging} word={tagging ? tagWordAt(draft.text, picker.caret) : null} /> : null}
+      <ComposerSurface surface={surface} collapsed={collapsed} extras={extras}>
+        <View className={cn("flex-row items-center", collapsed && "min-h-[46px]")}>
+          {collapsed ? attach : null}
+          <PromptField
+            phone={phone}
+            collapsed={collapsed}
+            picker={picker}
+            dictation={dictation}
+            draft={draft}
+            autoFocus={props.autoFocus}
+            placeholder={props.placeholder}
+            onText={onText}
+            onFocusChange={focus.setFocused}
+          />
+          {collapsed ? <DictationKey phone onPress={dictation.toggle} /> : null}
+          {collapsed && primary ? <View className="size-touch items-center justify-center">{primary}</View> : null}
+        </View>
+        {collapsed ? null : (
+          <ComposerBar composerId={composerId} settings={settings} chips={chips} phone={phone} dictation={dictation} attach={attach}>
+            {status}
+            {props.children}
+            {primary}
+          </ComposerBar>
+        )}
+      </ComposerSurface>
     </>
   );
 }
