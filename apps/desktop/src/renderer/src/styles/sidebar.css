@@ -1050,11 +1050,16 @@ button.browser-empty:hover,
   }
   .app-shell .workspace-navigation[data-open="false"] {
     visibility: hidden;
+    transition: none;
   }
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-    /* Expose the window material beneath the overlay so page text cannot show through it. */
+    /* Reveal the material in step with the sidebar, keeping the work row painted ahead of its edge. */
+    html[data-transparent-sidebar="true"] .workspace-navigation ~ .work-row {
+      clip-path: inset(0);
+    }
     html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] ~ .work-row {
       clip-path: inset(0 0 0 var(--sidebar-overlay-width));
+      transition: clip-path var(--duration-arrive) var(--ease-out);
     }
   }
   /* Native drag regions ignore stacking and resolve in document order, so the work row's header,
