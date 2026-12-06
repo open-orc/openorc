@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import type { RpcMethod } from "@openorc/protocol";
+import type { RpcMethod, SpacesStatus } from "@openorc/protocol";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import type { FakeMac } from "../test-fixtures/fake-mac";
 import { felt } from "../test-fixtures/haptics";
 import { KEYBOARD_LEFTOVER_MS } from "./keyboard-leftover";
-import { currentPhoneScope, outbox, rememberPhoneMember, forgetPhoneMember } from "./outbox";
+import { currentPhoneScope, outbox, reconcilePhoneOutbox, rememberPhoneMember, forgetPhoneMember } from "./outbox";
 import { useComposer, type ComposerInput } from "./use-composer";
 
 /** A Mac whose `runs.start` answers when the test says, recording each start. */
@@ -299,5 +299,55 @@ it("sends through an older Mac with a session-only hosted draft and recovery", a
     expect(currentPhoneScope("t1")).not.toBe(scope);
   } finally {
     cache.clear();
+  }
+});
+
+it("keeps the older Mac’s draft across a reconnect and clears it on an account change", () => {
+  const {
+    module: { link, queryClient },
+    wrapper,
+  } = mac.phone!;
+  const connected = link.getState();
+  assert(connected.kind === "connected");
+  const state = vi.spyOn(link, "getState").mockReturnValue({ ...connected, serial: 2 });
+  const open = () => renderHook(() => useComposer(input()), { wrapper });
+  const hear = (userId: string) => {
+    const status: SpacesStatus = {
+      state: "ready",
+      reach: "live",
+      userId,
+      apiOrigin: "",
+      personalSpaceId: "personal",
+      spaces: [],
+      create: { allowed: false, reason: null },
+      invitations: [],
+      heardAt: 1,
+      error: null,
+    };
+    queryClient.setQueryData(["spaces.status", {}], status);
+    reconcilePhoneOutbox(status, mac.shown);
+  };
+  queryClient.setQueryData(["threads.get", { id: "t1" }], { owner: { brain: "hosted", reach: "live" } });
+  try {
+    hear("riley");
+    const first = open();
+    act(() => first.result.current.setText("Keep my reply while I check Settings"));
+    first.unmount();
+
+    state.mockReturnValue({ ...connected, serial: 3 });
+    hear("riley");
+    const reconnected = open();
+    expect(reconnected.result.current.draft.text).toBe("Keep my reply while I check Settings");
+    reconnected.unmount();
+
+    hear("mara");
+    const other = open();
+    expect(other.result.current.draft.text).toBe("");
+    other.unmount();
+    hear("riley");
+    expect(open().result.current.draft.text).toBe("");
+  } finally {
+    state.mockRestore();
+    queryClient.clear();
   }
 });

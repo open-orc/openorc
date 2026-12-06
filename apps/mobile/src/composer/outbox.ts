@@ -26,8 +26,7 @@ export function currentPhoneScope(threadId: string) {
   }
   if (cloud.holds && thread?.owner?.brain === "hosted") return null;
   if (thread?.owner?.brain !== "hosted") return localPhoneKey(shownMacId(), threadId);
-  const connection = link.getState();
-  return phoneScope(shownMacId(), threadId, thread?.owner, status, connection.kind === "connected" ? connection.serial : undefined);
+  return phoneScope(shownMacId(), threadId, thread.owner, status, link.getState().kind === "connected");
 }
 
 export const reconcilePhoneOutbox = (status: SpacesStatus, mac: string | null) => purge((scope) => Boolean(departed(scope, status, mac)));
@@ -61,7 +60,7 @@ function purge(matches: (scope: string) => boolean) {
   outbox.forget(matches);
 }
 
-// Previous Macs identify the link session and account, but cannot identify a durable hosted scope.
+// Drafts and unsent messages for older Macs stay in memory across reconnects.
 const sessionValues = new Map<string, string>();
 const sessionStorage = { getString: (key: string) => sessionValues.get(key), set: (key: string, value: string) => sessionValues.set(key, value), remove: (key: string) => sessionValues.delete(key) };
 export const composerStorage = (scope: string) => (scope.startsWith("session:") ? sessionStorage : storage);

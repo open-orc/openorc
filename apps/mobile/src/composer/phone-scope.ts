@@ -5,10 +5,10 @@ export const localPhoneKey = (mac: string | null, thread: string) => [mac ?? "no
 const hosted = "online:";
 
 /** An unknown cloud author never opens the Mac-and-thread draft, including one from an older phone build. */
-export function phoneScope(mac: string | null, threadId: string, owner: ThreadSummary["owner"], status?: SpacesStatus, session?: number) {
+export function phoneScope(mac: string | null, threadId: string, owner: ThreadSummary["owner"], status?: SpacesStatus, connected = false) {
   if (owner?.brain !== "hosted") return localPhoneKey(mac, threadId);
   if (status?.state !== "ready") return null;
-  if (!status.originId && !owner.member && session !== undefined) return "session:" + JSON.stringify([mac, session, status.userId, threadId]);
+  if (!status.originId && !owner.member && connected) return "session:" + JSON.stringify([mac, status.userId, threadId]);
   if (!status.originId || !owner.member || !belongs(status, owner.member.accountId, owner.member.spaceId)) return null;
   return hosted + JSON.stringify([status.originId, status.userId, owner.member.spaceId, mac, threadId]);
 }
@@ -23,7 +23,7 @@ export function senderOf(scope: string) {
 
 export function departed(scope: string, status: SpacesStatus, mac?: string | null) {
   if (scope.startsWith("session:")) {
-    const [paired, , account] = JSON.parse(scope.slice("session:".length)) as [string | null, number, string];
+    const [paired, account] = JSON.parse(scope.slice("session:".length)) as [string | null, string, string];
     return (mac === undefined || mac === paired) && (status.state === "signed-out" || (status.state === "ready" && (status.userId !== account || !!status.originId)));
   }
   if (!scope.startsWith(hosted)) return false;
