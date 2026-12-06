@@ -5,7 +5,6 @@ import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
 import { useLayout } from "../lib/layout";
 import { useWindowCorner } from "../lib/navigation-column";
 import { newPanelSession, usePanelSessions } from "../lib/panel-tabs";
-import { usePanelCloseTransition, type PanelCloseIntent } from "../lib/panel-close-transition";
 import { toolPage, usePanelWorkspace } from "../lib/panel-workspace";
 import { useWindowsControls } from "../lib/window";
 import { panelFileScope, terminalId, type PanelContext } from "./panel-tools";
@@ -101,8 +100,7 @@ export function Panel({ context }: { context: PanelContext }) {
   useFilesHost(panelFileScope(context));
   const windowsControls = useWindowsControls();
   const { scope, session, tab } = workspace;
-  const { pane, closeWithStill } = usePanelCloseTransition(open, scope);
-  const closeTab = (id: string, { ownsPanel, shouldRestoreFocus }: PanelCloseIntent) => {
+  const closeTab = (id: string) => {
     const sessions = usePanelSessions.getState();
     const { tabs } = sessions.sessions[scope] ?? newPanelSession(scope);
     const closed = tabs.find((entry) => entry.id === id);
@@ -111,29 +109,18 @@ export function Panel({ context }: { context: PanelContext }) {
     // A Terminal tab's own shell has no other tab to come back to, so it ends with its tab.
     for (const page of closed.entries) if (page.kind === "tool" && page.shell) window.openorc.terminal.kill(terminalId(context, page));
     sessions.close(scope, id);
-    const panelIsCurrent = () => ownsPanel() && useLayout.getState().panelOpen;
-    if (!panelIsCurrent()) return;
-    if (tabs.length === 1) {
-      const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
-      useLayout.getState().setPanel(false);
-      if (shouldRestoreFocus()) toggle?.focus({ preventScroll: true });
-      return;
-    }
-    if (!shouldRestoreFocus()) return;
+    if (tabs.length === 1) return useLayout.getState().setPanel(false);
     requestAnimationFrame(() => {
-      if (panelIsCurrent() && shouldRestoreFocus()) pane.current?.querySelector<HTMLButtonElement>('.panel-tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      const active = usePanelSessions.getState().sessions[scope]?.activeId;
+      if (active) document.getElementById(`panel-tab-${active}`)?.focus();
     });
   };
-  const closing = useFileTabClosing(session, {
-    close: (id) => void closeWithStill(id, session.tabs.length === 1, closeTab),
-    show: (id) => usePanelSessions.getState().select(scope, id),
-  });
+  const closing = useFileTabClosing(session, { close: closeTab, show: (id) => usePanelSessions.getState().select(scope, id) });
   const corner = useWindowCorner();
   return (
     <>
       {open && !expanded ? <ResizeHandle edge="panel" /> : null}
       <aside
-        id="work-panel"
         className="panel-shell shrink-0 h-full"
         data-open={open}
         data-side={side}
@@ -145,7 +132,7 @@ export function Panel({ context }: { context: PanelContext }) {
           if (expanded && event.key === "Escape" && !event.defaultPrevented) useLayout.getState().setPanelExpanded(false);
         }}
       >
-        <div key={scope} ref={pane} className="panel-pane h-full flex flex-col" data-plane="tile">
+        <div className="panel-pane h-full flex flex-col" data-plane="tile">
           <PanelHeader scope={scope} session={session} side={side} expanded={expanded} sidebarOpen={sidebarOpen} corner={corner} windowsControls={windowsControls} onClose={closing.requestClose} />
           <div
             id="panel-tab-content"
