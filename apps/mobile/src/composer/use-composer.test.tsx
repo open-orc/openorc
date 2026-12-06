@@ -113,6 +113,31 @@ it("keeps a message that did not go where it shows, and Edit puts it back ahead 
   expect(outbox.read("t1")).toEqual([]);
 });
 
+it("keeps a message that did not go on the phone, per Mac and thread, until Edit takes it back", async () => {
+  const composer = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
+  act(() => composer.result.current.setText("Run the tests"));
+  act(() => composer.result.current.primary());
+  await waitFor(() => expect(mac.starts).toHaveLength(1));
+  expect(mac.phone!.saved.get("unsent.mac-1.t1")).toBeUndefined();
+  await act(async () => mac.starts[0]!.fail(new Error("The Mac went away.")));
+  expect(JSON.parse(mac.phone!.saved.get("unsent.mac-1.t1")!)).toMatchObject([{ text: "Run the tests", error: "The Mac went away.", draft: { text: "Run the tests" } }]);
+  act(() => outbox.edit("t1", outbox.read("t1")[0]!.id));
+  expect(mac.phone!.saved.get("unsent.mac-1.t1")).toBeUndefined();
+});
+
+it("still shows a message that did not go after iOS ended the app, and Edit puts its draft back", () => {
+  // What the phone kept for a thread this run of the app has not opened yet.
+  const kept = { id: "user-kept", text: "Run the tests", attachments: [], at: 1, place: "conversation", queuedBefore: [], now: false, message: { text: "Run the tests", attachments: [] } };
+  mac.phone!.saved.set("unsent.mac-1.t9", JSON.stringify([{ ...kept, draft: { text: "Run the tests", images: [] }, error: "The Mac went away.", failedAt: 2 }]));
+  const reopened = { ...input(), threadId: "t9" };
+  const composer = renderHook(() => useComposer(reopened), { wrapper: mac.phone!.wrapper });
+  expect(outbox.read("t9")).toMatchObject([{ id: "user-kept", text: "Run the tests", error: "The Mac went away." }]);
+  act(() => outbox.edit("t9", "user-kept"));
+  expect(composer.result.current.draft.text).toBe("Run the tests");
+  expect(outbox.read("t9")).toEqual([]);
+  expect(mac.phone!.saved.get("unsent.mac-1.t9")).toBeUndefined();
+});
+
 it("sends once for two quick taps, and keeps no saved draft of what went", async () => {
   const composer = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
   act(() => composer.result.current.setText("Ship it"));

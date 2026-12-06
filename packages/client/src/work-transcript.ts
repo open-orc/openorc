@@ -15,14 +15,18 @@ function fromAgent(block: Block): boolean {
   return block.kind !== "status" && !(block.kind === "message" && block.role === "user");
 }
 
+/** A message from this device that did not go: no agent has it, so no turn is its own. */
+const didNotGo = (block: Block): boolean => block.kind === "message" && block.failed !== undefined;
+
 /**
- * Where a block opens a new turn: "turn" when its persisted turn differs, or when a person speaks after work that closed
- * or opened no turn, such as a compaction or a line people's actions leave; "steer" when they speak into the turn that
- * runs, so what the agent does next reads below the message.
+ * Where a block opens a new turn: "turn" when its persisted turn differs, when it follows a message that did not go,
+ * or when a person speaks after work that closed or opened no turn, such as a compaction or a line people's actions
+ * leave; "steer" when they speak into the turn that runs, so what the agent does next reads below the message.
  */
 function startsTurn(current: WorkTurn, block: Block): "turn" | "steer" | null {
   const key = current.blocks[0]?.turnKey;
   if (block.turnKey && key && block.turnKey !== key) return "turn";
+  if (current.blocks.every(didNotGo)) return "turn";
   if (block.kind !== "message" || block.role !== "user" || !current.blocks.some(fromAgent)) return null;
   return block.inTurn ? "steer" : "turn";
 }

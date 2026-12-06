@@ -32,7 +32,11 @@ export function addToConversationDraft(threadId: string, message: string, draft:
  * Only the copy here holds them until the box saves it; a box showing the thread takes them at once.
  */
 export function returnToConversationDraft(threadId: string, words: string, saved: string): void {
-  const key = conversationDraftKey(threadId);
+  returnToDraft(conversationDraftKey(threadId), words, saved);
+}
+
+/** The same for the message box that saves under `key`, as a cloud thread's does under a key of its own. */
+export function returnToDraft(key: string, words: string, saved: string): void {
   const here = readDraft(key, { text: saved });
   const text = withReturnedWords(here.text, words);
   writeDraft(key, { ...here, text });

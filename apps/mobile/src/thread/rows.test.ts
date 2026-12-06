@@ -1,4 +1,4 @@
-import { liveHeadline, workEntries } from "@openorc/client";
+import { liveHeadline, withOutgoing, workEntries, type Outgoing } from "@openorc/client";
 import { describe, expect, it } from "vitest";
 import { emptyRowMemo, endMark, fixedHeight, isNews, newestRow, transcriptRows, unsentRows, withWaitingApprovals, type Row, type TurnNames } from "./rows";
 import type { NotePlaces } from "./note-places";
@@ -601,6 +601,44 @@ describe("transcriptRows", () => {
     expect(outline(rows).filter((key) => key !== "presence")).toEqual(["prompt:ask-1", "notice:moved"]);
     expect(rows.some((row) => row.kind === "work")).toBe(false);
   });
+});
+
+it("keeps the running turn live when a message that did not go waits above the message it runs for", () => {
+  const { frame } = runStore();
+  frame(...finishedTurn);
+  const run = frame(
+    { type: "turn.started", turnId: "t2" },
+    { type: "message.completed", messageId: "ask-2", role: "user", text: "The next message, which went" },
+    { type: "tool.started", toolCallId: "ls2", name: "commandExecution", input: { command: "sleep 30" }, parentToolCallId: null },
+  );
+  // It failed after the first turn ended and before the next message was sent.
+  const failed: Outgoing<null> = {
+    id: "user-failed",
+    text: "This one did not go",
+    attachments: [],
+    at: 1_140,
+    place: "conversation",
+    queuedBefore: [],
+    now: false,
+    message: { text: "This one did not go", attachments: [] },
+    task: undefined,
+    draft: null,
+    error: "The Mac went away.",
+    failedAt: 1_150,
+  };
+  const rows = transcriptRows(withOutgoing(run, [failed])!.blocks, activity(run), "r", emptyRowMemo());
+  expect(outline(rows)).toEqual([
+    "prompt:ask-1",
+    "work:r:0/status-start",
+    "reply:reply-1:0",
+    "end:r:0/status-start",
+    "prompt:user-failed",
+    "prompt:ask-2",
+    "work:prompt/ask-2",
+    "end:prompt/ask-2",
+    "presence",
+  ]);
+  expect(rows.filter((row) => "live" in row && row.live).map((row) => row.key)).toEqual(["work:prompt/ask-2", "end:prompt/ask-2"]);
 });
 
 describe("withWaitingApprovals", () => {

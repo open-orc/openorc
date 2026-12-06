@@ -3,8 +3,9 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { QueuedMessage } from "@openorc/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import type { OutgoingMessage, SubmitPlan, SubmitRequest } from "./conversation-submit.js";
-import { createOutbox, queuedWithOutgoing, useOutbox, useOutgoing, withOutgoing } from "./outbox.js";
+import { createOutbox, queuedWithOutgoing, useOutbox, useOutgoing, withOutgoing, type Outgoing, type OutboxStore } from "./outbox.js";
 import { emptyRun, type Block, type RunTranscript } from "./transcript.js";
+import { workTurns } from "./work-transcript.js";
 
 afterEach(cleanup);
 
@@ -24,9 +25,8 @@ const request: Omit<SubmitRequest, "now"> = {
 
 type Call = { request: SubmitRequest; message: OutgoingMessage; reply: { resolve(kind: SubmitPlan["kind"]): void; reject(error: Error): void } };
 
-function setup(queued: QueuedMessage[] = []) {
+function setup(queued: QueuedMessage[] = [], outbox = createOutbox<string>()) {
   const calls: Call[] = [];
-  const outbox = createOutbox<string>();
   const giveBack = vi.fn();
   const submitter = {
     submit: (sent: SubmitRequest, message: OutgoingMessage) => new Promise<SubmitPlan["kind"]>((resolve, reject) => calls.push({ request: sent, message, reply: { resolve, reject } })),
@@ -124,4 +124,114 @@ it("sends a second quick message only after the first took hold, planned on what
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   expect(calls[1]!.request.working).toBe(true);
   expect(calls[1]!.message.text).toBe("two");
+});
+
+it("waits behind a message that started a new run until its turn shows as working, so the next one joins it", async () => {
+  const { calls, hook } = setup();
+  act(() => hook.result.current.send({ ...request, now: false }, { text: "one", attachments: [] }, "one"));
+  act(() => hook.result.current.send({ ...request, now: false }, { text: "two", attachments: [] }, "two"));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.reply.resolve("start"));
+
+  // The new run shows before its turn does: a send planned now would start a second process, which the Mac refuses.
+  const started = { ...request, activeRun: { ...request.activeRun!, id: "run-2" } };
+  hook.rerender({ current: started, run: null });
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 200))));
+  expect(calls).toHaveLength(1);
+
+  hook.rerender({ current: { ...started, working: true }, run: null });
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]!.request).toMatchObject({ working: true, activeRun: { id: "run-2" } });
+});
+
+/** A store as an app's is: what it keeps is text, read again by an outbox made after a reload. */
+function textStore(): OutboxStore<string> & { kept: Map<string, string> } {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    read: (key) => JSON.parse(kept.get(key) ?? "[]") as Outgoing<string>[],
+    write: (key, unsent) => void (unsent.length ? kept.set(key, JSON.stringify(unsent)) : kept.delete(key)),
+  };
+}
+
+it("keeps a message that did not go through a reload, where Retry and Edit still work, and forgets it once it is taken", async () => {
+  const store = textStore();
+  const first = setup([], createOutbox(store));
+  act(() => first.hook.result.current.send({ ...request, now: true }, { text: "keep these words", attachments: ["/tmp/shot.png"] }, "draft words"));
+  // One still on its way is not kept: only the Mac knows whether it went.
+  expect(store.kept.size).toBe(0);
+  await vi.waitFor(() => expect(first.calls).toHaveLength(1));
+  await act(async () => first.calls[0]!.reply.reject(new Error("offline")));
+  expect(store.kept.get("home")).toContain("keep these words");
+  first.hook.unmount();
+
+  const reloaded = setup([], createOutbox(store));
+  expect(reloaded.hook.result.current.shown!.blocks).toMatchObject([{ id: "user-id-1", text: expect.stringContaining("keep these words"), failed: "offline", attachments: ["/tmp/shot.png"] }]);
+  act(() => reloaded.outbox.retry("home", "user-id-1"));
+  await vi.waitFor(() => expect(reloaded.calls).toHaveLength(1));
+  expect(reloaded.calls[0]!.message).toMatchObject({ text: "keep these words", attachments: ["/tmp/shot.png"], messageId: "user-id-1" });
+  await act(async () => reloaded.calls[0]!.reply.reject(new Error("still offline")));
+  expect(store.kept.get("home")).toContain("still offline");
+  reloaded.hook.unmount();
+
+  const again = setup([], createOutbox(store));
+  act(() => again.outbox.edit("home", "user-id-1"));
+  expect(again.giveBack).toHaveBeenCalledWith("draft words", null);
+  expect(store.kept.size).toBe(0);
+  expect(setup([], createOutbox(store)).hook.result.current.shown).toBeNull();
+});
+
+it("forgets a kept message once Retry sends it", async () => {
+  const store = textStore();
+  const { calls, outbox, hook } = setup([], createOutbox(store));
+  act(() => hook.result.current.send({ ...request, now: true }, { text: "hey", attachments: [] }, "hey"));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.reply.reject(new Error("offline")));
+  expect(store.kept.size).toBe(1);
+  act(() => outbox.retry("home", "user-id-1"));
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  await act(async () => calls[1]!.reply.resolve("continue"));
+  expect(store.kept.size).toBe(0);
+});
+
+const said = (id: string, role: "user" | "assistant", at: number): Block => ({ id, kind: "message", role, text: id, streaming: false, at });
+const sent = (id: string, at: number, failed?: { error: string; failedAt: number }): Outgoing<string> => ({
+  id,
+  text: id,
+  attachments: [],
+  at,
+  place: "conversation",
+  queuedBefore: [],
+  now: false,
+  message: { text: id, attachments: [] },
+  task: undefined,
+  draft: id,
+  ...failed,
+});
+const conversation = (...blocks: Block[]): RunTranscript => ({ ...emptyRun("run-1"), blocks, blockIndex: new Map(blocks.map((block, index) => [block.id, index])) });
+
+it("keeps a message that did not go where it failed, above a later message whose turn runs, which stays the last turn", () => {
+  const done: Block = { id: "done", kind: "status", text: "turn finished in 1.0s", tone: "muted", boundary: "turn", at: 12 };
+  const run = conversation(said("ask-1", "user", 1), said("answer-1", "assistant", 2), done, said("ask-2", "user", 20), said("working-on-2", "assistant", 21));
+  const shown = withOutgoing(run, [sent("did-not-go", 9, { error: "offline", failedAt: 10 }), sent("on-its-way", 22)])!;
+  expect(shown.blocks.map((block) => block.id)).toEqual(["ask-1", "answer-1", "done", "did-not-go", "ask-2", "working-on-2", "on-its-way"]);
+  expect([...shown.blockIndex]).toEqual(shown.blocks.map((block, index) => [block.id, index]));
+
+  // It stands apart from the turn after it, which is the last and starts at its own message.
+  const running = withOutgoing(run, [sent("did-not-go", 9, { error: "offline", failedAt: 10 })])!;
+  expect(workTurns(running.blocks).map((turn) => turn.blocks.map((block) => block.id))).toEqual([["ask-1", "answer-1", "done"], ["did-not-go"], ["ask-2", "working-on-2"]]);
+});
+
+it("leaves a message that did not go last while nothing was recorded after it, and two of them in the order they were sent", () => {
+  const run = conversation(said("ask-1", "user", 1), said("answer-1", "assistant", 2));
+  const shown = withOutgoing(run, [sent("first", 5, { error: "offline", failedAt: 6 }), sent("second", 7, { error: "offline", failedAt: 8 })])!;
+  expect(shown.blocks.map((block) => block.id)).toEqual(["ask-1", "answer-1", "first", "second"]);
+  const later = conversation(...run.blocks, said("ask-2", "user", 20));
+  expect(withOutgoing(later, [sent("first", 5, { error: "offline", failedAt: 6 }), sent("second", 7, { error: "offline", failedAt: 8 })])!.blocks.map((block) => block.id)).toEqual([
+    "ask-1",
+    "answer-1",
+    "first",
+    "second",
+    "ask-2",
+  ]);
 });

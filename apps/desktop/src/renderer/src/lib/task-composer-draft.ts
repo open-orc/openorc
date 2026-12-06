@@ -3,7 +3,7 @@ import type { SubmitRequest } from "@openorc/client";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { readDraft } from "./drafts";
 import { organizationContentGate } from "./organization-content-gate";
-import { acceptStoredTask, hostedConversationDraftKey, insertStoredTask, preparedTaskDraft, preparedTaskFor, subscribeTaskDraft, taskDraftSnapshot } from "./task-thread-storage";
+import { acceptStoredTask, hostedConversationDraftKey, insertStoredTask, preparedTaskDraft, preparedTaskFor, returnStoredTask, subscribeTaskDraft, taskDraftSnapshot } from "./task-thread-storage";
 
 interface Input {
   scope: HostedFileScope | null;
@@ -18,6 +18,10 @@ interface TaskComposerDraft {
   blocked: string | null;
   insert: (() => void) | undefined;
   accepted(text: string): boolean;
+  /** The prepared task as the draft holds it, which a message sent with it keeps in case it comes back. */
+  held: OnlineTaskThreadDraft | undefined;
+  /** Prepares a task again as its message comes back to the composer, so sending it again is the same task send. */
+  returned(task: OnlineTaskThreadDraft): void;
 }
 export function useTaskComposerDraft({ scope, threadId, draftKey, prompt, setPrompt }: Input): TaskComposerDraft {
   const subscribe = useCallback((change: () => void) => subscribeTaskDraft(draftKey, change), [draftKey]);
@@ -49,6 +53,10 @@ export function useTaskComposerDraft({ scope, threadId, draftKey, prompt, setPro
       const next = acceptStoredTask(draftKey, task, text);
       if (next !== null) setPrompt(next);
       return true;
+    },
+    held: task && !blocked ? task : undefined,
+    returned(sent) {
+      if (ticket?.current()) returnStoredTask(draftKey, sent);
     },
   };
 }
