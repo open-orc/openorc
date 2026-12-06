@@ -33,6 +33,14 @@ describe("pullRequestActivity", () => {
     ]);
   });
 
+  it("leaves out a request that names no reviewer, as a team this account can't see is asked", () => {
+    const reviewRequests = { nodes: [{ requestedReviewer: null }, { requestedReviewer: { login: "alan" } }, { requestedReviewer: null }] };
+    expect(pullRequestActivity({ ...raw, reviewRequests }).reviewers).toEqual([
+      { login: "grace", verdict: "approved" },
+      { login: "alan", verdict: null },
+    ]);
+  });
+
   it("leaves out a review still being written and names a deleted account ghost", () => {
     const activity = pullRequestActivity(raw);
     expect(activity.reviews.map((posted) => posted.author)).toEqual(["grace"]);
