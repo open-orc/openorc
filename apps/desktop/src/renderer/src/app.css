@@ -722,6 +722,17 @@ body:has(.sidebar-shell[data-open="true"]) .work-row > .well:first-child {
 .panel-shell[data-open="false"] {
   width: 0;
 }
+/* The shell clips the outgoing pane's still as its width shrinks. Reopening reveals the fresh tab immediately. */
+.panel-pane:active-view-transition-type(close-panel)::view-transition-group(*) {
+  animation-duration: var(--duration-resize);
+}
+.panel-pane:active-view-transition-type(close-panel)::view-transition-old(*) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+.panel-pane:active-view-transition-type(close-panel)::view-transition-new(*) {
+  display: none;
+}
 body[data-resizing] .panel-shell {
   transition: none;
 }

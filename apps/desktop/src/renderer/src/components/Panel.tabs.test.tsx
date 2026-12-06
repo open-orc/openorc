@@ -6,6 +6,7 @@ import { useLayout } from "../lib/layout";
 import { usePanelSessions } from "../lib/panel-tabs";
 import { queryClient } from "../lib/client";
 import { Panel } from "./Panel";
+import { ThreadTools } from "./ThreadTools";
 
 vi.mock("../lib/window", () => ({ useTrafficLights: () => false, useWindowsControls: () => false }));
 vi.mock("../panels/MemoryPanel", () => ({ MemoryPanel: () => <div>Project memory</div> }));
@@ -85,6 +86,53 @@ it("hides the panel when its last New tab page closes", () => {
   fireEvent.click(screen.getByRole("button", { name: "Close New tab" }));
   expect(useLayout.getState().panelOpen).toBe(false);
   act(() => useLayout.getState().setPanel(true));
+  expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
+});
+
+it("snapshots the last tab and its page before unmounting them, and releases the still on a quick reopen", async () => {
+  const { container } = mount();
+  fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+  const memory = await screen.findByText("Project memory");
+  const pane = container.querySelector(".panel-pane")!;
+  const skipTransition = vi.fn();
+  let update: StartViewTransitionOptions["update"];
+  const capture = vi.fn((options: StartViewTransitionOptions) => {
+    expect(within(screen.getByRole("tablist")).getByRole("tab", { name: "Memory" })).toBeTruthy();
+    expect(pane.contains(memory)).toBe(true);
+    update = options.update;
+    return { skipTransition };
+  });
+  Object.defineProperty(pane, "startViewTransition", { value: capture });
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  const close = screen.getByRole("button", { name: "Close Memory" });
+  fireEvent.click(close);
+  fireEvent.click(close);
+  expect(capture).toHaveBeenCalledOnce();
+  await act(async () => update?.());
+  expect(useLayout.getState().panelOpen).toBe(false);
+  expect(memory.isConnected).toBe(false);
+  expect(skipTransition).not.toHaveBeenCalled();
+  act(() => useLayout.getState().setPanel(true));
+  expect(skipTransition).toHaveBeenCalledOnce();
+  expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
+});
+
+it("returns focus to the owning thread’s panel toggle when Delete closes its last tab", () => {
+  render(
+    <>
+      <ThreadTools threadId="other" />
+      <ThreadTools threadId={thread.id} />
+    </>,
+  );
+  mount();
+  const owner = screen.getByRole("button", { name: "Hide panel", pressed: true });
+  const tab = screen.getByRole("tab");
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "Delete" });
+  expect(useLayout.getState().panelOpen).toBe(false);
+  expect(document.activeElement).toBe(owner);
+  expect(owner.getAttribute("aria-label")).toBe("Show panel");
+  fireEvent.click(owner);
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
 });
 
