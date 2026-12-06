@@ -1,3 +1,4 @@
+import { useSplit } from "../split-context";
 import { citationLinks } from "@openorc/client";
 import { memo, useCallback, useContext, useEffect, useMemo } from "react";
 import { Linking, StyleSheet } from "react-native";
@@ -49,10 +50,11 @@ const remendOptions = { linkMode: "text-only" } as const;
  */
 export const Markdown = memo(function Markdown({ text, streaming, tone = "reply", proofs }: { text: string; streaming: boolean; tone?: MarkdownTone; proofs?: MarkdownProofs }) {
   const mode = useMode();
+  const split = useSplit();
   const palette = useColors();
   useEffect(() => countMount("markdown"), []);
   const style = useMemo(() => {
-    const base = markdownStyle(palette, mode, StyleSheet.hairlineWidth, tone);
+    const base = markdownStyle(palette, mode, StyleSheet.hairlineWidth, tone, !split);
     return {
       ...base,
       linkVariants: {
@@ -66,7 +68,7 @@ export const Markdown = memo(function Markdown({ text, streaming, tone = "reply"
         "^(?!https?:|mailto:|proof:|commit:)": { color: palette["content-ink"], underline: false, backgroundColor: palette["content-soft"] },
       },
     };
-  }, [palette, mode, tone]);
+  }, [palette, mode, tone, split]);
   const list = proofs?.list;
   const commits = useContext(CommitScopeContext);
   const named = useNamedCommits(text, streaming);

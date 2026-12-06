@@ -88,3 +88,6 @@ export const labelStyle = modifier("labelStyle");
 export const pickerStyle = modifier("pickerStyle");
 export const tag = modifier("tag");
 export const tint = modifier("tint");
+
+export const foregroundStyle = modifier("foregroundStyle");
+export const RoundedRectangle = () => null;
