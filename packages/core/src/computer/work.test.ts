@@ -282,20 +282,29 @@ it("says how a spot in a picture of the screen becomes a point on it", async () 
   expect((await work.run({ action: "screenshot" })).text).toBe("Screenshot of the screen. For the point step, a spot at picture x,y is screen x = 0 + x × 1.102, y = 0 + y × 1.102.");
 });
 
-it("searches only under the supplied ref and refuses an unknown root", async () => {
-  const { work, calls } = engine((call) =>
-    call.tool === "snapshot"
-      ? notes(
-          () => "",
-          () => "s1",
-        )()
-      : ok({ snapshot_id: "s2", total_matches: 0, matches: [] }),
-  );
-  await work.run({ action: "look", app: "Notes" });
-  const search = { action: "look", app: "Notes", find: "Send" } as const;
-  await work.run({ ...search, under: "a1" });
-  expect(calls.at(-1)).toMatchObject({ tool: "find", args: { text: "Send", root: "@s1:e1", window_id: "w-1" } });
-  await expect(work.run({ ...search, under: "zz1" })).rejects.toThrow("No look gave the ref zz1");
+it.each([undefined, "Send"])("checks the root's app and window before returning controls (find=%s)", async (find) => {
+  const { work, calls } = engine((call) => {
+    const button = { role: "button", name: "Send", ref_id: "@s1:e1" };
+    if (call.tool === "snapshot") return ok({ app: "Notes", window: { id: "w-1" }, snapshot_id: "s1", tree: button });
+    if (call.tool === "list-apps") return ok({ apps: [{ name: "Notes", bundle_id: "com.apple.Notes" }] });
+    if (call.tool === "find") return ok({ snapshot_id: "s1", total_matches: 1, matches: [button] });
+    if (call.tool === "click") return ok({});
+  });
+  // A plain find can give a ref without reporting which window owns it.
+  await work.run({ action: "look", app: "Notes", find: "Send" });
+  calls.length = 0;
+  const scoped = { action: "look", app: "Notes", under: "a1", find } as const;
+  await expect(work.run({ ...scoped, app: "Mail" })).rejects.toThrow(/belongs to Notes/);
+  await expect(work.run({ ...scoped, under: "@s1:e1", window: "w-other" })).rejects.toThrow(/belongs to window w-1/);
+  await expect(work.run({ ...scoped, under: "zz1" })).rejects.toThrow("No look gave the ref zz1");
+  expect(calls.some((call) => call.tool === "find")).toBe(false);
+  for (const app of ["notes", "com.apple.Notes"]) {
+    const result = await work.run({ ...scoped, app, window: "w-1" });
+    expect(result.text).toContain('[a1] button "Send"');
+  }
+  if (find) expect(calls.at(-1)).toMatchObject({ tool: "find", args: { app: "Notes", window_id: "w-1", root: "@s1:e1", text: find } });
+  await work.run({ action: "do", steps: [{ step: "click", ref: "a1" }] });
+  expect(calls.at(-1)).toMatchObject({ tool: "snapshot", args: { app: "Notes", window_id: "w-1" } });
 });
 
 it("identifies expected text already present in the last read of the same window", async () => {
@@ -309,6 +318,30 @@ it("identifies expected text already present in the last read of the same window
   );
   await work.run({ action: "look", app: "Notes" });
   const done = await work.run({ action: "do", steps: [{ step: "click", ref: "a2" }], expect: "send" });
-  expect(done.text).toContain('Expected "send": was already on screen before the steps.');
+  expect(done.text).toContain('Expected "send": seen now and in the last read of this window.');
   expect(done.text).toContain('Nothing changed in Notes "Draft".');
+});
+
+it("reports a conversation's last read when its steps restore text another conversation removed", async () => {
+  let value = "42";
+  const snapshot = notes(
+    () => value,
+    () => "s1",
+  );
+  const answer: Answer = (call) => {
+    if (call.tool === "snapshot") return snapshot();
+    if (call.tool === "set-value") {
+      value = String(call.args["value"]);
+      return ok({});
+    }
+  };
+  const first = engine(answer).work;
+  const second = engine(answer).work;
+  const look = { action: "look", app: "Notes" } as const;
+  expect((await first.run(look)).text).toContain('= "42"');
+  await second.run(look);
+  await second.run({ action: "do", steps: [{ step: "set", ref: "a1", value: "0" }] });
+  expect((await second.run(look)).text).toContain('= "0"');
+  const restored = await first.run({ action: "do", steps: [{ step: "set", ref: "a1", value: "42" }], expect: "42" });
+  expect(restored.text).toContain('Expected "42": seen now and in the last read of this window.');
 });

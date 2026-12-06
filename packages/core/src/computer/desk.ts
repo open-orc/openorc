@@ -33,9 +33,13 @@ export class Desk {
   constructor(private readonly names = lookAliases()) {}
 
   /** The short name for an engine snapshot, the same one each time it comes back. */
-  alias(snapshotId: string, target: Target): string {
+  alias(snapshotId: string, target: Target, source: "selector" | "owner" = "selector"): string {
     const known = this.aliases.get(snapshotId);
-    if (known) return known;
+    if (known) {
+      // A rooted snapshot can identify the window of a ref first returned by an app-wide find.
+      if (source === "owner") this.looks.set(known, { id: snapshotId, target });
+      return known;
+    }
     const alias = this.names.next().value;
     this.looks.set(alias, { id: snapshotId, target });
     this.aliases.set(snapshotId, alias);
