@@ -206,7 +206,7 @@ The frontmatter records the OpenOrc palette in both modes; component entries sho
 
 `--bg` is the ground, one flat color in every palette, kept opaque because the native window background follows it. `--sidebar` is the sidebar's ground, `--bg` unless a palette tints it. `--well` is a piece on the ground (in light, the palette's plane, opaque in transparency mode; in OpenOrc dark, the charcoal fill), `--well-ring` its edge (a thin ring and a faint shadow in light, none in dark), and `--key` a control inside a piece (the fill in light). `--surface` is the plane under code, diffs and what floats, and `--raised-shadow` lifts a floating plane (OpenOrc's strong hairline and one soft shadow; an empty shadow elsewhere). `--surface-2` is the fill: hover for bare rows, ghost buttons, and menu items, and the resting fill of chips, tracks, fields, and file heads. `--surface-3` is the strong fill, kept for press, hover on controls that already rest on a fill, switch-off tracks, empty rings, disabled send, and meter tracks. `--line` appears only between rows, at `--hairline` width (half a pixel on high-density screens). Sidebar rows hover on `--navigation-hover`.
 
-**The Contextual Fill Rule.** Selected rows paint `--current-row-fill` and secondary controls paint `--control-fill`. On the tile they are `--navigation-soft` and `--surface`. Every plane (`data-plane`, panel content, menus, dialogs, the composer) restates both as `--surface-2`, and a tile card inside a plane (settings cards, usage accounts, the memory control) restates them back to `--surface`. Mark new planes with `data-plane` instead of growing selector lists.
+**The Contextual Fill Rule.** Selected rows paint `--current-row-fill` and secondary controls paint `--control-fill`. On the tile they are `--navigation-soft` and `--surface`. Every plane (`data-plane`, panel content, menus, dialogs, the composer) restates both as `--surface-2`, and a tile card inside a plane (settings cards, the memory control) restates them back to `--surface`. Mark new planes with `data-plane` instead of growing selector lists.
 
 ### Ink and accents
 
@@ -283,7 +283,7 @@ Corner radius is set per component:
 - 12: tall rows, sheet fields, and diff file heads.
 - 14: the browser viewport.
 - 14: drop menus, command, schedule, and toast cards, code blocks.
-- 16: popovers, prompt bubbles, permission, task, and MCP cards, settings cards, the palette, sheets, dialogs, grown menus (model, branch, context, slash), steps and question cards, the conversation composer, the commit sheet and usage account cards.
+- 16: popovers, prompt bubbles, permission, task, and MCP cards, settings cards, the palette, sheets, dialogs, grown menus (model, branch, context, slash), steps and question cards, the conversation composer, and the commit sheet.
 - 18: the New thread composer.
 - Full: buttons, chips, tracks, and send.
 
@@ -351,7 +351,7 @@ Organization Tasks keeps the existing list, groups, status marks, 44px rows and 
 
 Settings is a plane sheet beside the sidebar, which lists its sections. Like the work panel, it runs flush to the window edges with its toolbar inside it. Each page has a 28/34 title and one faint line of context in a left-aligned 860px column. Groups and cards are tile cards on the sheet (r16, 20px inset), with hairlines between rows. Appearance tiles are fill-only with a navigation ring on the current choice.
 
-Usage uses a wider 1120px column with Cost, Tokens, and Limits views. Its agent filter and date range sit above a total and agent list beside the trend chart; below are token totals, their composition, and a model or day breakdown. Below 760px of content width the summary and chart stack. Cost is labeled API estimate: Codex uses recorded tokens and published model prices, while other agents supply estimates. Unavailable prices and tokens are named explicitly. Limits retains the r16 account cards and 48px rings for the allowance remaining, with reset controls and recovery links intact.
+Usage uses a wider 1120px column with Cost, Tokens, and Limits views. Its agent filter and date range sit above a total and agent list beside the trend chart; below are token totals, their composition, and a model or day breakdown. Below 760px of content width the summary and chart stack. Cost is labeled API estimate: Codex uses recorded tokens and published model prices, while other agents supply estimates. Unavailable prices and tokens are named explicitly. Limits is one table on the sheet, the model pill's usage table at the page's width: a row for each account, the 5-hour and weekly share left under their heads, then every other limit and balance under its own name, three amounts to a row, hairlines between accounts and no card. Accounts with amounts come first and those that could not be read after them, each saying so with Try again. Agents that report no limits share one line under the table, each opening its provider's usage page. A row's chevron opens the report's source and times, the provider's notes, reset controls, Refresh and Open usage. One refresh beside the view switch reads every account again.
 
 Connections lists enabled agents in one group with hairlines between rows. Each row keeps its mark, name, connection status, version, and enable switch visible; expanding the name reveals installation details. Update actions and errors remain visible. Add agents is a compact disclosure at the bottom of the same group, and update preferences sit in a separate group below.
 
@@ -361,7 +361,7 @@ Claude accounts use the same grouped rows: account name and identity on the left
 
 **The Save Feedback Rule.** Announce actual saves and errors in place (Save becomes Saved with a check); leave the idle state empty.
 
-**The Recovery Visibility Rule.** Keep actionable resets and unresolved attempts visible on the front of a usage card.
+**The Recovery Visibility Rule.** Keep actionable resets and unresolved attempts visible on the account's row in Limits, under its name, without opening it.
 
 Agent and app update notices are r16 toasts in the upper-right stack with sm pills, a 3px progress track, and per-version Later. They cover the native Preview while visible. Details stay in [Interface conventions](../../docs/design-system.md).
 
