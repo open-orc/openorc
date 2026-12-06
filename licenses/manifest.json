@@ -127,6 +127,11 @@
       "name": "koffi",
       "version": "3.3.8",
       "distribution": "desktop"
+    },
+    {
+      "name": "agent-desktop",
+      "version": "1.4.0",
+      "distribution": "desktop"
     }
   ],
   "files": [
@@ -740,6 +745,16 @@
         "resource": "licenses/vendor/koffi-MIT.txt"
       },
       "covers": ["koffi", "@koromix/koffi-darwin-arm64", "@koromix/koffi-darwin-x64", "@koromix/koffi-linux-x64", "@koromix/koffi-win32-x64"]
+    },
+    {
+      "id": "agent-desktop-Apache",
+      "input": "licenses/vendor/agent-desktop-Apache.txt",
+      "source": "https://raw.githubusercontent.com/vercel-labs/agent-desktop/43d839c169979447d3f2773193fc99e41ee7fcde/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "desktop": {
+        "resource": "licenses/vendor/agent-desktop-Apache.txt"
+      },
+      "covers": ["agent-desktop"]
     }
   ],
   "unresolved": [
