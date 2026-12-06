@@ -1,11 +1,11 @@
 import { fileCount } from "@openorc/client";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { haptic } from "../ui/haptics";
 import { SheetHeader } from "../ui/SheetHeader";
 import { useSheetBottom } from "../ui/sheet-bottom";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { countsText, lineCounts } from "./change-words";
 import { LineCountsText } from "./ChangeRows";
 import { NoticeText } from "./PublishBar";
@@ -87,7 +87,7 @@ export function CommitSheet() {
               onChangeText={write}
               placeholder="What changed and why"
               accessibilityLabel="Commit message"
-              className="px-4 py-3 font-sans text-md leading-5 text-ink"
+              className="px-4 py-3 text-md leading-5 text-ink"
               placeholderTextColorClassName="accent-ink-4"
               style={{ maxHeight: MESSAGE_MAX + 24 }}
             />

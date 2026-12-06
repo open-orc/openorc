@@ -64,6 +64,14 @@ export function percentLeft(window: AllowanceWindow): number | null {
   return window.usedPercent === null ? null : 100 - window.usedPercent;
 }
 
+/** Codex names its own bucket and plan before each window ("codex · pro · 5-hour window"); the card names both already. */
+export function windowLabel(label: string, provider: ProviderUsage["provider"], plan: string | null): string {
+  const named = new Set([provider, plan?.toLowerCase()]);
+  const parts = label.split(" · ");
+  const first = parts.findIndex((part) => !named.has(part.toLowerCase()));
+  return first > 0 ? parts.slice(first).join(" · ") : label;
+}
+
 const WEEK = /7-day|week/i;
 
 /** A week-long limit that covers one model only, such as Claude's "7-day window · Opus". */

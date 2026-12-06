@@ -101,7 +101,7 @@ export function TopBar({
         {panel && panelOpen ? <PanelSideSwitch docked="right" /> : null}
         {panel ? (
           <Tooltip label={panelLabel}>
-            <IconButton onClick={() => setPanel(!panelOpen)} aria-label={panelLabel} aria-pressed={panelOpen}>
+            <IconButton onClick={() => setPanel(!panelOpen)} aria-label={panelLabel} aria-controls="work-panel" aria-pressed={panelOpen}>
               <PanelIcon side={panelSide} size={16} />
             </IconButton>
           </Tooltip>

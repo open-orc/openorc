@@ -45,9 +45,10 @@ export function Settings({ route }: { route: SettingsRoute }) {
   const content = useRef<HTMLDivElement>(null);
   // Each section opens at its top, unless the link that opened it points further down.
   useEffect(() => {
-    if (content.current) content.current.scrollTop = 0;
-    const frame = requestAnimationFrame(() => revealSetting(route));
-    return () => cancelAnimationFrame(frame);
+    const pane = content.current;
+    if (!pane) return;
+    pane.scrollTop = 0;
+    if (route.section === "usage" && route.provider) return revealUsage(pane, route.provider);
   }, [route]);
   const info = useRpc("system.info", { refresh: true });
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
@@ -72,12 +73,43 @@ export function Settings({ route }: { route: SettingsRoute }) {
   );
 }
 
-/** Brings what a link into Settings points at into view: a provider's usage. */
-function revealSetting(route: SettingsRoute) {
-  if (route.section !== "usage" || !route.provider) return;
-  const target = document.querySelector<HTMLElement>(`[data-usage-provider="${route.provider}"]`);
-  target?.scrollIntoView?.({ block: "start" });
-  target?.focus({ preventScroll: true });
+/** Keep the recovery target in view as account rows arrive, until the person takes over. */
+function revealUsage(pane: HTMLElement, provider: NonNullable<SettingsRoute["provider"]>) {
+  const section = pane.querySelector("#settings-usage");
+  if (!section) return;
+  const selector = `[data-usage-provider="${provider}"]:not(:disabled)`;
+  const events = new AbortController();
+  let target: HTMLElement | null = null;
+  const reveal = (changes: MutationRecord[]) => {
+    const focused = document.activeElement;
+    if (target && focused !== target) {
+      // A DOM move can also drop focus, even if React reinserted the same row.
+      const removed = !target.isConnected || changes.some((change) => Array.from(change.removedNodes).some((node) => node.contains(target)));
+      if (focused !== document.body || !removed) return stop();
+    }
+    const next = target && section.contains(target) && target.matches(selector) ? target : section.querySelector<HTMLElement>(selector);
+    if (!next || next.closest("[hidden]")) return;
+    target = next;
+    if (focused !== target) target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: focused === target ? "nearest" : "start" });
+  };
+  const observer = new MutationObserver(reveal);
+  const stop = () => {
+    observer.disconnect();
+    events.abort();
+  };
+  const options = { signal: events.signal, capture: true, passive: true };
+  for (const event of ["wheel", "pointerdown", "keydown", "beforeinput", "input"]) document.addEventListener(event, stop, options);
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      if (event.target !== target) stop();
+    },
+    options,
+  );
+  observer.observe(section, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "data-usage-provider"] });
+  reveal([]);
+  return stop;
 }
 
 /** The open section's name, in the top bar. While the sidebar is hidden, it also switches sections. */

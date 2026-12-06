@@ -119,7 +119,7 @@ afterEach(() => {
 
 async function openFile(selection: Partial<FileSelection> = {}) {
   usePanelSessions.getState().open(`thread:${thread.id}`, { kind: "file", selection: { path: "src/cart.ts", scope, ...selection } });
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <Panel context={{ kind: "thread", thread, project }} />
     </QueryClientProvider>,
@@ -251,6 +251,38 @@ it("saves and then closes when the user chooses Save", async () => {
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("tab", { name: /cart\.ts/ })).toBeNull());
   expect(disk.files.get("src/cart.ts")?.text).toBe("mine\n");
+});
+
+it("finishes a pending save in its original thread without hiding or focusing the panel in the next thread", async () => {
+  const view = await openFile();
+  await type("mine\n");
+  fireEvent.click(screen.getByRole("button", { name: "Close cart.ts" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  const write = Promise.withResolvers<void>();
+  const call = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation(async (method, params) => {
+    if (method === "files.write") await write.promise;
+    return call(method, params);
+  });
+  fireEvent.click(save);
+  await waitFor(() => expect(core.call).toHaveBeenCalledWith("files.write", expect.objectContaining({ scope })));
+
+  const other = { ...thread, id: "other" };
+  view.unmount();
+  useLayout.getState().openThreadPanel(other.id, "memory");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Panel context={{ kind: "thread", thread: other, project }} />
+    </QueryClientProvider>,
+  );
+  const memory = await tab("Memory");
+  memory.focus();
+  await act(async () => write.resolve());
+  await new Promise(requestAnimationFrame);
+  expect(disk.files.get("src/cart.ts")?.text).toBe("mine\n");
+  expect(usePanelSessions.getState().sessions[`thread:${thread.id}`]?.tabs[0].entries).toEqual([{ kind: "newtab" }]);
+  expect(screen.getByRole("tab", { name: "Memory", selected: true })).toBe(memory);
+  expect(document.activeElement).toBe(memory);
 });
 
 it("lets a file page expand to the full work row", async () => {

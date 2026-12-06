@@ -76,7 +76,7 @@ const openorcColors: ThemeTemplate["colors"] = {
       "--prose-ink": "#dededc",
       "--bubble-ink": "#ededeb",
       "--line-number": "#737370",
-      "--accent-soft": "var(--surface-3)",
+      "--accent-soft": "#282828",
       "--selection": "#383838",
       "--well": "var(--surface-2)",
       "--key": "var(--surface-3)",

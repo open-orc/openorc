@@ -671,7 +671,8 @@
 
 /* Tabs on the top line (work-tabs.css), the work column's and the panel's alike. A tab stands the header's full
    height: its mark and name as plain words in the third ink, the current one in ink over a 2-unit line with round ends
-   on the header's foot. Each takes its name's width up to 220. */
+   on the header's foot. Each takes its name's width up to 220 and keeps the room for its close, which shows under the
+   pointer and on keyboard focus. */
 .hs-tabs-row {
   display: flex;
   flex: 0 1 auto;
@@ -726,7 +727,7 @@
   gap: calc(8 * var(--u));
   min-width: 0;
   height: calc(28 * var(--u));
-  padding: 0 calc(12 * var(--u)) 0 calc(8 * var(--u));
+  padding: 0 calc(26 * var(--u)) 0 calc(8 * var(--u));
   border: 0;
   border-radius: calc(10 * var(--u));
   background: none;
@@ -770,27 +771,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  mask-image: linear-gradient(to right, black calc(100% - 22 * var(--u)), rgb(0 0 0 / calc(1 - var(--tab-close-opacity, 0))) calc(100% - 6 * var(--u)));
 }
 .hs-tab-close {
   position: absolute;
-  right: calc(8 * var(--u));
+  right: calc(4 * var(--u));
   display: grid;
   place-items: center;
   width: calc(18 * var(--u));
   height: calc(18 * var(--u));
-  border-radius: 50%;
-  backdrop-filter: blur(calc(4 * var(--u)));
   color: var(--hs-ink-3);
-  opacity: var(--tab-close-opacity, 0);
+  opacity: 0;
   pointer-events: none;
 }
-.hs-tab:is(:hover, :has(:focus-visible)) {
-  --tab-close-opacity: 1;
+.hs-tab:is(:hover, :has(:focus-visible)) .hs-tab-close {
+  opacity: 1;
 }
 @media (hover: none) {
-  .hs-tab[data-current] {
-    --tab-close-opacity: 1;
+  .hs-tab[data-current] .hs-tab-close {
+    opacity: 1;
   }
 }
 .hs-tab-close .hs-icon {

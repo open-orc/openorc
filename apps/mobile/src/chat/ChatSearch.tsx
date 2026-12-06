@@ -1,12 +1,12 @@
 import { rowAge, teamConversationTitle, useSidebarNow, type TeamChatLease } from "@openorc/client";
 import type { TeamChatSearchHit, TeamConversation } from "@openorc/protocol";
 import { router } from "expo-router";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import { teamChat } from "../client";
 import { Search } from "../generated/icons";
 import { ListPressable } from "../ui/ListPressable";
 import { PersonFace } from "../ui/PersonFace";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 
 /** Searching starts at two characters, as on the desktop. */
 export const SHORTEST_SEARCH = 2;
@@ -26,7 +26,7 @@ export function ChatSearchField({ query, onChange }: { query: string; onChange: 
         placeholder="Search messages"
         placeholderTextColorClassName="accent-ink-4"
         accessibilityLabel="Search messages"
-        className="min-w-0 flex-1 p-0 font-sans text-md text-ink"
+        className="min-w-0 flex-1 p-0 text-md text-ink"
       />
     </View>
   );

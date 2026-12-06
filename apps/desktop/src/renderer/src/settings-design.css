@@ -123,6 +123,9 @@
 .limits-table .usage-table-cell {
   padding-right: 16px;
 }
+.limits-table .usage-table-date {
+  white-space: normal;
+}
 .limits-identity {
   display: flex;
   align-items: center;
