@@ -43,8 +43,8 @@ afterEach(() => {
   mutate.mockClear();
 });
 
-async function rename(): Promise<HTMLInputElement> {
-  fireEvent.contextMenu(screen.getByText("Original title"));
+async function rename(name: string | RegExp = thread.title): Promise<HTMLInputElement> {
+  fireEvent.contextMenu(screen.getByRole("button", { name }));
   const item = await screen.findByRole("menuitem", { name: "Rename" });
   // As a pointer does on its way to the item: the menu highlights and focuses what it is over before the press.
   fireEvent.mouseMove(item);
@@ -111,8 +111,9 @@ it.each([true, false])("saves only a changed draft when another window pins the 
       </section>
     </StrictMode>
   );
-  const { rerender } = render(row(thread.title, null));
-  const input = await rename();
+  const { rerender } = render(row("Slack: Review\r\nbudget", null));
+  const input = await rename(/Slack: Review/);
+  expect(input.value).toBe("Slack: Reviewbudget");
   if (edited) fireEvent.change(input, { target: { value: "  Half typed name  " } });
   rerender(row("Title from another window", null));
   expect(mutate).not.toHaveBeenCalled();

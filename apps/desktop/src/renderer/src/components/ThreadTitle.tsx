@@ -34,11 +34,13 @@ export function ThreadTitleInput({
   onSave: (title: string) => void;
   saveOnUnmount?: boolean;
 }) {
-  const [opened] = useState(title);
+  // A single-line text input drops CR and LF. Keep the value the person first saw for the whole edit.
+  const [opened] = useState(() => title.replace(/[\r\n]/g, ""));
   const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
   const save = useCallback(
     (value: string) => {
+      if (value === opened) return;
       const next = renamedTitle(opened, value);
       if (next) onSave(next);
     },

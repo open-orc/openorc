@@ -64,3 +64,19 @@ it("leaves a title that changed under an untouched field alone, and keeps a righ
   expect(finish).toHaveBeenCalledOnce();
   expect(save).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["Slack: Review\nbudget", "Slack: Reviewbudget"],
+  ["  Slack: Review\r\nbudget  ", "  Slack: Reviewbudget  "],
+])("keeps a concurrent rename when Enter ends an untouched title %j", (original, displayed) => {
+  const save = vi.fn();
+  const finish = vi.fn();
+  const field = (title: string) => <ThreadTitleInput title={title} onFinish={finish} onSave={save} />;
+  const { rerender } = render(field(original));
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Thread title" });
+  expect(input.value).toBe(displayed);
+  rerender(field("Published budget"));
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(finish).toHaveBeenCalledWith("Enter");
+  expect(save).not.toHaveBeenCalled();
+});
