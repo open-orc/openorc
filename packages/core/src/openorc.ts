@@ -20,6 +20,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { busyReason, fenceForSwitch, fenceForUpdate, type BusyReason } from "./activity.js";
 import { BenchGenerator } from "./bench.js";
+import { ComputerService } from "./computer/service.js";
 import { DeviceService } from "./devices/service.js";
 import { FrameCoalescer } from "./frames.js";
 import { createHostedHandlers } from "./handlers/hosted.js";
@@ -48,6 +49,7 @@ import { PlaceRouter } from "@openorc/hosted/router";
 import { rememberedConnectors } from "./services/remembered-connectors.js";
 import { createCloudHandlers } from "./handlers/cloud.js";
 import { createCodeExplanationHandlers } from "./handlers/code-explanations.js";
+import { createComputerHandlers } from "./handlers/computer.js";
 import { createDeviceHandlers } from "./handlers/devices.js";
 import { invalidParamsMessage, logRpc } from "./handlers/diagnostics.js";
 import { createEventsHandlers } from "./handlers/events.js";
@@ -185,6 +187,7 @@ export class OpenOrc {
   private hostedSkills: HostedSkills | null = null;
   readonly imports: ImportService;
   readonly devices: DeviceService;
+  readonly computer: ComputerService;
   readonly workspaceWriters = new WorkspaceWriters();
   private readonly log: Logger;
   private readonly bench: BenchGenerator;
@@ -242,6 +245,7 @@ export class OpenOrc {
     this.settings = new AppSettingsService(db);
     this.environment = new ShellEnvironment({ probe: options.shellProbe ?? (options.ephemeral ? inheritedProbe() : undefined), ...(options.shellEnv ? { env: options.shellEnv } : {}) });
     this.devices = new DeviceService({ db, dataDir: options.dataDir, environment: () => this.environment.current(), transport: options.transport, log: this.log, system: options.deviceSystem });
+    this.computer = new ComputerService({ db, engine: options.computer, invalidate });
     this.system = new SystemService(options.dataDir, this.environment, { kept: keptChecks(db), changed: () => invalidate(["system"]) });
     this.claudeAccounts = new ClaudeAccountService(
       db,
@@ -447,6 +451,7 @@ export class OpenOrc {
     const { options, db } = this;
     return {
       browserAvailable: Boolean(options.browser),
+      computerAvailable: () => this.computer.available(),
       enabledHarnesses: () => this.settings.enabledHarnesses(),
       processRegistry: path.join(options.dataDir, "agent-processes"),
       idleTimeoutMs: () => {
@@ -572,19 +577,7 @@ export class OpenOrc {
   }
 
   mcpServer(): Promise<OpenOrcMcpServer> {
-    this.mcp ??= startCoreMcp({
-      db: this.db,
-      taskAutomation: this.taskAutomation,
-      threads: this.threads,
-      runs: this.runs,
-      comments: this.comments,
-      refines: this.refines,
-      devices: this.devices,
-      memory: this.memory,
-      slack: this.slack,
-      orclings: this.orclings,
-      settings: this.settings,
-      pullRequests: this.pullRequests,
+    this.mcp ??= startCoreMcp(this, {
       account: () => this.account,
       browser: this.options.browser,
       dataDir: this.options.dataDir,
@@ -791,6 +784,7 @@ export class OpenOrc {
       createMemoryHandlers({ memory: this.memory, db: this.db, files: this.files }),
       createOrclingHandlers({ orclings: this.orclings, threads: this.threads, db: this.db, ledger: this.ledger }),
       createDeviceHandlers({ devices: this.devices }),
+      createComputerHandlers({ computer: this.computer }),
       createInboxHandlers({ runService: this.runs, db: this.db }),
       createRemoteHandlers({ remote: this.remote }),
       createPreviewHandlers({ db: this.db, preview: this.options.preview }),

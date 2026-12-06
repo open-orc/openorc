@@ -5,6 +5,7 @@ import type { OpenOrcOptions } from "../options.js";
 import { guardContext } from "../remote/policy.js";
 import { OnlineTaskTools } from "../services/online-task-tools.js";
 import { createBrowserHost } from "./browser.js";
+import { createComputerHost } from "./computer.js";
 import { createContextHost } from "./context.js";
 import { createDeviceHost } from "./device.js";
 import { createMemoryHost } from "./memory.js";
@@ -14,8 +15,14 @@ import { createTaskCreateHost } from "./task-create.js";
 import { createTasksHost } from "./tasks.js";
 import { createThreadsHost } from "./threads.js";
 
-/** What the core's tools for its agents are made from: its services, and the few things only the core itself holds. */
-export type CoreTools = Pick<OpenOrc, "db" | "threads" | "runs" | "comments" | "refines" | "devices" | "memory" | "slack" | "orclings" | "settings" | "pullRequests" | "taskAutomation"> & {
+/** The services the core's tools for its agents are made from. */
+export type CoreServices = Pick<
+  OpenOrc,
+  "db" | "threads" | "runs" | "comments" | "refines" | "devices" | "computer" | "memory" | "slack" | "orclings" | "settings" | "pullRequests" | "taskAutomation"
+>;
+
+/** The few things the tools need that only the core itself holds. */
+export interface CoreOwn {
   /** Read each time, since the account comes and goes. */
   account: () => OpenOrc["account"];
   browser: OpenOrcOptions["browser"];
@@ -23,15 +30,15 @@ export type CoreTools = Pick<OpenOrc, "db" | "threads" | "runs" | "comments" | "
   planLimits: Parameters<typeof createOrclingHost>[0]["planLimits"];
   call: (method: string, params: unknown) => Promise<unknown>;
   invalidate: (keys: string[]) => void;
-};
+}
 
 /** The MCP server this Mac's agents reach the core through: every tool host, over one port. */
-export function startCoreMcp(core: CoreTools): Promise<OpenOrcMcpServer> {
+export function startCoreMcp(core: CoreServices, own: CoreOwn): Promise<OpenOrcMcpServer> {
   const { assertRunAvailable, taskFor, projectFor } = createContextHost({ db: core.db });
   const threadsHost = createThreadsHost({ threadService: core.threads, db: core.db, assertRunAvailable });
   // A Mac agent's tools for its own project's tasks on OpenOrc Cloud, where the server opens them.
   const online = new OnlineTaskTools({
-    account: core.account,
+    account: own.account,
     projectFor: (runId) => {
       try {
         return projectFor(runId);
@@ -47,8 +54,9 @@ export function startCoreMcp(core: CoreTools): Promise<OpenOrcMcpServer> {
   });
   return startMcpServer({
     ...createRunHost({ runService: core.runs, db: core.db, comments: core.comments, refines: core.refines, assertRunAvailable }),
-    ...createBrowserHost({ db: core.db, runService: core.runs, browser: core.browser, assertRunAvailable }),
+    ...createBrowserHost({ db: core.db, runService: core.runs, browser: own.browser, assertRunAvailable }),
     ...createDeviceHost({ db: core.db, runService: core.runs, devices: core.devices, assertRunAvailable }),
+    ...createComputerHost({ db: core.db, runService: core.runs, computer: core.computer, assertRunAvailable }),
     ...createMemoryHost({ memoryService: core.memory, runService: core.runs, db: core.db, assertRunAvailable, taskFor, projectFor, online }),
     onlineTaskScopes: (runId) => online.scopes(runId),
     execution: {
@@ -65,15 +73,15 @@ export function startCoreMcp(core: CoreTools): Promise<OpenOrcMcpServer> {
       threads: core.threads,
       settings: core.settings,
       send: threadsHost.threads.send,
-      planLimits: () => core.planLimits(),
-      guard: guardContext(core.db, core.dataDir),
-      call: (method, params) => core.call(method, params),
-      inCloud: (ref) => Boolean(core.account()?.threads?.active && core.account()?.threads?.holds(ref)),
-      invalidate: (keys) => core.invalidate(keys),
+      planLimits: () => own.planLimits(),
+      guard: guardContext(core.db, own.dataDir),
+      call: (method, params) => own.call(method, params),
+      inCloud: (ref) => Boolean(own.account()?.threads?.active && own.account()?.threads?.holds(ref)),
+      invalidate: (keys) => own.invalidate(keys),
     }),
     pullReview: core.pullRequests.agentTools(),
     tasks: {
-      ...createTasksHost({ threadService: core.threads, board: core.taskAutomation.board, reports: core.taskAutomation.reports, dataDir: core.dataDir, assertRunAvailable, online }),
+      ...createTasksHost({ threadService: core.threads, board: core.taskAutomation.board, reports: core.taskAutomation.reports, dataDir: own.dataDir, assertRunAvailable, online }),
       create: createTaskCreateHost({ threadService: core.threads, assertRunAvailable, online, created: () => core.taskAutomation.rules.nudge() }),
     },
     automations: {

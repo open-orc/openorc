@@ -50,6 +50,16 @@ function nativeFixture(host = "darwin-arm64") {
     const backends = { "darwin-arm64": "metal", "darwin-x64": "cpu", "win32-x64": "cpu-vulkan", "linux-x64": "cpu-vulkan", "linux-arm64": "cpu-vulkan" }[target];
     if (backends) add(`@transcribe-cpp/${target}-${backends}`, `${platform === "win32" ? "" : "lib"}transcribe.${extension}`, target);
     add(`@koromix/koffi-${target}`, `${platform}_${arch}/koffi.node`, target);
+    // Computer use's engine is one program per target with its helpers, each beside a checksum that does not ship.
+    if (arch !== "riscv64") {
+      const programs = [`agent-desktop-${target}${platform === "win32" ? ".exe" : ""}`];
+      if (platform === "darwin") programs.push(`agent-desktop-macos-helper-${target}`);
+      if (platform === "linux") programs.push(`agent-desktop-linux-clipboard-owner-${target}`);
+      for (const program of programs) {
+        add("agent-desktop", `bin/${program}`, target);
+        add("agent-desktop", `bin/${program}.sha256`, target, true);
+      }
+    }
   }
   if (host.startsWith("linux-")) {
     // Installing node-pty on Linux compiles its binding; the build leaves its makefiles behind.
@@ -59,6 +69,7 @@ function nativeFixture(host = "darwin-arm64") {
     for (const name of ["libonnxruntime_providers_cuda.so", "libonnxruntime_providers_tensorrt.so"]) add("onnxruntime-node", `bin/napi-v3/linux/x64/${name}`, "linux-x64", true);
   }
   add("webgpu", "dist/darwin-universal.dawn.node", "darwin-universal");
+  add("agent-desktop", "bin/agent-desktop");
   add("onnxruntime-node", "dist/binding.js");
   add("onnxruntime-node", "dist/binding.js.map");
   add("webgpu", "dist/index.js");

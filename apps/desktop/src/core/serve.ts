@@ -1,5 +1,6 @@
 import { ProtectedSecretsClient } from "./protected-secrets";
 import { BrowserClient } from "./browser-client";
+import { ComputerClient } from "./computer-client";
 import { PreviewClient } from "./preview-client";
 import { PresenceClient } from "./presence";
 import { DownloadClient } from "./download";
@@ -46,14 +47,16 @@ export interface CoreSession {
 interface MainClients {
   secrets: ProtectedSecretsClient;
   browser: BrowserClient;
+  computer: ComputerClient;
   preview: PreviewClient;
   presence: PresenceClient;
   downloads: DownloadClient;
 }
 
-function coreOptions(host: CoreHost, transport: Transport, { secrets, browser, preview, presence, downloads }: MainClients): OpenOrcOptions {
+function coreOptions(host: CoreHost, transport: Transport, { secrets, browser, computer, preview, presence, downloads }: MainClients): OpenOrcOptions {
   return {
     browser: browser.execute,
+    computer: computer.run,
     preview: preview.host,
     dataDir: host.dataDir,
     fileKey: host.fileKey,
@@ -108,6 +111,7 @@ class CoreServer implements CoreSession {
     this.clients = {
       secrets: new ProtectedSecretsClient(host.post),
       browser: new BrowserClient(host.post),
+      computer: new ComputerClient(host.post),
       preview: new PreviewClient(host.post),
       presence: new PresenceClient(host.post),
       downloads: new DownloadClient(host.post),
@@ -189,8 +193,8 @@ class CoreServer implements CoreSession {
   }
 
   receive(message: unknown): boolean {
-    const { browser, preview, presence, secrets, downloads } = this.clients;
-    if (browser.receive(message) || preview.receive(message) || presence.receive(message) || secrets.receive(message) || downloads.receive(message)) return true;
+    const { browser, computer, preview, presence, secrets, downloads } = this.clients;
+    if (browser.receive(message) || computer.receive(message) || preview.receive(message) || presence.receive(message) || secrets.receive(message) || downloads.receive(message)) return true;
     const { type, id, purpose } = (message && typeof message === "object" ? message : {}) as { type?: unknown; id?: unknown; purpose?: unknown };
     if (type === "update:prepare" && typeof id === "string") void this.prepareClose(id, purpose === "switch" ? "switch" : "update");
     else if (type === "shutdown") void this.shutdown();
