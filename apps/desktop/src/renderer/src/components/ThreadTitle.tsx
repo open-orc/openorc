@@ -1,5 +1,7 @@
 import { renamedTitle } from "@openorc/client";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type RenameEnd = "Enter" | "Escape" | "blur";
 
 /** The thread's name stays in the window toolbar, beside its navigation. */
 export function ThreadTitle({ title, editing, onEditingChange, onSave }: { title: string; editing: boolean; onEditingChange: (value: boolean) => void; onSave: (title: string) => void }) {
@@ -21,31 +23,55 @@ export function ThreadTitle({ title, editing, onEditingChange, onSave }: { title
  * What it saves is measured against the title it opened with, so a title that changed underneath an untouched field is
  * not written back over. A right click stays the field's own, where a row would open its thread's menu and end the edit.
  */
-export function ThreadTitleInput({ title, onFinish, onSave }: { title: string; onFinish: () => void; onSave: (title: string) => void }) {
+export function ThreadTitleInput({
+  title,
+  onFinish,
+  onSave,
+  saveOnUnmount = false,
+}: {
+  title: string;
+  onFinish: (reason: RenameEnd) => void;
+  onSave: (title: string) => void;
+  saveOnUnmount?: boolean;
+}) {
   const [opened] = useState(title);
-  const [value, setValue] = useState(title);
+  const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
-  const finish = (save: boolean) => {
+  const save = useCallback(
+    (value: string) => {
+      const next = renamedTitle(opened, value);
+      if (next) onSave(next);
+    },
+    [opened, onSave],
+  );
+  useEffect(() => {
+    const field = input.current;
+    if (!saveOnUnmount || !field) return;
+    return () => {
+      // A regrouped row loses its field without a blur. StrictMode replays cleanup with the field still attached.
+      if (!field.isConnected && !finished.current) save(field.value);
+    };
+  }, [saveOnUnmount, save]);
+  const finish = (reason: RenameEnd, value: string) => {
     if (finished.current) return;
     finished.current = true;
-    const next = renamedTitle(opened, value);
-    if (save && next) onSave(next);
-    onFinish();
+    if (reason !== "Escape") save(value);
+    onFinish(reason);
   };
   return (
     <input
+      ref={input}
       autoFocus
       aria-label="Thread title"
-      value={value}
+      defaultValue={opened}
       onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={() => finish(true)}
+      onBlur={(event) => finish("blur", event.currentTarget.value)}
       onContextMenu={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
         event.preventDefault();
         event.stopPropagation();
-        finish(event.key === "Enter");
+        finish(event.key, event.currentTarget.value);
       }}
     />
   );
