@@ -1,6 +1,7 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PullRequestText } from "./PullRequestText";
+import { ThreadMedia } from "./ThreadImages";
 
 const ATTACHMENT = "https://github.com/user-attachments/assets/39560b5b-9e00-40c6-b053-605c3ef2d242";
 const BADGE = "https://ci.example.com/badge.svg";
@@ -53,6 +54,23 @@ it("shows GitHub's picture from where the core keeps it", async () => {
   const { container } = await links(`![The board](${ATTACHMENT})`);
   expect(answers.asked).toContain(ATTACHMENT);
   expect(container.querySelector("button[aria-label='View image: The board'] img")?.getAttribute("src")).toBe("openorc-file://kept.png");
+});
+
+it("follows a loaded image's link and opens the viewer only for a standalone image", async () => {
+  answers.give = () => ({ data: { kind: "image", url: "openorc-file://kept.png" } });
+  render(
+    <ThreadMedia scopeKey="pull">
+      <PullRequestText projectId="project">{`[![Build status](${ATTACHMENT})](#build-run)\n\n![The board](${ATTACHMENT})`}</PullRequestText>
+    </ThreadMedia>,
+  );
+  const link = await screen.findByRole("link", { name: "Build status" });
+  expect(link.getAttribute("href")).toBe("#build-run");
+  expect(fireEvent.click(within(link).getByRole("img", { name: "Build status" }))).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(within(link).queryByRole("button")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "View image: The board" }));
+  expect(await screen.findByRole("dialog", { name: "The board" })).toBeTruthy();
 });
 
 it("shows an attachment written as its bare address as the film it is", async () => {

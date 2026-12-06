@@ -1,9 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { PullRequestActivity, PullRequestDetail, PullRequestThread, PullRequestThreads, RpcMethod, RpcParams, RpcResults } from "@openorc/protocol";
 import type { CommentDraft, CommentLocation, DiffNote } from "../components/DiffView";
+import { PullRequestFace } from "../components/PullRequestFace";
 import { core } from "../lib/rpc";
 import { invalidateTags, queryClient } from "../lib/client";
 import { PullRequestView } from "./PullRequestView";
@@ -39,7 +40,7 @@ vi.mock("../components/PullRequestReviewer", () => ({
   },
 }));
 vi.mock("../components/PullRequestReviewBar", () => ({ PullRequestReviewBar: () => null }));
-vi.mock("../components/TopBar", () => ({ TopBar: () => null }));
+vi.mock("../components/TopBar", () => ({ TopBar: ({ actions }: { actions: ReactNode }) => actions }));
 
 const commit = (letter: string) => letter.repeat(40);
 const patchAt = (letter: string) => ["diff --git a/app.ts b/app.ts", "--- a/app.ts", "+++ b/app.ts", "@@ -1,1 +1,1 @@", "-const a = 0;", `+const a = "${letter}";`].join("\n");
@@ -90,6 +91,39 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   vi.restoreAllMocks();
+});
+
+it("retries a failed avatar on Refresh pull request and keeps successful downloads cached", async () => {
+  const ada = "https://avatars.githubusercontent.com/u/1?s=64";
+  const rini = "https://avatars.githubusercontent.com/u/2?s=64";
+  const readAda = vi.fn(async () => ({ kind: "image", url: "openorc-file://ada.png" })).mockRejectedValueOnce(new Error("Download failed"));
+  const readRini = vi.fn(async () => ({ kind: "image", url: "openorc-file://rini.png" }));
+  const otherProject = vi.fn().mockRejectedValue(new Error("Download failed"));
+  const usualCall = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation(async (method, params) => {
+    if (method === "pulls.activity") return { ...activity, assignees: ["ada", "rini"], faces: { ada, rini } } satisfies PullRequestActivity;
+    if (method === "pulls.media" && "projectId" in params && "url" in params) {
+      if (params.projectId === "other") return otherProject();
+      return params.url === ada ? readAda() : readRini();
+    }
+    return usualCall(method, params);
+  });
+  const { container } = render(
+    <QueryClientProvider client={queryClient}>
+      <PullRequestView projectId="project" number={7} />
+      <PullRequestFace projectId="other" login="theo" picture={ada} size={18} />
+    </QueryClientProvider>,
+  );
+  const pictures = (src: string) => container.querySelectorAll(`.pull-face img[src="${src}"]`);
+  await waitFor(() => expect(pictures("openorc-file://rini.png")).toHaveLength(1));
+  expect(screen.getAllByText("A", { selector: ".pull-face" })).toHaveLength(2);
+  expect(readAda).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pull request" }));
+  await waitFor(() => expect(pictures("openorc-file://ada.png")).toHaveLength(2));
+  expect(readAda).toHaveBeenCalledTimes(2);
+  expect(readRini).toHaveBeenCalledTimes(1);
+  expect(otherProject).toHaveBeenCalledTimes(1);
 });
 
 it("comments on the commit whose diff the comment was started on, after the diff refreshes", async () => {

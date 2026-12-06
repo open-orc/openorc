@@ -9,8 +9,8 @@ import { attachmentLinks } from "../lib/pull-request-text";
 const steps: NonNullable<StreamdownProps["rehypePlugins"]> = [...Object.values(defaultRehypePlugins), attachmentLinks];
 
 /**
- * A picture or a film from a pull request's text. One on GitHub is fetched by the core and shown in place: a picture
- * opens in the image viewer, a film plays where it stands. One from anywhere else is never loaded, since its address
+ * A picture or a film from a pull request's text. One on GitHub is fetched by the core and shown in place: a standalone
+ * picture opens in the image viewer, a film plays where it stands. One from anywhere else is never loaded, since its address
  * could watch who opens it: it is a link to itself under its own words, or, inside a link, that link's words.
  */
 function PullMedia({ projectId, src, alt, linked }: { projectId: string; src: string; alt: string; linked: boolean }) {
@@ -29,9 +29,12 @@ function PullMedia({ projectId, src, alt, linked }: { projectId: string; src: st
   if (!media.data) return <span className="pull-media-loading" role="img" aria-label={alt || "Loading attachment"} />;
   if (media.data.kind === "video") return <video className="pull-media" controls preload="metadata" src={media.data.url} aria-label={alt || "Video"} />;
   const { url } = media.data;
+  const label = alt || "Image";
+  const image = <img className="pull-media" src={url} alt={label} loading="lazy" />;
+  if (linked) return image;
   return (
-    <button type="button" className="pull-media-open" aria-label={`View image: ${alt || "Image"}`} onClick={() => openImage({ src: url, label: alt || "Image", path: null })}>
-      <img className="pull-media" src={url} alt={alt} loading="lazy" />
+    <button type="button" className="pull-media-open" aria-label={`View image: ${label}`} onClick={() => openImage({ src: url, label, path: null })}>
+      {image}
     </button>
   );
 }
