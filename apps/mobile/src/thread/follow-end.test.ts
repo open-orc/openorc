@@ -33,8 +33,8 @@ it("lets go when the reader drags away from the end, and follows again once the 
   list().grabbed();
   list().scrolled(at(300));
   expect(onFollow).toHaveBeenLastCalledWith(false);
-  list().released();
-  // Coasting on after the drag changes nothing until it arrives.
+  list().released({ ...at(300), velocity: { y: 0 } });
+  // Layout moves after the reader stops leave their position alone.
   onFollow.mockClear();
   list().scrolled(at(200));
   expect(onFollow).not.toHaveBeenCalled();
@@ -56,5 +56,19 @@ it("takes a send as the reader's return to the end, even mid drag", () => {
   send();
   onFollow.mockClear();
   list().scrolled(at(250));
+  expect(onFollow).not.toHaveBeenCalled();
+});
+
+it("lets go when a flick lifts near the end and coasts away", () => {
+  const { onFollow, list } = follow();
+  list().grabbed();
+  list().scrolled(at(20));
+  list().released({ ...at(20), velocity: { y: -1 } });
+  expect(onFollow).toHaveBeenLastCalledWith(true);
+  list().scrolled(at(115));
+  expect(onFollow).toHaveBeenLastCalledWith(false);
+  list().released(at(115));
+  onFollow.mockClear();
+  list().scrolled(at(140));
   expect(onFollow).not.toHaveBeenCalled();
 });

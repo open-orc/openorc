@@ -310,7 +310,7 @@ export function Transcript({
   const settle = useCallback(
     (event: { nativeEvent: ScrollPosition }) => {
       onScroll(event);
-      follow.released();
+      follow.released(event.nativeEvent);
     },
     [onScroll, follow],
   );

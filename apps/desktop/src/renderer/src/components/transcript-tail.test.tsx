@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from "@testing-library/react";
+import { cleanup, fireEvent, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useFollowTail } from "./transcript-tail";
 
@@ -30,8 +30,14 @@ function chat() {
   const scroller = document.createElement("div");
   const content = document.createElement("div");
   scroller.append(content);
-  document.body.append(scroller);
   let height = 0;
+  let top = 0;
+  Object.defineProperty(scroller, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = Math.max(0, Math.min(value, height - 200));
+    },
+  });
   Object.defineProperty(scroller, "clientHeight", { get: () => 200 });
   Object.defineProperty(scroller, "scrollHeight", { get: () => height });
   Object.defineProperty(content, "offsetHeight", { get: () => height });
@@ -49,21 +55,44 @@ function chat() {
 it("keeps the newest content in view however it grows, with no new message to say so", () => {
   const { scroller, grow } = chat();
   grow(500);
-  expect(scroller.scrollTop).toBe(500);
+  expect(scroller.scrollTop).toBe(300);
   // A reply's next bubble lands after its turn has ended: the same messages, only taller.
   grow(640);
-  expect(scroller.scrollTop).toBe(640);
+  expect(scroller.scrollTop).toBe(440);
 });
 
-it("leaves a reader who read up where they are, until they send", () => {
+const readUp = [
+  { name: "wheel", move: (el: HTMLElement) => fireEvent.wheel(el, { deltaY: -40 }) },
+  ...["ArrowUp", "PageUp", "Home", " "].map((key) => ({
+    name: key === " " ? "Shift+Space" : key,
+    move: (el: HTMLElement) => fireEvent.keyDown(el, { key, shiftKey: key === " " }),
+  })),
+  {
+    name: "touch",
+    move(el: HTMLElement) {
+      fireEvent.touchStart(el, { touches: [{ clientY: 100 }] });
+      fireEvent.touchMove(el, { touches: [{ clientY: 140 }] });
+    },
+  },
+];
+
+it.each(readUp)("leaves the reader where $name took them until they send", ({ move }) => {
   const { scroller, grow, toNewest } = chat();
   grow(500);
-  scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+  move(scroller);
   scroller.scrollTop = 120;
   grow(640);
   expect(scroller.scrollTop).toBe(120);
   toNewest();
-  expect(scroller.scrollTop).toBe(640);
+  expect(scroller.scrollTop).toBe(440);
   grow(700);
-  expect(scroller.scrollTop).toBe(700);
+  expect(scroller.scrollTop).toBe(500);
+});
+
+it.each(readUp)("keeps following after $name when the chat fits", ({ move }) => {
+  const { scroller, grow } = chat();
+  grow(150);
+  move(scroller);
+  grow(500);
+  expect(scroller.scrollTop).toBe(300);
 });

@@ -255,7 +255,7 @@ export function OrclingChatList({ chat, blocks, typing, runId, hasOlder, loadOld
   const settle = useCallback(
     ({ nativeEvent }: { nativeEvent: ScrollPosition }) => {
       follow.scrolled(nativeEvent);
-      follow.released();
+      follow.released(nativeEvent);
     },
     [follow],
   );

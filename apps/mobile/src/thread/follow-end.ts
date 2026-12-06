@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useReducedMotion } from "react-native-reanimated";
 
 /** What a scroll event says about where the reader is. */
-export type ScrollPosition = { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number }; contentInset?: { bottom?: number } };
+export type ScrollPosition = { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number }; contentInset?: { bottom?: number }; velocity?: { y: number } };
 
 /** How near the end still counts as reading the newest message. */
 const AT_END = 24;
@@ -21,13 +21,13 @@ export const FOLLOW_REACH = 10;
  * the view to the end.
  */
 export function useFollowEnd(listRef: RefObject<LegendListRef | null>, followKey: number, onFollow: (following: boolean) => void) {
-  const touching = useRef(false);
+  const readerScrolling = useRef(false);
   const still = useReducedMotion();
   const sent = useRef(followKey);
   useEffect(() => {
     if (sent.current === followKey) return;
     sent.current = followKey;
-    touching.current = false;
+    readerScrolling.current = false;
     onFollow(true);
     void listRef.current?.scrollToEnd({ animated: !still });
   }, [followKey, onFollow, listRef, still]);
@@ -36,16 +36,16 @@ export function useFollowEnd(listRef: RefObject<LegendListRef | null>, followKey
       /** A scroll event. True when it left the view at the end. */
       scrolled({ contentOffset, layoutMeasurement, contentSize, contentInset }: ScrollPosition): boolean {
         const atEnd = contentOffset.y + layoutMeasurement.height - (contentInset?.bottom ?? 0) >= contentSize.height - AT_END;
-        if (atEnd || touching.current) onFollow(atEnd);
+        if (atEnd || readerScrolling.current) onFollow(atEnd);
         return atEnd;
       },
       /** The reader took hold of the list. */
       grabbed() {
-        touching.current = true;
+        readerScrolling.current = true;
       },
-      /** The reader's drag, or the coasting after it, ended. */
-      released() {
-        touching.current = false;
+      /** A flick still belongs to the reader until momentum ends, when velocity is absent or zero. */
+      released({ velocity }: ScrollPosition) {
+        if (!velocity?.y) readerScrolling.current = false;
       },
     }),
     [onFollow],

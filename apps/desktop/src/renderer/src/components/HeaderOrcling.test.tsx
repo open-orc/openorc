@@ -50,8 +50,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
-      disconnect() {}
+      private readonly controller = new AbortController();
+      constructor(private readonly notify: () => void) {}
+      observe(target: Element) {
+        target.addEventListener("test-resize", this.notify, { signal: this.controller.signal });
+      }
+      disconnect() {
+        this.controller.abort();
+      }
     },
   );
 });
@@ -132,4 +138,25 @@ it("keeps her face's ref through re-renders, so Base UI doesn't re-attach it and
   const lookups = vi.spyOn(Element.prototype, "closest");
   for (let tick = 1; tick <= 3; tick++) view.rerender(shell(tick));
   expect(lookups.mock.calls.filter(([selector]) => selector === ".app-shell")).toEqual([]);
+});
+
+it("scrolls the open chat when its message content grows", async () => {
+  state.orclings = [orcling("Rini")];
+  state.chats.set("Rini-chat", { unread: false, lastActivityAt: 5, seenAt: 5 });
+  state.blocks = [said("a1", "assistant", "Still working.")];
+  render(<HeaderOrcling />);
+  fireEvent.click(screen.getByRole("button", { name: "Chat with Rini" }));
+  const chat = await screen.findByRole("dialog", { name: "Chat with Rini" });
+  const scroller = chat.querySelector<HTMLElement>(".orcling-small-chat-body")!;
+  const messages = scroller.firstElementChild!;
+  expect(messages.contains(screen.getByText("Still working."))).toBe(true);
+  Object.defineProperty(scroller, "clientHeight", { value: 200 });
+  let height = 150;
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+  Object.defineProperty(messages, "offsetHeight", { get: () => height });
+  const scroll = vi.spyOn(scroller, "scrollTop", "set");
+  messages.dispatchEvent(new Event("test-resize"));
+  height = 800;
+  messages.dispatchEvent(new Event("test-resize"));
+  expect(scroll).toHaveBeenLastCalledWith(height);
 });

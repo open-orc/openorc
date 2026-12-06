@@ -83,8 +83,11 @@ export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: 
     };
     // Input arrives before scroll events. Release the tail before a render or
     // ResizeObserver can undo the first few pixels of an upward gesture.
+    const readUp = () => {
+      if (el.scrollTop > 0) pinned.current = false;
+    };
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) pinned.current = false;
+      if (event.deltaY < 0) readUp();
       else if (event.deltaY > 0 && atBottom()) pinned.current = true;
     };
     let touchY: number | undefined;
@@ -93,12 +96,12 @@ export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: 
     };
     const onTouchMove = (event: TouchEvent) => {
       const nextY = event.touches[0]?.clientY;
-      if (nextY !== undefined && touchY !== undefined && nextY > touchY) pinned.current = false;
+      if (nextY !== undefined && touchY !== undefined && nextY > touchY) readUp();
       touchY = nextY;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) pinned.current = false;
+      if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) readUp();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });
