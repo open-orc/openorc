@@ -56,7 +56,7 @@ function PanelTab({ tab, page, active, unsaved, onSelect, onClose, onKeyDown }: 
         <span className="work-tab-title">{label}</span>
       </button>
       <button className="work-tab-close" aria-label={`Close ${label}`} data-tip={`Close ${label}`} onClick={() => onClose(tab.id)}>
-        <X size={12} />
+        <X size={14} />
       </button>
     </div>
   );
