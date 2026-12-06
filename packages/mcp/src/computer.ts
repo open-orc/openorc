@@ -43,8 +43,8 @@ export function registerComputerTool(mcp: McpServer, execute: (command: Computer
     async (input, { signal }) => {
       const command = ComputerCommand.safeParse(input);
       if (!command.success) return { content: [{ type: "text" as const, text: invalid(command.error) }], isError: true };
-      const { screenshot, text } = await execute(command.data, signal);
-      return { content: [{ type: "text" as const, text }, ...(screenshot ? [{ type: "image" as const, ...screenshot }] : [])] };
+      const { screenshot, text, isError } = await execute(command.data, signal);
+      return { content: [{ type: "text" as const, text }, ...(screenshot ? [{ type: "image" as const, ...screenshot }] : [])], isError };
     },
   );
 }

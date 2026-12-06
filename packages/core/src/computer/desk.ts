@@ -10,12 +10,15 @@ const targetKey = (target: Target): string => `${target.app}\n${target.window ??
 
 /** How many looks a conversation keeps short names for. Older refs are answered with "look again". */
 const KEPT_LOOKS = 40;
+const KEPT_OUTLINES = 8;
 
-/** `a`, `b` … `z`, `aa`, `ab` …: the short name of a conversation's nth look. */
-function aliasFor(index: number): string {
-  let name = "";
-  for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(97 + (n % 26)) + name;
-  return name;
+/** Short names shared across desks so a recreated desk cannot give an old ref a new meaning. */
+export function* lookAliases(): Generator<string, never> {
+  for (let index = 0; ; index++) {
+    let name = "";
+    for (let n = index; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(97 + (n % 26)) + name;
+    yield name;
+  }
 }
 
 /**
@@ -26,13 +29,14 @@ export class Desk {
   private readonly looks = new Map<string, { id: string; target: Target }>();
   private readonly aliases = new Map<string, string>();
   private readonly outlines = new Map<string, OutlineLine[]>();
-  private count = 0;
+
+  constructor(private readonly names = lookAliases()) {}
 
   /** The short name for an engine snapshot, the same one each time it comes back. */
   alias(snapshotId: string, target: Target): string {
     const known = this.aliases.get(snapshotId);
     if (known) return known;
-    const alias = aliasFor(this.count++);
+    const alias = this.names.next().value;
     this.looks.set(alias, { id: snapshotId, target });
     this.aliases.set(snapshotId, alias);
     if (this.looks.size > KEPT_LOOKS) this.forgetOldest();
@@ -59,7 +63,10 @@ export class Desk {
   }
 
   keepOutline(target: Target, lines: OutlineLine[]): void {
-    this.outlines.set(targetKey(target), lines);
+    const key = targetKey(target);
+    this.outlines.delete(key);
+    this.outlines.set(key, lines);
+    if (this.outlines.size > KEPT_OUTLINES) this.outlines.delete(this.outlines.keys().next().value!);
   }
 
   private forgetOldest(): void {

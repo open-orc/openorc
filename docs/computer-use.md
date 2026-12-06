@@ -19,7 +19,7 @@ On macOS the same page lists what the system must allow, Accessibility and Scree
 | `do`         | `steps`, optional `expect`, `app`, `window`              | Each step's outcome, whether the expected text was seen, and what changed in the window.     |
 | `screenshot` | optional `app`, `window`                                 | A picture of the app's window, or of the screen.                                             |
 
-`look` returns only what can be acted on unless `all` asks for plain text too. `find` searches the window, `under` reads one part of it, and `menu` reads the app's menu commands.
+`look` returns only what can be acted on unless `all` asks for plain text too. `find` searches the window, `under` reads one part of it, and `menu` reads the app's menu commands. Combining `find` and `under` searches within that control.
 
 `do` runs up to 20 steps in order and stops at the first one that fails:
 
@@ -45,10 +45,10 @@ On macOS the same page lists what the system must allow, Accessibility and Scree
 Every `do` result is evidence, not a claim:
 
 - Each step says **done**, **sent, not confirmed**, or why it failed.
-- `expect` names text that should be on screen once the steps worked. The result says whether it was seen within 3 seconds.
+- `expect` names text that should be on screen once the steps worked. The result says whether it was seen within 3 seconds and whether it was already in the last read of that window.
 - The window is read again and compared with the last read. It is the window the steps' refs are in; `app` and `window` name it when no step does. The result lists the lines that are new and the lines that are gone, or says that nothing changed.
 
-A ref stays good until its control changes. An agent that uses an old one is told to look again.
+Each conversation runs one command at a time. It keeps refs from its last 40 looks and outlines of its eight most recently read windows. OpenOrc keeps the 32 most recently used idle conversations. When a control changes or its ref expires, the agent is told to look again.
 
 ## Working in the background
 
@@ -64,4 +64,4 @@ An agent uses the tool only during an active turn of its own conversation. What 
 
 ## What runs on your computer
 
-OpenOrc carries [agent-desktop](https://github.com/vercel-labs/agent-desktop) for macOS, Windows and Linux and runs it from the app's main process, one session for each conversation, ended after five quiet minutes. Its record of the windows it read is kept in OpenOrc's data folder and removed when the session ends. When OpenOrc runs inside a WSL distribution, the engine still runs on Windows, where the desktop is.
+OpenOrc carries [agent-desktop](https://github.com/vercel-labs/agent-desktop) for macOS, Windows and Linux and runs it from the app's main process, one session for each conversation, ended after five quiet minutes. Its record of the windows it read is kept in OpenOrc's data folder and removed when the session ends. On startup, OpenOrc removes any sessions left by a quit or crash before a conversation can use the computer. When OpenOrc runs inside a WSL distribution, the engine still runs on Windows, where the desktop is.

@@ -176,8 +176,10 @@ export class ComputerWork {
 
   private async find(command: CommandOf<"look">): Promise<ComputerResult> {
     const text = command.find!;
-    const scope = command.menu ? { surface: "menubar" } : {};
-    const found = await this.windowed({ app: command.app, window: command.window }, (at) => ({ tool: "find", args: { ...windowArgs(at), ...scope, text, limit: 50 } }));
+    const scope = { ...(command.menu ? { surface: "menubar" } : {}), ...(command.under ? { root: this.desk.engineRef(command.under) } : {}) };
+    const rootTarget = command.under ? this.desk.targetOf(command.under) : null;
+    const window = command.window ?? (rootTarget?.app === command.app ? rootTarget.window : undefined);
+    const found = await this.windowed({ app: command.app, window }, (at) => ({ tool: "find", args: { ...windowArgs(at), ...scope, text, limit: 50 } }));
     if (!found.reply.ok) throw new Error(engineProblem(found.reply.error));
     const data = found.reply.data as FindData;
     // The engine lists what holds a match too: its window, its groups, the menus above a command.
@@ -211,9 +213,9 @@ export class ComputerWork {
     }
     const expect = failed ? undefined : command.expect;
     const after = target ? await this.settle(target, expect) : null;
-    if (expect) report.push(`Expected "${expect}": ${expectation(after)}`);
+    if (expect) report.push(`Expected "${expect}": ${after?.expectation ?? "not checked, since no step names an app or a ref to read a window by."}`);
     const overlays = target ? await this.overlays(target, open) : "";
-    return { text: [report.join("\n"), after ? this.changes(after.seen) : "", overlays].filter(Boolean).join("\n\n") };
+    return { text: [report.join("\n"), after ? this.changes(after.seen) : "", overlays].filter(Boolean).join("\n\n"), ...(failed && { isError: true }) };
   }
 
   private async step(step: ComputerStep): Promise<Delivered> {
@@ -278,12 +280,14 @@ export class ComputerWork {
   }
 
   /** The window once the steps ran. Text that was expected and is not there yet is given a few seconds to appear. */
-  private async settle(target: Target, expect: string | undefined): Promise<{ seen: Seen | string; met: boolean | null }> {
+  private async settle(target: Target, expect: string | undefined): Promise<{ seen: Seen | string; expectation?: string }> {
     const seen = await this.read(target);
-    if (!expect || typeof seen === "string") return { seen, met: null };
-    if (holdsText(seen.lines, expect)) return { seen, met: true };
-    const appeared = await this.appears(seen.target, expect);
-    return { seen: appeared ? await this.read(seen.target) : seen, met: appeared };
+    if (!expect) return { seen };
+    if (typeof seen === "string") return { seen, expectation: "not checked, since the window could not be read." };
+    const present = holdsText(seen.lines, expect);
+    if (!present && !(await this.appears(seen.target, expect))) return { seen, expectation: `not seen within ${EXPECT_MS / 1000} seconds.` };
+    const before = this.desk.lastOutline(seen.target);
+    return { seen: present ? seen : await this.read(seen.target), expectation: before && holdsText(before, expect) ? "was already on screen before the steps." : "seen." };
   }
 
   private async appears(target: Target, text: string): Promise<boolean> {
@@ -346,12 +350,6 @@ function isReadableWindow(window: WindowRow): boolean {
 /** A window that cannot be read now, with a title of its own and the size of one, as against the strips and layers an app keeps for itself. */
 function isAwayWindow(window: WindowRow): boolean {
   return window.accessible === false && window.title !== window.app_name && Boolean(window.title.trim()) && windowSized(window);
-}
-
-function expectation(after: { met: boolean | null } | null): string {
-  if (!after) return "not checked, since no step names an app or a ref to read a window by.";
-  if (after.met === null) return "not checked, since the window could not be read.";
-  return after.met ? "seen." : `not seen within ${EXPECT_MS / 1000} seconds.`;
 }
 
 function describeChanges(name: string, before: OutlineLine[], after: OutlineLine[], whole: string): string {

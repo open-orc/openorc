@@ -167,6 +167,7 @@ it("stops at the first step that fails and tries a refused step once more with r
   expect(done.text).toContain("1. click a2: done (used the real pointer and keyboard)");
   expect(done.text).toContain('2. set a1 to "x": failed: STALE_REF. That control changed or is gone. Look again and use a new ref.\nThe 1 later steps did not run.');
   expect(done.text).not.toContain("Expected");
+  expect(done.isError).toBe(true);
 });
 
 it("refuses a ref no look gave without calling the engine", async () => {
@@ -279,4 +280,35 @@ it("says how a spot in a picture of the screen becomes a point on it", async () 
     (call) => (call.tool === "list-displays" ? ok([{ bounds: { x: 0, y: 0, width: 1728, height: 1117 } }]) : undefined),
   );
   expect((await work.run({ action: "screenshot" })).text).toBe("Screenshot of the screen. For the point step, a spot at picture x,y is screen x = 0 + x × 1.102, y = 0 + y × 1.102.");
+});
+
+it("searches only under the supplied ref and refuses an unknown root", async () => {
+  const { work, calls } = engine((call) =>
+    call.tool === "snapshot"
+      ? notes(
+          () => "",
+          () => "s1",
+        )()
+      : ok({ snapshot_id: "s2", total_matches: 0, matches: [] }),
+  );
+  await work.run({ action: "look", app: "Notes" });
+  const search = { action: "look", app: "Notes", find: "Send" } as const;
+  await work.run({ ...search, under: "a1" });
+  expect(calls.at(-1)).toMatchObject({ tool: "find", args: { text: "Send", root: "@s1:e1", window_id: "w-1" } });
+  await expect(work.run({ ...search, under: "zz1" })).rejects.toThrow("No look gave the ref zz1");
+});
+
+it("identifies expected text already present in the last read of the same window", async () => {
+  const { work } = engine((call) =>
+    call.tool === "snapshot"
+      ? notes(
+          () => "",
+          () => "s1",
+        )()
+      : ok({}),
+  );
+  await work.run({ action: "look", app: "Notes" });
+  const done = await work.run({ action: "do", steps: [{ step: "click", ref: "a2" }], expect: "send" });
+  expect(done.text).toContain('Expected "send": was already on screen before the steps.');
+  expect(done.text).toContain('Nothing changed in Notes "Draft".');
 });

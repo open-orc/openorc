@@ -268,6 +268,25 @@ void test("the computer tool binds identity to the MCP connection, checks each a
   ]);
 });
 
+void test("a failed computer step marks the call as an error and preserves its report", async (t) => {
+  const { host, connect } = await fixture(t);
+  const text = "1. click zz1: failed: No look gave the ref zz1.\nThe 1 later steps did not run.";
+  host.computer = async () => ({ text, isError: true });
+  const client = await connect("computer-run");
+  const result = await client.callTool({
+    name: "computer",
+    arguments: {
+      action: "do",
+      steps: [
+        { step: "click", ref: "zz1" },
+        { step: "click", ref: "c39" },
+      ],
+    },
+  });
+  assert.equal(result.isError, true);
+  assert.equal(resultText(result), text);
+});
+
 test("browser is absent from hosts without a browser and from read-only task comments", async (t) => {
   const { host, connect } = await fixture(t);
   const client = await connect("comment");
