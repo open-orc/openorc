@@ -1057,6 +1057,9 @@ button.browser-empty:hover,
     html[data-transparent-sidebar="true"] .workspace-navigation ~ .work-row {
       clip-path: inset(0);
     }
+    html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] {
+      width: var(--sidebar-overlay-width);
+    }
     html[data-transparent-sidebar="true"] .workspace-navigation[data-open="true"] ~ .work-row {
       clip-path: inset(0 0 0 var(--sidebar-overlay-width));
       transition: clip-path var(--duration-arrive) var(--ease-out);
