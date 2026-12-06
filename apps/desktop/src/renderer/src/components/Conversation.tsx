@@ -97,7 +97,11 @@ export function Conversation({ scope, project }: ConversationProps) {
       </HostedConversationBoundary>
     );
   const content =
-    scope.kind === "thread" && isSubagentThread(scope.thread) ? <SubagentConversation thread={scope.thread} project={project} /> : <IndividualConversation scope={scope} project={project} />;
+    scope.kind === "thread" && isSubagentThread(scope.thread) ? (
+      <SubagentConversation thread={scope.thread} project={project} />
+    ) : (
+      <IndividualConversation key={scope.kind === "thread" ? scope.thread.id : scope.task.id} scope={scope} project={project} />
+    );
   return scope.kind === "thread" && scope.thread.owner?.brain === "hosted" ? <HostedConversationBoundary thread={scope.thread}>{content}</HostedConversationBoundary> : content;
 }
 
@@ -296,7 +300,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     waitForSave: settings.waitForSave,
     task: taskDraft.task,
   };
-  const optimistic = useOptimisticSend({ conversation, submitter, request, run: merged, queued: thread?.queued, composer, draftKey, hostedFiles, task: taskDraft, route: orclings.route });
+  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread?.queued, composer, draftKey, hostedFiles, task: taskDraft, route: orclings.route });
   const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer, {
     messages: optimistic.queued,
     arriving: optimistic.queueing,
@@ -338,7 +342,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     if (heard && heard.blocks.length > 0)
       return (
         <TranscriptContext voice={voice} marks={marks} footers={footers} answersBlocked={answersBlocked} together={together.voices} notes={notes} thread={thread} composer={composer}>
-          <OutboxKey.Provider value={conversation.id}>
+          <OutboxKey.Provider value={draftKey}>
             <Transcript
               working={working}
               media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}

@@ -1,27 +1,38 @@
 import { createOutbox, type Outgoing } from "@openorc/client";
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 import { shownMacId, storage } from "../client";
 import type { Draft } from "./drafts";
 
-const unsentKey = (threadId: string) => `unsent.${shownMacId() ?? "none"}.${threadId}`;
+/** The Mac and thread captured by the screen. Escape dots because they separate the two IDs on disk. */
+export const phoneConversationKey = (macId: string | null, threadId: string) => [macId ?? "none", threadId].map((part) => encodeURIComponent(part).replaceAll(".", "%2E")).join(".");
 
-function kept(threadId: string): Outgoing<Draft>[] {
+function kept(scope: string): Outgoing<Draft>[] {
   try {
-    const saved: unknown = JSON.parse(storage.getString(unsentKey(threadId)) ?? "[]");
+    const saved: unknown = JSON.parse(storage.getString("unsent." + scope) ?? "[]");
     return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
   }
 }
 
-/**
- * This phone's messages on their way, by thread; Edit puts a draft back in its composer. One that did not go is kept
- * on the phone per Mac and thread, as drafts are, so it still waits after iOS ends the app.
- */
+function save(scope: string, messages: Outgoing<Draft>[]) {
+  if (messages.length) storage.set("unsent." + scope, JSON.stringify(messages));
+  else storage.remove("unsent." + scope);
+}
+
+/** MMKV has one synchronous writer on the phone. Each operation updates one ID in the current stored value. */
 export const outbox = createOutbox<Draft>({
   read: kept,
-  write: (threadId, messages) => (messages.length ? storage.set(unsentKey(threadId), JSON.stringify(messages)) : storage.remove(unsentKey(threadId))),
+  put: (scope, message) => save(scope, [...kept(scope).filter((each) => each.id !== message.id), message]),
+  remove: (scope, id) =>
+    save(
+      scope,
+      kept(scope).filter((each) => each.id !== id),
+    ),
 });
 
-/** The thread a transcript shows, whose messages that did not go take Retry and Edit there. */
 export const OutboxKey = createContext<string | null>(null);
+
+export function usePhoneConversationKey(threadId: string) {
+  return useContext(OutboxKey) ?? phoneConversationKey(shownMacId(), threadId);
+}

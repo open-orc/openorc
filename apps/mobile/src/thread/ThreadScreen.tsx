@@ -10,7 +10,7 @@ import { client, useLinkState, useRpc } from "../client";
 import { useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
-import { outbox, OutboxKey } from "../composer/outbox";
+import { outbox, OutboxKey, phoneConversationKey, usePhoneConversationKey } from "../composer/outbox";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useOwnCloud } from "../cloud/use-own-cloud";
 import { useCoverHome } from "../home/home-cover";
@@ -90,7 +90,7 @@ function LoadFailed({ retry }: { retry: () => void }) {
 function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActivity, composerInset, listRef, followKey }: PaneProps) {
   const { merged: recorded, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
   // This phone's messages on their way show after what the Mac recorded, until its copy takes their place.
-  const outgoing = useOutgoing(outbox, threadId);
+  const outgoing = useOutgoing(outbox, usePhoneConversationKey(threadId), recorded);
   const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
   const waiting = useWaitingApprovals(threadId, shown);
   const notes = useThreadNotes(thread);
@@ -259,6 +259,16 @@ function ThreadProviders({ contexts, children }: { contexts: ThreadContexts; chi
  */
 export function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const link = useLinkState();
+  const scope = phoneConversationKey(link.kind === "unpaired" ? null : link.mac.id, id);
+  return (
+    <OutboxKey.Provider value={scope}>
+      <ThreadContents key={scope} id={id} />
+    </OutboxKey.Provider>
+  );
+}
+
+function ThreadContents({ id }: { id: string }) {
   const { threadQuery, thread, runsQuery, runs, activeRun } = useOpenThread(id);
   const { settings, cloud } = useThreadSettings(id, thread, activeRun);
   const contexts = useThreadContexts(id, thread, runs, cloud);
@@ -282,21 +292,19 @@ export function ThreadScreen() {
       <ConversationHeader chat={chat} title={thread ? () => <ThreadTitle thread={thread} onRename={actions.rename} /> : null} menu={menu} />
       <ThreadProviders contexts={contexts}>
         {thread ? (
-          <OutboxKey.Provider value={id}>
-            <ConversationPane
-              chat={chat}
-              threadId={id}
-              thread={thread}
-              runs={runs}
-              loading={runsQuery.isLoading}
-              failed={Boolean(runsQuery.error)}
-              retry={() => void runsQuery.refetch()}
-              onActivity={setActivity}
-              composerInset={room.composerInset}
-              listRef={room.listRef}
-              followKey={room.sends}
-            />
-          </OutboxKey.Provider>
+          <ConversationPane
+            chat={chat}
+            threadId={id}
+            thread={thread}
+            runs={runs}
+            loading={runsQuery.isLoading}
+            failed={Boolean(runsQuery.error)}
+            retry={() => void runsQuery.refetch()}
+            onActivity={setActivity}
+            composerInset={room.composerInset}
+            listRef={room.listRef}
+            followKey={room.sends}
+          />
         ) : (
           <View className="flex-1 items-center justify-center">{threadQuery.isLoading ? <WorkingMark /> : <Text className="text-ink-4">Thread not found</Text>}</View>
         )}

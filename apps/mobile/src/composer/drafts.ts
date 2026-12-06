@@ -1,6 +1,7 @@
 import type { Quote } from "@openorc/client";
 import { useCallback, useState } from "react";
 import { shownMacId, storage } from "../client";
+import { phoneConversationKey } from "./outbox";
 import type { DraftReply, DraftTag } from "./note-draft";
 
 /** An image in a draft: where the Mac saved it, and the resized copy the phone shows. */
@@ -21,42 +22,43 @@ export interface Draft {
 }
 
 const EMPTY: Draft = { text: "", images: [] };
-const keyOf = (threadId: string) => `draft.${shownMacId() ?? "none"}.${threadId}`;
+const keyOf = (scope: string) => "draft." + scope;
 
-function read(threadId: string): Draft {
+function read(scope: string): Draft {
   try {
-    const saved = storage.getString(keyOf(threadId));
+    const saved = storage.getString(keyOf(scope));
     return saved ? { ...EMPTY, ...(JSON.parse(saved) as Partial<Draft>) } : EMPTY;
   } catch {
     return EMPTY;
   }
 }
 
-function write(threadId: string, draft: Draft): void {
-  if (draft.text || draft.images.length || draft.quotes?.length) storage.set(keyOf(threadId), JSON.stringify(draft));
-  else storage.remove(keyOf(threadId));
+function write(scope: string, draft: Draft): void {
+  if (draft.text || draft.images.length || draft.quotes?.length) storage.set(keyOf(scope), JSON.stringify(draft));
+  else storage.remove(keyOf(scope));
 }
 
 /** Adds words to a thread's draft from outside its composer, after what is written there, as a task's button set not to send does. */
 export function addToDraft(threadId: string, words: string): void {
-  const draft = read(threadId);
-  write(threadId, { ...draft, text: [draft.text, words].filter((text) => text.trim()).join("\n\n") });
+  const scope = phoneConversationKey(shownMacId(), threadId);
+  const draft = read(scope);
+  write(scope, { ...draft, text: [draft.text, words].filter((text) => text.trim()).join("\n\n") });
 }
 
 /**
  * What the person is writing in a thread, kept on the phone per Mac and thread as they type, so leaving the thread or
  * the app keeps it. A send empties it at once; Edit on a message that did not go, or one the queue refused, puts back what it took.
  */
-export function useDraft(threadId: string): [Draft, (update: (draft: Draft) => Draft) => void] {
-  const [draft, setDraft] = useState(() => read(threadId));
+export function useDraft(scope: string): [Draft, (update: (draft: Draft) => Draft) => void] {
+  const [draft, setDraft] = useState(() => read(scope));
   const update = useCallback(
     (change: (draft: Draft) => Draft) => {
       // The saved draft is the one to change: an image or a send can land after the reader swiped back.
-      const next = change(read(threadId));
-      write(threadId, next);
+      const next = change(read(scope));
+      write(scope, next);
       setDraft(next);
     },
-    [threadId],
+    [scope],
   );
   return [draft, update];
 }

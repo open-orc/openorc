@@ -26,7 +26,7 @@ const didNotGo = (block: Block): boolean => block.kind === "message" && block.fa
 function startsTurn(current: WorkTurn, block: Block): "turn" | "steer" | null {
   const key = current.blocks[0]?.turnKey;
   if (block.turnKey && key && block.turnKey !== key) return "turn";
-  if (current.blocks.every(didNotGo)) return "turn";
+  if (didNotGo(block) || current.blocks.every(didNotGo)) return "turn";
   if (block.kind !== "message" || block.role !== "user" || !current.blocks.some(fromAgent)) return null;
   return block.inTurn ? "steer" : "turn";
 }
@@ -72,6 +72,11 @@ export function workTurns(blocks: Block[]): WorkTurn[] {
     steered = undefined;
   }
   return turns;
+}
+
+/** The recorded group that owns live activity. Optimistic rows after it have no provider turn. */
+export function lastRecordedTurn(turns: WorkTurn[]): string | undefined {
+  return turns.findLast((turn) => turn.blocks.some((block) => !(block.kind === "message" && block.pending)))?.id;
 }
 
 /**

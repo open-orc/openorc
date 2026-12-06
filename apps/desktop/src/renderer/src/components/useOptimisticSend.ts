@@ -41,7 +41,6 @@ function returnToSavedDraft({ draftKey, hostedFiles }: SavedDraft, draft: SentDr
  * which puts its words, its files and its prepared task back in the composer.
  */
 export function useOptimisticSend({
-  conversation: { id: conversationId },
   submitter,
   request,
   run,
@@ -51,8 +50,6 @@ export function useOptimisticSend({
   route,
   ...saved
 }: SavedDraft & {
-  /** The conversation whose outbox this is. */
-  conversation: { id: string };
   submitter: Submitter;
   request: Omit<SubmitRequest, "now">;
   /** The conversation as recorded, which the messages not in it yet join. */
@@ -65,7 +62,7 @@ export function useOptimisticSend({
   route?: ((message: OutgoingMessage) => Route | undefined) | undefined;
 }) {
   const { send } = useOutbox(outbox, {
-    key: conversationId,
+    key: saved.draftKey,
     submitter,
     request,
     queued,
@@ -77,7 +74,7 @@ export function useOptimisticSend({
     },
     route,
   });
-  const outgoing = useOutgoing(outbox, conversationId);
+  const outgoing = useOutgoing(outbox, saved.draftKey, run);
   const shown = useMemo(() => withOutgoing(run, outgoing), [run, outgoing]);
   const shownQueue = useMemo(() => queuedWithOutgoing(queued, outgoing), [queued, outgoing]);
   return {

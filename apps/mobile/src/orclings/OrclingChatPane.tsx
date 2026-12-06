@@ -5,7 +5,7 @@ import { useEffect, useMemo, type RefObject } from "react";
 import { View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { client } from "../client";
-import { outbox } from "../composer/outbox";
+import { outbox, usePhoneConversationKey } from "../composer/outbox";
 import { WorkingMark } from "../ui/StateMark";
 import { Text } from "../ui/Text";
 import { OrclingChatList } from "./OrclingChatList";
@@ -37,7 +37,7 @@ export function OrclingChatPane({
   followKey: number;
 }) {
   const { merged: recorded, liveTranscript, hasOlder, loadOlder } = client.useConversationTranscript({ runs, threadId: thread.id });
-  const outgoing = useOutgoing(outbox, thread.id);
+  const outgoing = useOutgoing(outbox, usePhoneConversationKey(thread.id), recorded);
   const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
   const { live, working, generatingImage } = conversationActivity({ thread, activeRun: runs.at(-1), liveTranscript, compacting: false });
   useEffect(() => onActivity({ live, working, generatingImage }), [live, working, generatingImage, onActivity]);

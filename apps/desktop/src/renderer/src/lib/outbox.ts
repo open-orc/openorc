@@ -1,7 +1,8 @@
-import { createOutbox, type Outgoing } from "@openorc/client";
+import { createOutbox, type Outgoing, type OutboxStore } from "@openorc/client";
 import type { OnlineTaskThreadDraft } from "@openorc/protocol";
+import type { OrganizationProtectionChange } from "./organization-access-store";
 import { createContext } from "react";
-import { readDraft, removeDraft, writeDraft } from "./drafts";
+import { readDraft, removeDraft } from "./drafts";
 
 /**
  * What the composer held for a message on its way: its words, the paths of its files and the task prepared with it,
@@ -13,16 +14,78 @@ export interface SentDraft {
   task?: OnlineTaskThreadDraft;
 }
 
-const unsentKey = (conversationId: string) => `unsent.${conversationId}`;
+const prefix = "openorc.outbox.";
+const recordPrefix = (scope: string) => prefix + encodeURIComponent(scope) + "/";
+const recordKey = (scope: string, id: string) => recordPrefix(scope) + encodeURIComponent(id);
 
-/**
- * This window's messages on their way, by conversation. One that did not go is kept beside the drafts, so it still
- * waits with Retry and Edit after a reload or a quit.
- */
-export const outbox = createOutbox<SentDraft>({
-  read: (conversationId) => readDraft<{ messages: Outgoing<SentDraft>[] }>(unsentKey(conversationId), { messages: [] }).messages,
-  write: (conversationId, messages) => (messages.length ? void writeDraft(unsentKey(conversationId), { messages }) : removeDraft(unsentKey(conversationId))),
-});
+/** The old desktop store has no cloud author. Only local composers can import their old rows. */
+function migrateLocal(scope: string) {
+  if (!scope.startsWith("conversation.") || scope.startsWith("conversation.online:")) return;
+  const old = "unsent." + scope.slice("conversation.".length);
+  const legacy = readDraft<{ messages?: Outgoing<SentDraft>[] }>(old, {});
+  if (!Array.isArray(legacy.messages)) return;
+  for (const message of legacy.messages) {
+    const key = recordKey(scope, message.id);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(message));
+  }
+  removeDraft(old);
+}
+
+export const recoveryStore: OutboxStore<SentDraft> = {
+  read(scope) {
+    try {
+      migrateLocal(scope);
+    } catch {
+      // A full store can still read the old rows. Leave the original intact until migration succeeds.
+      return readDraft<{ messages: Outgoing<SentDraft>[] }>("unsent." + scope.slice("conversation.".length), { messages: [] }).messages;
+    }
+    const records: Outgoing<SentDraft>[] = [];
+    const start = recordPrefix(scope);
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(start)) continue;
+      const raw = localStorage.getItem(key);
+      try {
+        const row: Outgoing<SentDraft> | null = raw ? JSON.parse(raw) : null;
+        if (row && typeof row.error === "string" && key === recordKey(scope, row.id)) records.push(row);
+      } catch {
+        // A damaged record must not hide other messages in this conversation.
+      }
+    }
+    return records.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  },
+  put: (scope, message) => localStorage.setItem(recordKey(scope, message.id), JSON.stringify(message)),
+  remove: (scope, id) => localStorage.removeItem(recordKey(scope, id)),
+  subscribe(scope, change) {
+    const start = recordPrefix(scope);
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(start)) change();
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  },
+  exclusive(scope, id, action) {
+    if (navigator.locks) void navigator.locks.request(recordKey(scope, id), { ifAvailable: true }, (lock) => (lock ? action() : undefined));
+    else void action();
+  },
+};
+
+export const outbox = createOutbox(recoveryStore);
+
+export function clearHostedOutbox(storage: { keys(): string[]; removeItem(key: string): void }, change: OrganizationProtectionChange) {
+  if (!change.previousIdentity) return;
+  const [apiOrigin, accountId] = JSON.parse(change.previousIdentity) as [string, string];
+  const hosted = "conversation.online:";
+  const matches = (scope: string) => {
+    if (!scope.startsWith(hosted)) return false;
+    const [account, space, , origin] = JSON.parse(scope.slice(hosted.length)) as string[];
+    return account === accountId && origin === new URL(apiOrigin).origin && (change.reason === "account" || change.removed.includes(space!));
+  };
+  for (const key of storage.keys()) {
+    if (key.startsWith(prefix) && matches(decodeURIComponent(key.slice(prefix.length, key.indexOf("/", prefix.length))))) storage.removeItem(key);
+  }
+  outbox.forget(matches);
+}
 
 /** The conversation a transcript shows, whose messages that did not go take Retry and Edit there. */
 export const OutboxKey = createContext<string | null>(null);

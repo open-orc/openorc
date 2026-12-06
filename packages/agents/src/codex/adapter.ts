@@ -312,7 +312,7 @@ export class CodexAdapter {
         return;
       }
       // Reasoning summaries are off unless the turn asks; "auto" is what the Codex app shows. Models without summaries send an empty reasoning item.
-      await rpc.request(
+      const started = await rpc.request<{ turn?: { id: string } }>(
         "turn/start",
         {
           threadId,
@@ -331,6 +331,8 @@ export class CodexAdapter {
         },
         0,
       );
+      // The start reply can arrive before its notification. Do not revive a turn already completed in this batch.
+      if (turns === 0 && !activeTurnId && started.turn) activeTurnId = started.turn.id;
     };
 
     handle = new RunHandle(spec.runId, {
@@ -347,7 +349,10 @@ export class CodexAdapter {
       close: () => stopProcess(proc),
       canStopSubagent: (id) => subagents.canStop(id),
       stopSubagent: (id, reason) => subagents.stop(id, reason),
-      send: startTurn,
+      send: async (text, attachments) => {
+        await startup;
+        await startTurn(text, attachments);
+      },
       applySettings: async ({ model, effort, fastMode }) => {
         if (!threadId) throw new Error("Codex has no thread yet.");
         if (activeTurnId || compaction) throw new Error("Wait for the current turn to finish before changing its settings.");
@@ -456,36 +461,35 @@ export class CodexAdapter {
     });
     rpc.on("request", (req) => void this.handleServerRequest(spec.runId, rpc, req, emit, subagents.title(req.params), subagents.nativeId(req.params)));
 
-    void (async () => {
-      try {
-        await rpc.request("initialize", {
-          clientInfo: clientInfo(this.options.clientVersion ?? "0.0.0"),
-          capabilities: { experimentalApi: true, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
-        });
-        rpc.notify("initialized", {});
-        const planConfig = await threadConfig(rpc, spec, serverName);
-        const threadParams = {
-          config: { ...planConfig, ...mcpConfig, "sandbox_workspace_write.network_access": false },
-          serviceTier,
-          cwd: spec.cwd,
-          approvalPolicy: spec.mode === "plan" || spec.permissionMode === "autonomous" ? "never" : "on-request",
-          approvalsReviewer: "user",
-          sandbox: sandboxFor(spec),
-          ...(spec.model ? { model: spec.model } : {}),
-          ...(spec.systemPromptAppendix ? { developerInstructions: spec.systemPromptAppendix } : {}),
-        };
-        const started = spec.resumeSessionId
-          ? await rpc.request<{ thread: { id: string }; model: string }>(resumedThreadMethod(spec.forkSession), { threadId: spec.resumeSessionId, ...threadParams, excludeTurns: true })
-          : await rpc.request<{ thread: { id: string }; model: string }>("thread/start", threadParams);
-        threadId = started.thread.id;
-        resolvedModel = started.model ?? spec.model;
-        emit({ type: "session.started", runId: spec.runId, ts: now(), agent: "codex", externalSessionId: threadId, model: started.model ?? null });
-        await startTurn(spec.prompt, spec.attachments);
-      } catch (e) {
-        emit({ type: "error", runId: spec.runId, ts: now(), message: e instanceof Error ? e.message : String(e), fatal: true });
-        stopProcess(proc);
-      }
+    const startup = (async () => {
+      await rpc.request("initialize", {
+        clientInfo: clientInfo(this.options.clientVersion ?? "0.0.0"),
+        capabilities: { experimentalApi: true, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+      });
+      rpc.notify("initialized", {});
+      const planConfig = await threadConfig(rpc, spec, serverName);
+      const threadParams = {
+        config: { ...planConfig, ...mcpConfig, "sandbox_workspace_write.network_access": false },
+        serviceTier,
+        cwd: spec.cwd,
+        approvalPolicy: spec.mode === "plan" || spec.permissionMode === "autonomous" ? "never" : "on-request",
+        approvalsReviewer: "user",
+        sandbox: sandboxFor(spec),
+        ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.systemPromptAppendix ? { developerInstructions: spec.systemPromptAppendix } : {}),
+      };
+      const started = spec.resumeSessionId
+        ? await rpc.request<{ thread: { id: string }; model: string }>(resumedThreadMethod(spec.forkSession), { threadId: spec.resumeSessionId, ...threadParams, excludeTurns: true })
+        : await rpc.request<{ thread: { id: string }; model: string }>("thread/start", threadParams);
+      threadId = started.thread.id;
+      resolvedModel = started.model ?? spec.model;
+      emit({ type: "session.started", runId: spec.runId, ts: now(), agent: "codex", externalSessionId: threadId, model: started.model ?? null });
+      await startTurn(spec.prompt, spec.attachments);
     })();
+    void startup.catch((e: unknown) => {
+      emit({ type: "error", runId: spec.runId, ts: now(), message: e instanceof Error ? e.message : String(e), fatal: true });
+      stopProcess(proc);
+    });
 
     return handle;
   }

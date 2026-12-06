@@ -48,7 +48,7 @@ afterEach(() => {
 it("gives a queued message the queue refused back to the composer while it shows", async () => {
   const { calls, submitter } = sends();
   const append = vi.fn();
-  const hook = renderHook(() => useOptimisticSend({ conversation: { id: "thread" }, submitter, request: working, run: null, composer: composerOf(append), draftKey: "conversation.thread" }));
+  const hook = renderHook(() => useOptimisticSend({ submitter, request: working, run: null, composer: composerOf(append), draftKey: "conversation.thread" }));
   act(() => hook.result.current.send({ ...working, now: false }, { text: "keep these words", attachments: ["/a/shot.png"] }));
   await vi.waitFor(() => expect(calls).toHaveLength(1));
   await act(async () => calls[0]!.reject(new Error("Queue is full")));
@@ -62,7 +62,7 @@ it.each([
 ])("keeps a queued message refused after its composer closed in the saved draft, after what was typed since, with $files files", async ({ hostedFiles, kept }) => {
   const { calls, submitter } = sends();
   const composer = composerOf(vi.fn());
-  const hook = renderHook(() => useOptimisticSend({ conversation: { id: "thread" }, submitter, request: working, run: null, composer, draftKey: "conversation.thread", hostedFiles }));
+  const hook = renderHook(() => useOptimisticSend({ submitter, request: working, run: null, composer, draftKey: "conversation.thread", hostedFiles }));
   act(() => hook.result.current.send({ ...working, now: false }, { text: "keep these words", attachments: ["/a/shot.png"] }));
   await vi.waitFor(() => expect(calls).toHaveLength(1));
   // The person typed on and opened another thread: the composer is gone when the queue refuses the message.
@@ -72,7 +72,7 @@ it.each([
   await act(async () => calls[0]!.reject(new Error("Queue is full")));
   expect(readDraft("conversation.thread", { text: "" }).text).toBe("typed since\nkeep these words");
   expect(kept()).toEqual(["/a/shot.png"]);
-  expect(outbox.read("thread")).toEqual([]);
+  expect(outbox.read("conversation.thread")).toEqual([]);
 });
 
 it("puts the prepared task back with a task's message that did not go and is edited, so sending it again is the same task send", async () => {
@@ -91,7 +91,7 @@ it("puts the prepared task back with a task's message that did not go and is edi
     const task = useTaskComposerDraft({ scope, threadId, draftKey: key, prompt: draft.prompt, setPrompt: draft.setPrompt });
     const composer = useRef<ComposerHandle | null>(null);
     composer.current = handleOf((text) => draft.setPrompt(withReturnedWords(draft.prompt, text)));
-    const optimistic = useOptimisticSend({ conversation: { id: threadId }, submitter, request: { ...idle, task: task.task }, run: null, composer, draftKey: key, hostedFiles: scope, task });
+    const optimistic = useOptimisticSend({ submitter, request: { ...idle, task: task.task }, run: null, composer, draftKey: key, hostedFiles: scope, task });
     return { draft, task, optimistic };
   });
   const prepared = hook.result.current.task.task!;
@@ -108,8 +108,8 @@ it("puts the prepared task back with a task's message that did not go and is edi
   expect(calls[0]!.request.task).toEqual(prepared);
   await act(async () => calls[0]!.reject(new Error("offline")));
 
-  act(() => outbox.edit(threadId, prepared.requestId));
+  act(() => outbox.edit(key, prepared.requestId));
   expect(hook.result.current.draft.prompt).toBe("Task prompt");
   expect(hook.result.current.task.task).toEqual(prepared);
-  expect(outbox.read(threadId)).toEqual([]);
+  expect(outbox.read(key)).toEqual([]);
 });

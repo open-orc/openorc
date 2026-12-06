@@ -1,7 +1,7 @@
 import { NOTE_FILES_HELD, queuedWithOutgoing, queueing, quotedMessage, useOutbox, useOutgoing, type Quote, type SubmitRequest } from "@openorc/client";
 import type { HostedFileScope, QueuedMessage } from "@openorc/protocol";
 import { useRef, useState } from "react";
-import { client, newId, useRpcMutation } from "../client";
+import { client, newId, shownMacId, useRpcMutation } from "../client";
 import { failureMessage } from "../failure";
 import { haptic } from "../ui/haptics";
 import { composerControls, unsent } from "./composer-state";
@@ -9,7 +9,7 @@ import { useDimReason } from "./dim-reason";
 import { useDraft, type Draft } from "./drafts";
 import { useEmptiedPrompt } from "./keyboard-leftover";
 import { phoneNote, type DraftReply, type DraftTag, type PhoneNote } from "./note-draft";
-import { outbox } from "./outbox";
+import { outbox, phoneConversationKey, usePhoneConversationKey } from "./outbox";
 import { useImageAttach } from "./use-image-attach";
 
 /** Where a cloud thread's notes go from its composer, while the server lets the reader post them. */
@@ -77,8 +77,8 @@ function draftQuoteWriters(setDraft: (update: (draft: Draft) => Draft) => void) 
 }
 
 /** The thread's draft, the prompt it is written in, and the line that says why a send or a delivery failed. */
-function useDraftDesk(threadId: string, onSent: () => void) {
-  const [draft, setDraft] = useDraft(threadId);
+function useDraftDesk(scope: string, onSent: () => void) {
+  const [draft, setDraft] = useDraft(scope);
   const [error, setError] = useState<string | null>(null);
   const field = useEmptiedPrompt();
   /** Empties the prompt, as taking the draft to send it does. */
@@ -122,13 +122,19 @@ function useDelivery({ draft, setDraft, setError, empty, onSent }: DraftDesk) {
  * Sends the draft through the outbox: the message shows as sent and the prompt empties. One that cannot go here stays
  * in the prompt and says why, and one the outbox gives back returns ahead of anything written since.
  */
-function useSends({ threadId, request, queued }: Pick<ComposerInput, "threadId" | "request" | "queued">, { draft, setDraft, setError, empty, onSent }: DraftDesk) {
+function useSends(scope: string, { threadId, request, queued }: Pick<ComposerInput, "threadId" | "request" | "queued">, { draft, setDraft, setError, empty, onSent }: DraftDesk) {
   const sent = useRef<Draft | null>(null);
   const submitter = client.useSubmit();
   const { send: sendOut } = useOutbox(outbox, {
-    key: threadId,
+    key: scope,
     submitter,
-    request,
+    request: {
+      ...request,
+      waitForSave: async () => {
+        await request.waitForSave();
+        if (scope !== phoneConversationKey(shownMacId(), threadId)) throw new Error("The selected Mac changed.");
+      },
+    },
     queued,
     newId,
     giveBack: (taken, failure) => {
@@ -153,7 +159,7 @@ function useSends({ threadId, request, queued }: Pick<ComposerInput, "threadId" 
     haptic.confirm();
     onSent();
   };
-  return { send, outgoing: useOutgoing(outbox, threadId) };
+  return { send, outgoing: useOutgoing(outbox, scope) };
 }
 
 /**
@@ -178,7 +184,8 @@ export function useComposer({
   notes = null,
   compact = null,
 }: ComposerInput) {
-  const desk = useDraftDesk(threadId, onSent);
+  const scope = usePhoneConversationKey(threadId);
+  const desk = useDraftDesk(scope, onSent);
   const { draft, setDraft, error, setError, field } = desk;
   const { uploading, chooseImages } = useImageAttach({
     onImage: (image) => setDraft((current) => ({ ...current, images: [...current.images, image] })),
@@ -186,7 +193,7 @@ export function useComposer({
     cloud: attachTo,
   });
   const { sending, deliver } = useDelivery(desk);
-  const { send, outgoing } = useSends({ threadId, request, queued }, desk);
+  const { send, outgoing } = useSends(scope, { threadId, request, queued }, desk);
   const interrupt = useRpcMutation("runs.interrupt");
   // A note goes to the people it tags whatever the turn is doing; files ride only with messages.
   const note = notes ? phoneNote(draft.text, draft.tags ?? [], draft.reply) : null;

@@ -19,6 +19,7 @@ export interface OrganizationContentState {
   error: string | null;
 }
 export interface OrganizationProtectionChange {
+  previousIdentity: string | null;
   reason: "frozen" | "membership" | "account" | "authority";
   spaceIds: string[];
   removed: string[];
@@ -213,11 +214,11 @@ export function organizationContentState(snapshot: OrganizationGateSnapshot, spa
 
 function protectionChange(before: OrganizationGateSnapshot, next: OrganizationGateSnapshot): OrganizationProtectionChange | null {
   const previous = before.spaces.filter((space) => space.kind === "organization");
-  if (!previous.length) return null;
+  if (!previous.length && !(before.identity && before.identity !== next.identity)) return null;
   const removed = previous.filter((space) => !next.spaces.some((now) => now.id === space.id)).map((space) => space.id);
   let reason: OrganizationProtectionChange["reason"] = "authority";
   if (before.identity !== next.identity) reason = "account";
   else if (removed.length) reason = "membership";
   else if (next.access?.state === "frozen") reason = "frozen";
-  return { reason, spaceIds: previous.map((space) => space.id), removed, generation: next.generation };
+  return { previousIdentity: before.identity, reason, spaceIds: previous.map((space) => space.id), removed, generation: next.generation };
 }

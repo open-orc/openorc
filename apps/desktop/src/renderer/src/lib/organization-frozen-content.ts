@@ -1,3 +1,4 @@
+import { clearHostedOutbox } from "./outbox";
 import { hostedRunId } from "@openorc/protocol";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { gateIdentity, type OrganizationAccessStore } from "./organization-access-store";
@@ -25,6 +26,7 @@ interface Dependencies {
  */
 export function protectOrganizationContent({ gate, queries, runs, navigation, overlays, storage }: Dependencies): () => void {
   return gate.subscribeProtected((change) => {
+    if (change.reason === "account" || change.removed.length) clearHostedOutbox(storage, change);
     const inventory = navigation.getState().inventory;
     const closed = change.spaceIds.filter((id) => !gate.status(id).allowed);
     const reopened = inventory.filter((space) => space.closed && change.spaceIds.includes(space.id) && !closed.includes(space.id)).map((space) => space.id);

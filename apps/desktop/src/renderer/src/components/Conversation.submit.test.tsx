@@ -116,7 +116,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   // Messages a test left on their way would show in the next one's conversation, which has the same id.
-  outbox.read("thread").forEach((message) => outbox.remove("thread", message.id));
+  outbox.read("conversation.thread").forEach((message) => outbox.remove("conversation.thread", message.id));
 });
 
 const start = (resume: boolean, extra: object = {}) => [
@@ -197,13 +197,13 @@ it("keeps a queued message in the conversation's saved draft when the queue refu
     method === "threads.queue" ? new Promise((_taken, refused) => (refuse = refused)) : answer(method as never, params)) as never);
   const view = await open({ thread: { activity: "running" }, runs: [{ id: "A", agent: "codex", live: true }] });
   await act(async () => composer.props!.onSubmit("keep these words", ["/a/shot.png"], false));
-  expect(outbox.read("thread").map((message) => [message.text, message.place])).toEqual([[expect.stringContaining("keep these words"), "queue"]]);
+  expect(outbox.read("conversation.thread").map((message) => [message.text, message.place])).toEqual([[expect.stringContaining("keep these words"), "queue"]]);
   view.close();
   await act(async () => refuse(new Error("Queue is full")));
   const key = conversationDraftKey("thread");
   expect(readDraft(key, { text: "" }).text).toBe("keep these words");
   expect(readDraft(`${key}.attachments`, { attachments: [] as { path: string }[] }).attachments.map((file) => file.path)).toEqual(["/a/shot.png"]);
-  expect(outbox.read("thread")).toEqual([]);
+  expect(outbox.read("conversation.thread")).toEqual([]);
 });
 
 it("offers the other signed-in Claude accounts after a usage limit, and goes on with the one chosen", async () => {
