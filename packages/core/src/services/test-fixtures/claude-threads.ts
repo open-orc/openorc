@@ -1,4 +1,4 @@
-import { ClaudeAdapter, RunHandle, type RewindCut } from "@openorc/agents";
+import { ClaudeAdapter, CodexAdapter, RunHandle, type RewindCut } from "@openorc/agents";
 import { listEvents, threadQueue, threads } from "@openorc/db";
 import { commitAll, git } from "@openorc/git";
 import type { Project, RpcResults, RunSpec, Thread } from "@openorc/protocol";
@@ -10,13 +10,14 @@ import { OpenOrc } from "../../openorc.js";
 import type { Broadcast } from "../../transport.js";
 
 /*
- * A core whose Claude conversations run on a stand-in for Claude's process, in a project whose agent writes
- * `notes.txt`. A test file calls `claudeThreads()` once to set it up, then reads these bindings, which each test renews.
+ * A core whose Claude conversations, and Codex ones, run on a stand-in for the agent's process, in a project whose
+ * agent writes `notes.txt`. A test file calls `claudeThreads()` once to set it up, then reads these bindings, which each
+ * test renews.
  */
 export let root: string;
 export let core: OpenOrc;
 export let project: Project;
-/** What each Claude process was started with, and its handle, newest last. */
+/** What each agent process was started with, and its handle, newest last. */
 export let started: { spec: RunSpec; handle: RunHandle }[];
 export let cutPoint: MockInstance<ClaudeAdapter["cutPoint"]>;
 /** What the core told open windows and phones. */
@@ -46,7 +47,7 @@ export function claudeThreads(): void {
   beforeEach(() => {
     started = [];
     pushes.length = 0;
-    vi.spyOn(ClaudeAdapter.prototype, "start").mockImplementation((spec) => {
+    const start = (spec: RunSpec) => {
       let finish!: (code: number) => void;
       const done = new Promise<number>((resolve) => {
         finish = resolve;
@@ -63,7 +64,9 @@ export function claudeThreads(): void {
       });
       started.push({ spec, handle });
       return handle;
-    });
+    };
+    vi.spyOn(ClaudeAdapter.prototype, "start").mockImplementation(start);
+    vi.spyOn(CodexAdapter.prototype, "start").mockImplementation(start);
     cutPoint = vi.spyOn(ClaudeAdapter.prototype, "cutPoint").mockImplementation(async (): Promise<RewindCut> => ({ at: "reply-to-first" }));
   });
 
@@ -89,11 +92,11 @@ export async function turn(thread: Thread, writes: string, session = "original-s
   await vi.waitFor(() => expect(core.runs.threadActivity(thread.id)).toBe("idle"), { timeout: 10_000 });
 }
 
-/** A Claude conversation of two exchanges, each writing the notes. */
-export async function conversation() {
-  const thread = threads.insert(core.db, { projectId: project.id, title: "Notes", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+/** A conversation of two exchanges, each writing the notes, with Claude unless another agent is named. */
+export async function conversation(agent: "claude" | "codex" = "claude") {
+  const thread = threads.insert(core.db, { projectId: project.id, title: "Notes", agent, model: null, mode: "act", permissionMode: "trusted" });
   const run = await core.threads.continueThread(thread.id, {
-    agent: "claude",
+    agent,
     model: undefined,
     effort: undefined,
     attachments: undefined,
@@ -111,7 +114,7 @@ export async function conversation() {
 /** Starts the next run of the conversation, as the composer's next message does. */
 export async function nextMessage(thread: Thread, prompt: string, messageId: string) {
   await core.threads.continueThread(thread.id, {
-    agent: "claude",
+    agent: thread.agent,
     model: undefined,
     effort: undefined,
     attachments: undefined,

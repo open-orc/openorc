@@ -206,6 +206,7 @@ function ThreadForkActions({ thread, parts: M, header }: { thread: ThreadSummary
   const mutating = useThreadMutationPending(thread.id);
   // A cloud thread forks where its server serves forks; until then Fork is held with the reason.
   const held = useHostedCapabilities(thread).reason("fork");
+  const unavailable = forkUnavailable(thread.agent, thread.activity !== "idle");
   if (placeOf(thread) === PLACES.hosted && held)
     return (
       <>
@@ -225,8 +226,8 @@ function ThreadForkActions({ thread, parts: M, header }: { thread: ThreadSummary
       {header ? <NewSubthreadItem thread={thread} parts={M} /> : null}
       <M.Item
         className={menuItem}
-        disabled={Boolean(thread.teamInstanceId) || mutating || fork.isPending || Boolean(forkUnavailable(thread.agent))}
-        data-tip={forkUnavailable(thread.agent) ?? undefined}
+        disabled={Boolean(thread.teamInstanceId) || mutating || fork.isPending || Boolean(unavailable)}
+        data-tip={unavailable ?? undefined}
         onClick={() => fork.mutate({ id: thread.id }, { onSuccess: (t) => openThread(t.id) })}
       >
         <GitFork size={13} /> {fork.isPending ? "Forking…" : "Fork"}

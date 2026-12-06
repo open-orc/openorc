@@ -146,10 +146,13 @@ function useCompact(thread: ThreadSummary | null) {
   return { pending: mutation.isPending, error: mutation.error, run: held || !id ? undefined : () => mutation.mutate({ id }) };
 }
 
-/** Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. */
-function useFork(thread: ThreadSummary | null, fork: () => void): (() => void) | undefined {
+/**
+ * Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. While the
+ * thread works, only an agent whose session a fork can cut mid-turn forks.
+ */
+function useFork(thread: ThreadSummary | null, working: boolean, fork: () => void): (() => void) | undefined {
   const held = useHostedCapabilities(thread).reason("fork") !== null;
-  if (!thread || forkUnavailable(thread.agent) || held) return undefined;
+  if (!thread || forkUnavailable(thread.agent, working) || held) return undefined;
   return thread.owner?.brain === "hosted" || !placeOf(thread).elsewhere ? fork : undefined;
 }
 
@@ -312,7 +315,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const skillsAsked: Parameters<typeof useSkillCommands> = cloud.hosted ? [ownSkillsScope, choice?.agent, undefined, { only: "user" }] : [conversation, choice?.agent];
   const skills = useSkillCommands(...skillsAsked);
   const connectorMentions = useConnectorMentions(suggestScope, choice?.agent, executionMode(mode, permission));
-  const onFork = useFork(thread, forkConversation);
+  const onFork = useFork(thread, working, forkConversation);
   const commands: SlashCommand[] = [...threadCommands({ thread, working, compact: compact.run, fork: onFork }), ...skills.commands];
   const marks = useMessageMarks(skills.commands, connectorMentions);
 

@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { RewindCut } from "@openorc/agents";
 import { claudeAccounts, conversation, forkViews, rewinds, runs, threads, type Db, type ForkStart, type ThreadRewind } from "@openorc/db";
-import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, type AgentKind, type Run, type Thread } from "@openorc/protocol";
+import { DEFAULT_CLAUDE_ACCOUNT, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Run, type Thread } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
 import { accountsSeparate, STAYS_ON_ITS_ACCOUNT } from "./claude-account-separation.js";
 import { allowsAccount, NO_SWITCHING, NOT_A_PROJECT_ACCOUNT, projectAccountPolicy } from "./project-claude-accounts.js";
@@ -69,9 +69,20 @@ export class ThreadSessions {
    * Claude is still working on shows only up to the message that started it, as Claude's desktop app forks one.
    */
   recordFork(forkId: string, parent: Thread): void {
+    const { db } = this.deps;
+    forkViews.record(db, forkId, parent.id, forkStart(db, parent), rewindUnavailable(parent.agent) ? undefined : this.workingRun(parent));
+  }
+
+  /**
+   * The run `parent`'s agent is working in now: its live run while the thread isn't idle, or its newest run while that
+   * is still starting, its prompt recorded and its process not live yet. Undefined between turns.
+   */
+  workingRun(parent: Thread): string | undefined {
     const { db, runs: service } = this.deps;
-    const working = service.threadActivity(parent.id) === "idle" ? undefined : service.liveRunForThread(parent.id)?.id;
-    forkViews.record(db, forkId, parent.id, forkStart(db, parent), working);
+    const live = service.liveRunForThread(parent.id);
+    const newest = runs.listForThread(db, parent.id).at(-1);
+    if (newest?.state === "starting" && newest.id !== live?.id) return newest.id;
+    return service.threadActivity(parent.id) === "idle" ? undefined : live?.id;
   }
 
   private async closeIdle(thread: Thread): Promise<void> {
@@ -126,24 +137,27 @@ export class ThreadSessions {
     const { db } = this.deps;
     if (from.at || !thread.forkedAtRunId) return { resumeFrom: from };
     const open = forkViews.openTurn(db, thread.id, from.sessionId);
-    if (open && !open.prompt) this.deps.log.warn(`thread ${thread.id}: its Claude session goes on past the turn it was forked in, which Claude took up without a message to cut after`);
+    if (open && !open.prompt)
+      this.deps.log.warn(
+        `thread ${thread.id}: its Claude session goes on past the turn it was forked in, which started with no message to cut after: one Claude took up on its own, or one a task's report started`,
+      );
     const end = open?.prompt ? { runId: open.runId, ...open.prompt, keep: true as const } : forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
     const point = end ? await this.cutAt(thread, from.sessionId, end) : undefined;
     if (!point) return { resumeFrom: from };
     return "at" in point ? { resumeFrom: { ...from, at: point.at } } : this.freshFork(thread, agent);
   }
 
-  /** Where a fork's copy of Claude session `sessionId` is cut at a message of run `runId`; undefined when it can't be. */
+  /** Where a fork's copy of session `sessionId` is cut at a message of run `runId`; undefined, said in the log, when it can't be. */
   private async cutAt(thread: Thread, sessionId: string, end: { runId: string; messageId: string; text: string; keep?: true }): Promise<RewindCut | undefined> {
     const { db, claudeFolder } = this.deps;
     const { runId, ...message } = end;
     const run = runs.get(db, runId);
     if (!run || !claudeFolder || !isHarnessId(run.agent)) return undefined;
+    const whole = (why: string) => void this.deps.log.warn(`thread ${thread.id}: its ${harnessName(run.agent)} session goes on whole, past where it was forked: ${why}`);
     const folder = claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
-    return this.deps.runs.rewindCut(run.agent, { folder, sessionId, ...message })?.catch((e: unknown) => {
-      this.deps.log.warn(`thread ${thread.id}: its Claude session goes on whole, past where it was forked: ${e instanceof Error ? e.message : String(e)}`);
-      return undefined;
-    });
+    const cut = this.deps.runs.rewindCut(run.agent, { folder, sessionId, ...message });
+    if (!cut) return whole(`${harnessName(run.agent)} sessions can't be cut at a message.`);
+    return cut.catch((e: unknown) => whole(e instanceof Error ? e.message : String(e)));
   }
 
   /** Where a rewound branch carries on, its session carried to the conversation's account; one that can't be carried starts afresh. */

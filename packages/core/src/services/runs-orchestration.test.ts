@@ -481,7 +481,8 @@ describe("coordinator run seams", () => {
     const conversations = new ThreadService(db, service, workspaces, invalidations, quiet, async () => null, writers);
     const input = {
       projectId: project.id,
-      agent: "codex" as const,
+      // Claude, whose thread forks while it works.
+      agent: "claude" as const,
       model: "fixture",
       effort: undefined,
       mode: "act" as const,

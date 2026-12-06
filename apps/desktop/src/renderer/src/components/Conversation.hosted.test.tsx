@@ -130,6 +130,17 @@ it("still offers Fork on a thread of this Mac", async () => {
   expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
 });
 
+it("offers Fork while Claude works, and another agent's only once its turn is over", async () => {
+  await open({ owner: undefined, activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex", activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).not.toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+});
+
 it("offers Compact in a cloud thread only once its server serves it", async () => {
   queries.set("hosted.capabilities", { version: 1, features: {} });
   await open();

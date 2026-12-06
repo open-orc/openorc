@@ -58,7 +58,10 @@ export interface HarnessCatalogEntry {
   liveInput: boolean;
   /** Whether a new conversation can continue an independent copy of this harness's native session. */
   forks: boolean;
-  /** Whether a conversation can go back to an earlier user message, leaving out what came after it. */
+  /**
+   * Whether a conversation can go back to an earlier user message, leaving out what came after it. Its session can then
+   * be cut at a message, so a fork made while it works stops at the message it was answering.
+   */
   rewind: boolean;
   /** The CLI's npm package, or null for a native-only installation, and its binary on PATH. */
   cli: { npm: string | null; bin: string };
@@ -222,9 +225,14 @@ export const textGenerationHarnessIds: readonly HarnessId[] = harnessIds.filter(
 export const harnessName = (agent: string): string => (isHarnessId(agent) ? harnessCatalog[agent].name : agent);
 export const harnessShortName = (agent: string): string => (isHarnessId(agent) ? harnessCatalog[agent].shortName : agent);
 
-/** Shared by the menus and the write boundary, so an unavailable fork never creates a broken thread. */
-export function forkUnavailable(agent: string): string | null {
-  return isHarnessId(agent) && !harnessCatalog[agent].forks ? `${harnessName(agent)} does not support forking conversations. Start a new conversation instead.` : null;
+/**
+ * Shared by the menus and the write boundary, so an unavailable fork never creates a broken thread. While the agent
+ * works, only one whose session can be cut at a message forks: another's fork would remember a reply it doesn't show.
+ */
+export function forkUnavailable(agent: string, working = false): string | null {
+  if (!isHarnessId(agent)) return null;
+  if (!harnessCatalog[agent].forks) return `${harnessName(agent)} does not support forking conversations. Start a new conversation instead.`;
+  return working && !harnessCatalog[agent].rewind ? `Wait for ${harnessName(agent)} to finish before forking.` : null;
 }
 
 /** Shared by the transcript and the write boundary: only some agents can take a conversation back to an earlier message. */

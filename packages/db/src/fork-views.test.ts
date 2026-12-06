@@ -11,6 +11,8 @@ const say = (runId: string, ts: number, role: "user" | "assistant", text: string
 const turn = (runId: string, ts: number): AgentEvent => ({ type: "turn.completed", runId, ts, turnId: `turn-${ts}`, status: "success", durationMs: 1 });
 const notice = (runId: string, ts: number): AgentEvent => ({ type: "message.completed", runId, ts, messageId: `notice-${ts}`, role: "system", text: "Usage is high" });
 const started = (runId: string, ts: number): AgentEvent => ({ type: "turn.started", runId, ts, turnId: `turn-${ts}` });
+/** A message OpenOrc sends Claude, as another conversation's is. */
+const sent = (runId: string, ts: number, text: string): AgentEvent => ({ type: "message.completed", runId, ts, messageId: `system-${text}`, role: "system", text });
 /** One exchange: the user's message, the reply and the end of the turn. */
 const exchange = (runId: string, ts: number, word: string) => [say(runId, ts, "user", word), say(runId, ts + 1, "assistant", `Noted ${word}`), turn(runId, ts + 2)];
 
@@ -125,6 +127,18 @@ describe("a fork", () => {
     expect(said(forked, "first")).toEqual(["First", "Noted First", "Usage is high", "Second"]);
     expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: { messageId: "user-Second", text: "Second" } });
     expect(forkViews.openTurn(db, forked, "other-session")).toBeNull();
+  });
+
+  it("made while Claude answers a message OpenOrc sent it shows that turn only up to the message, and names it as where its Claude stops", () => {
+    const { db, thread, run, fork, said } = world();
+    const parent = thread("parent");
+    run("first", parent, [...exchange("first", 10, "First"), notice("first", 19), sent("first", 20, "From another conversation"), started("first", 21), say("first", 22, "assistant", "Working")]);
+    const forked = fork(parent, "first");
+
+    run("first", parent, [say("first", 23, "assistant", "Done"), turn("first", 24)]);
+
+    expect(said(forked, "first")).toEqual(["First", "Noted First", "Usage is high", "From another conversation"]);
+    expect(forkViews.openTurn(db, forked, "session")).toEqual({ runId: "first", prompt: { messageId: "system-From another conversation", text: "From another conversation" } });
   });
 
   it("made while Claude works on a turn it took up on its own leaves that turn out", () => {

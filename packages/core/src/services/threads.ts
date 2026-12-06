@@ -515,15 +515,15 @@ export class ThreadService {
 
   /**
    * A new thread with the same conversation, settings and workspace, as the parent shows it now: up to what was said
-   * last, or, while Claude works, up to the message it is answering. Its first message resumes a fork of the session the
-   * parent's shown branch carries on in, cut right after that message or above what the parent said there since. A
-   * rewound branch with no session of its own yet starts from the rewind's cut, or afresh with a brief of what shows.
+   * last, or, while Claude works, up to the message it is answering; other agents fork between turns. Its first message
+   * resumes a fork of the session the parent's shown branch carries on in, cut right after that message or above what the
+   * parent said there since. A rewound branch with no session of its own yet starts from the rewind's cut, or afresh with a brief.
    */
   fork(id: string): Thread {
     this.runs.subagents.assertExecutable({ threadId: id });
     this.rejectRetiredThread(id);
     const parent = this.thread(id);
-    const unavailable = forkUnavailable(parent.agent);
+    const unavailable = forkUnavailable(parent.agent, this.sessions.workingRun(parent) !== undefined);
     if (unavailable) throw new Error(unavailable);
     // What the parent said a moment ago can still be waiting for the ledger's next write.
     this.ledger.flush();

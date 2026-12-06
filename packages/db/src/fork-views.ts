@@ -22,7 +22,7 @@ export interface RunView {
   openTurn?: { prompt: SentMessage | null };
 }
 
-/** A message the user sent Claude, by OpenOrc's id for it, and as they wrote it. */
+/** A message sent to Claude, the user's or OpenOrc's, by OpenOrc's id for it, and as it was written. */
 export interface SentMessage {
   messageId: string;
   text: string;
@@ -36,6 +36,7 @@ export interface ConversationRun {
 
 const WHOLE = Number.MAX_SAFE_INTEGER;
 const BODY = "COALESCE(a.content, e.payload)";
+const SAID = `e.kind = 'message.completed' AND json_valid(${BODY})`;
 
 /**
  * The runs a conversation is made of, oldest first, and how it shows each: those it carries from the conversation it
@@ -100,29 +101,35 @@ export function shownIn(view: RunView | null): { sql: string; params: number[] }
 const shows = (view: RunView, eventId: number) => eventId <= view.through && !view.hidden.some(([from, to]) => eventId >= from && eventId <= to);
 
 /**
- * The turn Claude is still working on in a run: the event a fork made now shows the run up to, and the user's message
- * that started the turn. One Claude took up on its own, as when a background task ended, has no message, and the fork
- * stops before it. Null between turns.
+ * The turn Claude is still working on in a run: the event a fork made now shows the run up to, and the message that
+ * started the turn: the user's, or else the newest of OpenOrc's since the turn before, such as another conversation's
+ * message. One Claude took up on its own, as when a background task ended, with none of OpenOrc's before it, has no
+ * message, and the fork stops before it. Null between turns.
  */
 function openTurn(db: Db, runId: string): { through: number; prompt: SentMessage | null } | null {
-  const first = db
+  const first = sinceLastTurn(db, runId, `(e.kind = 'turn.started' OR (${SAID} AND json_extract(${BODY}, '$.role') IN ('user', 'assistant')))`, "e.id");
+  if (!first) return null;
+  const sent = first.role === "user" ? first : sinceLastTurn(db, runId, `e.id < ? AND ${SAID} AND json_extract(${BODY}, '$.role') = 'system'`, "e.id DESC", first.id);
+  return sent ? { through: sent.id, prompt: { messageId: sent.messageId ?? "", text: sent.text ?? "" } } : { through: first.id - 1, prompt: null };
+}
+
+/** The first event of `runId` since its last turn ended that matches `where`, in `order`, with what it says when it is a message. */
+function sinceLastTurn(db: Db, runId: string, where: string, order: string, ...params: number[]) {
+  return db
     .stmt(
       `SELECT e.id, json_extract(${BODY}, '$.role') AS role, json_extract(${BODY}, '$.messageId') AS messageId, json_extract(${BODY}, '$.text') AS text
        FROM events e LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
-       WHERE e.run_id = ? AND e.id > (SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND kind = 'turn.completed')
-         AND (e.kind = 'turn.started' OR (e.kind = 'message.completed' AND json_valid(${BODY}) AND json_extract(${BODY}, '$.role') IN ('user', 'assistant')))
-       ORDER BY e.id LIMIT 1`,
+       WHERE e.run_id = ? AND e.id > (SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND kind = 'turn.completed') AND ${where}
+       ORDER BY ${order} LIMIT 1`,
     )
-    .get(runId, runId) as { id: number; role: string | null; messageId: string | null; text: string | null } | undefined;
-  if (!first) return null;
-  return first.role === "user" ? { through: first.id, prompt: { messageId: first.messageId ?? "", text: first.text ?? "" } } : { through: first.id - 1, prompt: null };
+    .get(runId, runId, ...params) as { id: number; role: string | null; messageId: string | null; text: string | null } | undefined;
 }
 
 /** What a fork shows of the conversation it was made from, fixed when it was made so the parent's later rewinds and turns leave it be. */
 export const forkViews = {
   /**
    * Fixes what the fork shows: each run of the parent's conversation as the parent shows it now, except a turn Claude is
-   * still working on in its live run `working`, which it shows only up to the message that started it.
+   * still working on in run `working`, which it shows only up to the message that started it.
    */
   record(db: Db, forkId: string, parentId: string, start: ForkStart | null, working?: string): void {
     const newest = newestEvent(db);
