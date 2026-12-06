@@ -34,26 +34,33 @@ export function usePanelCloseTransition(open: boolean, scope: string) {
   const pane = useRef<PanelPane>(null);
   const pending = useRef(new Set<string>());
   const transition = useRef<ViewTransition | null>(null);
+  const openPanel = useRef<{ scope: string } | null>(null);
   useLayoutEffect(() => {
-    if (open) {
-      transition.current?.skipTransition();
-      transition.current = null;
-    }
+    if (!open) return;
+    // A reopen starts a new owner even when React reuses the pane's DOM node.
+    openPanel.current = { scope };
+    transition.current?.skipTransition();
+    transition.current = null;
+    return () => {
+      openPanel.current = null;
+    };
   }, [open, scope]);
 
-  const closeWithStill = async (id: string, last: boolean, close: (ownsPanel: boolean) => void) => {
+  const closeWithStill = async (id: string, last: boolean, close: (ownsPanel: () => boolean) => void) => {
     if (pending.current.has(id)) return;
     const source = pane.current;
+    const owner = openPanel.current;
+    const ownsPanel = () => owner?.scope === scope && openPanel.current === owner;
     const start = source?.startViewTransition?.bind(source);
-    if (!last || !open || !source || !start || prefersReducedMotion()) return close(true);
+    if (!last || !ownsPanel() || !source || !start || prefersReducedMotion()) return close(ownsPanel);
     pending.current.add(id);
     const finish = () => {
       pending.current.delete(id);
-      close(source === pane.current);
+      close(ownsPanel);
     };
     const viewport = source.querySelector(".panel-viewport:empty");
     const frame = viewport ? await boundedPreviewFrame(id) : null;
-    if (source !== pane.current) return finish();
+    if (!ownsPanel()) return finish();
     if (frame) viewport?.append(frame);
     const still = start({
       types: ["close-panel"],

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Project, ThreadSummary } from "@openorc/protocol";
 import { useLayout } from "../lib/layout";
 import { usePanelSessions } from "../lib/panel-tabs";
+import { applyDevicePanelPush } from "../lib/panel-workspace";
 import { queryClient } from "../lib/client";
 import { Panel } from "./Panel";
 import { ThreadTools } from "./ThreadTools";
@@ -11,6 +12,7 @@ import { mountEditor, placeCaret } from "./composer-editor/testing";
 
 vi.mock("../lib/window", () => ({ useTrafficLights: () => false, useWindowsControls: () => false }));
 vi.mock("../panels/MemoryPanel", () => ({ MemoryPanel: () => <div>Project memory</div> }));
+vi.mock("../panels/DevicePanel", () => ({ DevicePanel: () => <div>Device screen</div> }));
 vi.mock("../panels/TerminalPanel", () => ({ TerminalPanel: ({ id }: { id: string }) => <div>Shell {id}</div> }));
 vi.mock("../panels/BrowserPanel", () => ({
   BrowserPanel: ({ id, defaultUrl }: { id: string; defaultUrl: string }) => (
@@ -42,12 +44,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount() {
-  return render(
+function panelFor(owner: ThreadSummary) {
+  return (
     <QueryClientProvider client={queryClient}>
-      <Panel context={{ kind: "thread", thread, project }} />
-    </QueryClientProvider>,
+      <Panel context={{ kind: "thread", thread: owner, project }} />
+    </QueryClientProvider>
   );
+}
+
+function mount() {
+  return render(panelFor(thread));
 }
 
 it("opens with a launcher, uses its tab for a tool without browser controls, and keeps clicking the active tab open", async () => {
@@ -158,6 +164,74 @@ it("skips the closing transition when a second tab arrives during capture", asyn
   expect(useLayout.getState().panelOpen).toBe(true);
   expect(screen.getAllByRole("tab")).toHaveLength(1);
   expect(screen.getByRole("tab", { name: "New tab", selected: true })).toBeTruthy();
+});
+
+it("keeps Message focused when a device tab arrives during the last website tab's capture", async () => {
+  const { field } = mountEditor({ value: "Draft" });
+  const { container } = mount();
+  const address = screen.getByRole("textbox", { name: "Preview address" });
+  fireEvent.change(address, { target: { value: "https://one.example" } });
+  fireEvent.submit(address.closest("form")!);
+  const website = await screen.findByRole("tab", { name: "one.example" });
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  website.focus();
+  fireEvent.keyDown(website, { key: "Delete" });
+  fireEvent.click(field);
+  placeCaret(field, 5);
+  act(() => applyDevicePanelPush({ type: "device.panel", surface: "thread:thread", action: "open", deviceId: "phone", name: "Phone" }));
+  await finish();
+  await new Promise(requestAnimationFrame);
+  expect(screen.getAllByRole("tab")).toEqual([screen.getByRole("tab", { name: "Phone", selected: true })]);
+  expect(document.activeElement).toBe(field);
+});
+
+it.each(["body", "composer"])("checks focus again before focusing the surviving tab when the frame finds the %s", async (destination) => {
+  const { field } = mountEditor();
+  mount();
+  const survivor = screen.getByRole("tab");
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  const closing = screen.getByRole("tab", { selected: true });
+  closing.focus();
+  fireEvent.keyDown(closing, { key: "Delete" });
+  if (destination === "composer") placeCaret(field, 0);
+  await new Promise(requestAnimationFrame);
+  expect(document.activeElement).toBe(destination === "body" ? survivor : field);
+});
+
+it.each(["switch threads and back", "reopen the panel"])("drops pending tab focus when you %s before the next frame", async (action) => {
+  const view = mount();
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  const tab = screen.getByRole("tab", { selected: true });
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "Delete" });
+  if (action === "switch threads and back") {
+    view.rerender(panelFor({ ...thread, id: "other" }));
+    view.rerender(panelFor(thread));
+  } else {
+    act(() => useLayout.getState().setPanel(false));
+    act(() => useLayout.getState().setPanel(true));
+  }
+  await new Promise(requestAnimationFrame);
+  expect(document.activeElement).toBe(document.body);
+});
+
+it.each(["switch threads", "reopen the panel"])("finishes the original close without taking over when you %s during capture", async (action) => {
+  const view = mount();
+  fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+  const { finish } = deferPanelCapture(view.container.querySelector(".panel-pane")!);
+  const memory = screen.getByRole("tab", { name: "Memory" });
+  memory.focus();
+  fireEvent.keyDown(memory, { key: "Delete" });
+  if (action === "switch threads") view.rerender(panelFor({ ...thread, id: "other" }));
+  else {
+    act(() => useLayout.getState().setPanel(false));
+    act(() => useLayout.getState().setPanel(true));
+  }
+  memory.blur();
+  await finish();
+  expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
+  expect(window.openorc.browser.close).toHaveBeenCalledExactlyOnceWith("thread:thread");
+  expect(document.activeElement).toBe(document.body);
 });
 
 it("reports an unexpected error preparing the closing transition", async () => {

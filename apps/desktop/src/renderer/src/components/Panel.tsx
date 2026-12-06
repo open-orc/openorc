@@ -102,7 +102,7 @@ export function Panel({ context }: { context: PanelContext }) {
   const windowsControls = useWindowsControls();
   const { scope, session, tab } = workspace;
   const { pane, closeWithStill } = usePanelCloseTransition(open, scope);
-  const closeTab = (id: string, ownsPanel: boolean) => {
+  const closeTab = (id: string, ownsPanel: () => boolean) => {
     const sessions = usePanelSessions.getState();
     const { tabs } = sessions.sessions[scope] ?? newPanelSession(scope);
     const closed = tabs.find((entry) => entry.id === id);
@@ -111,17 +111,18 @@ export function Panel({ context }: { context: PanelContext }) {
     // A Terminal tab's own shell has no other tab to come back to, so it ends with its tab.
     for (const page of closed.entries) if (page.kind === "tool" && page.shell) window.openorc.terminal.kill(terminalId(context, page));
     sessions.close(scope, id);
-    if (!ownsPanel || !useLayout.getState().panelOpen) return;
+    const panelIsCurrent = () => ownsPanel() && useLayout.getState().panelOpen;
+    if (!panelIsCurrent()) return;
+    const shouldRestoreFocus = () => document.activeElement === document.body || pane.current?.contains(document.activeElement);
     if (tabs.length === 1) {
-      const restoreFocus = pane.current?.contains(document.activeElement) || document.activeElement === document.body;
-      const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
+      const toggle = shouldRestoreFocus() ? document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]') : null;
       useLayout.getState().setPanel(false);
-      if (restoreFocus) toggle?.focus({ preventScroll: true });
+      toggle?.focus({ preventScroll: true });
       return;
     }
+    if (!shouldRestoreFocus()) return;
     requestAnimationFrame(() => {
-      const active = usePanelSessions.getState().sessions[scope]?.activeId;
-      if (active) document.getElementById(`panel-tab-${active}`)?.focus();
+      if (panelIsCurrent() && shouldRestoreFocus()) pane.current?.querySelector<HTMLButtonElement>('.panel-tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     });
   };
   const closing = useFileTabClosing(session, {
