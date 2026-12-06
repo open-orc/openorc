@@ -129,35 +129,37 @@ export class ThreadSessions {
 
   /**
    * A fork carries its parent's session on only as far as the fork shows it. One made while Claude worked keeps the
-   * message Claude was answering and nothing after it. Otherwise, when the parent went on in that session after the fork
-   * was made, the fork's copy is cut above the first message the fork doesn't show. One that can't be cut there goes on
-   * whole, as forks did before. A thread that follows its parent's conversation, as a task's does, takes the session whole.
+   * message Claude was answering and nothing after it. Otherwise, or when that message isn't in the session, as a notice
+   * Claude never got isn't, and the parent went on in that session after the fork was made, the fork's copy is cut above
+   * the first message the fork doesn't show. One that can't be cut there goes on whole, as forks did before. A thread
+   * that follows its parent's conversation, as a task's does, takes the session whole.
    */
   private async atForkPoint(thread: Thread, agent: AgentKind, from: ResumeFrom): Promise<ForkSource | null> {
     const { db } = this.deps;
     if (from.at || !thread.forkedAtRunId) return { resumeFrom: from };
+    const goesOn = (past: string) => this.deps.log.warn(`thread ${thread.id}: its ${harnessName(agent)} session goes on ${past}`);
     const open = forkViews.openTurn(db, thread.id, from.sessionId);
-    if (open && !open.prompt)
-      this.deps.log.warn(
-        `thread ${thread.id}: its Claude session goes on past the turn it was forked in, which started with no message to cut after: one Claude took up on its own, or one a task's report started`,
-      );
-    const end = open?.prompt ? { runId: open.runId, ...open.prompt, keep: true as const } : forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
-    const point = end ? await this.cutAt(thread, from.sessionId, end) : undefined;
+    const kept = open?.prompt ? await this.cutAt(from.sessionId, { runId: open.runId, ...open.prompt, keep: true }) : null;
+    if (open && !open.prompt) goesOn("past the turn it was forked in, which started with no message to cut after: one Claude took up on its own, or one a task's report started");
+    if (typeof kept === "string") goesOn(`past the turn it was forked in, which it can't be cut after: ${kept}`);
+    const end = kept && typeof kept !== "string" ? null : forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
+    const above = end ? await this.cutAt(from.sessionId, end) : null;
+    if (typeof above === "string") goesOn(`whole, past where it was forked: ${above}`);
+    const point = [kept, above].find((cut): cut is RewindCut => typeof cut === "object" && cut !== null);
     if (!point) return { resumeFrom: from };
     return "at" in point ? { resumeFrom: { ...from, at: point.at } } : this.freshFork(thread, agent);
   }
 
-  /** Where a fork's copy of session `sessionId` is cut at a message of run `runId`; undefined, said in the log, when it can't be. */
-  private async cutAt(thread: Thread, sessionId: string, end: { runId: string; messageId: string; text: string; keep?: true }): Promise<RewindCut | undefined> {
+  /** Where a fork's copy of session `sessionId` is cut at a message of run `runId`: the cut, why it can't be, or null when there's no agent to ask. */
+  private async cutAt(sessionId: string, end: { runId: string; messageId: string; text: string; keep?: true }): Promise<RewindCut | string | null> {
     const { db, claudeFolder } = this.deps;
     const { runId, ...message } = end;
     const run = runs.get(db, runId);
-    if (!run || !claudeFolder || !isHarnessId(run.agent)) return undefined;
-    const whole = (why: string) => void this.deps.log.warn(`thread ${thread.id}: its ${harnessName(run.agent)} session goes on whole, past where it was forked: ${why}`);
+    if (!run || !claudeFolder || !isHarnessId(run.agent)) return null;
     const folder = claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
     const cut = this.deps.runs.rewindCut(run.agent, { folder, sessionId, ...message });
-    if (!cut) return whole(`${harnessName(run.agent)} sessions can't be cut at a message.`);
-    return cut.catch((e: unknown) => whole(e instanceof Error ? e.message : String(e)));
+    if (!cut) return `${harnessName(run.agent)} sessions can't be cut at a message.`;
+    return cut.catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
   }
 
   /** Where a rewound branch carries on, its session carried to the conversation's account; one that can't be carried starts afresh. */

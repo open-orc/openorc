@@ -108,6 +108,25 @@ describe("a fork made while Claude works", () => {
     });
   });
 
+  it("cuts its Claude above what the parent says next when the notice before a turn Claude took up on its own isn't in the session", async () => {
+    const { thread, run } = await conversation();
+    core.runs.postThreadNotice(thread.id, "notice-1", "A task finished.");
+    working("A background task finished");
+    await vi.waitFor(() => expect(core.runs.threadActivity(thread.id)).toBe("running"));
+
+    const fork = core.threads.fork(thread.id);
+    await turn(thread, "after the task\n");
+    await core.runs.send(run.id, "Fourth", { messageId: "m4" });
+    working("Working on four");
+    cutPoint.mockClear();
+    cutPoint.mockImplementation(async (input) => (input.messageId === "notice-1" ? Promise.reject(new Error("OpenOrc can't find this message in Claude's session.")) : cuts(input)));
+
+    expect(await transcript(fork.id)).toEqual(["First", "Wrote one\n", "Second", "Wrote two\n", "A task finished."]);
+    expect(await nextMessage(fork, "From the fork", "f1")).toMatchObject({ resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-above" });
+    expect(cutPoint).toHaveBeenLastCalledWith({ folder: expect.any(String), sessionId: "original-session", messageId: "m4", text: "Fourth" });
+    expect(pushes).toContainEqual({ type: "log", level: "warn", message: expect.stringContaining("past the turn it was forked in, which it can't be cut after: OpenOrc can't find") });
+  });
+
   it("resumes its Claude whole, and says so, when the session can't be cut after the message", async () => {
     const { thread, run } = await conversation();
     await core.runs.send(run.id, "Third", { messageId: "m3" });
