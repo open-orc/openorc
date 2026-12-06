@@ -187,7 +187,10 @@ export class ThreadRewinds {
     return rewinds.lastMessageEvent(this.deps.db, id);
   }
 
-  /** Refuses once a message came in since `said`, as one from the phone or another agent can while a rewind waits: going on would cut it off or set it aside. */
+  /**
+   * Refuses once something came in since `said` without going through `arrive`, as a compaction, a question to an @-mentioned
+   * Orcling or a turn Claude takes up on its own can while a rewind waits: going on would cut it off or set it aside.
+   */
   private assertUntouched(id: string, said: number, busy = BUSY): void {
     if (this.idleSince(id, busy) !== said) throw new Error(busy);
   }
