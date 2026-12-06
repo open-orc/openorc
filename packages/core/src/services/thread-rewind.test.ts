@@ -1,6 +1,6 @@
 import { claudeConfigDir } from "@openorc/agents";
-import { listEvents, rewinds, runs, threadQueue, threads } from "@openorc/db";
-import { COMPACTING_CONTEXT, defaultOrclingLook } from "@openorc/protocol";
+import { listEvents, rewinds, runs, tasks, threadQueue, threads } from "@openorc/db";
+import { COMPACTING_CONTEXT, defaultOrclingLook, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +11,25 @@ claudeThreads();
 
 /** What the refusal of a message sent while a rewind changes the conversation says. */
 const SENDING_BUSY = "Wait for the rewind to finish before sending.";
+
+/** A task Claude handed off from the conversation, and the run that just finished it. */
+function finishedTask(thread: Thread) {
+  const task = tasks.insert(core.db, {
+    projectId: project.id,
+    title: "Check the notes",
+    spec: null,
+    priority: "none",
+    labels: [],
+    workspaceMode: "current",
+    baseRef: null,
+    parentTaskId: null,
+    threadId: thread.id,
+    origin: "agent",
+  });
+  const run = runs.insert(core.db, { id: `task-run-${task.id}`, taskId: task.id, threadId: null, agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+  runs.update(core.db, run.id, { state: "success", resultText: "The notes say two.", endedAt: Date.now() });
+  return { task, run: runs.get(core.db, run.id)! };
+}
 
 describe("rewinding a Claude conversation", () => {
   it("puts the files back, cuts the conversation, and returns the message and the queue as one draft", async () => {
@@ -517,6 +536,68 @@ describe("rewinding a Claude conversation", () => {
     expect(refused).toBe(SENDING_BUSY);
     expect(said(run.id)).toEqual(["First", "Wrote one\n"]);
     expect(await notes()).toBe("one\n");
+  });
+
+  it("reports a task that finishes while it reads Claude's session to Claude once the rewind is done", async () => {
+    const { thread } = await conversation();
+    const { task, run: finished } = finishedTask(thread);
+    let reported!: Promise<void>;
+    cutPoint.mockImplementationOnce(async () => {
+      reported = core.threads.onTaskRunFinished(finished, task);
+      return { at: "reply-to-first" };
+    });
+
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
+    await reported;
+
+    expect(await notes()).toBe("one\n");
+    expect(await transcript(thread.id)).toEqual(["First", "Wrote one\n", expect.stringContaining("The notes say two.")]);
+    expect(live().spec).toMatchObject({ prompt: expect.stringContaining("The notes say two."), resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-to-first" });
+  });
+
+  it("reports a task that finishes while the files go back once the conversation went back with them", async () => {
+    const { thread } = await conversation();
+    const { task, run: finished } = finishedTask(thread);
+    const restore = core.threads.restore.bind(core.threads);
+    let reported!: Promise<void>;
+    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (id, checkpointId) => {
+      reported = core.threads.onTaskRunFinished(finished, task);
+      await restore(id, checkpointId);
+    });
+
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
+    expect(await notes()).toBe("one\n");
+    expect(rewinds.list(core.db, thread.id)).toHaveLength(1);
+    await reported;
+
+    expect(live().spec.prompt).toContain("The notes say two.");
+  });
+
+  it("goes on after Claude started up signed out once the rewind is done", async () => {
+    const { thread } = await conversation();
+    let answer!: (signedIn: boolean) => void;
+    const signedIn = vi.spyOn(core.claudeAccounts, "signedIn").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { spec, handle } = live();
+    handle.emit("event", {
+      type: "activity.updated",
+      runId: spec.runId,
+      ts: Date.now(),
+      activityId: "sign-in",
+      label: "Claude is signed out",
+      status: "error",
+      recovery: { kind: "sign_in", provider: "claude" },
+    });
+    handle.emit("event", { type: "turn.completed", runId: spec.runId, ts: Date.now(), turnId: "signed-out", status: "error", resultText: "Not logged in · Please run /login", durationMs: 1 });
+    await vi.waitFor(() => expect(signedIn).toHaveBeenCalled());
+    cutPoint.mockImplementationOnce(async () => {
+      answer(true);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { at: "reply-to-first" };
+    });
+
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" })).toEqual({ draft: { text: "Second", attachments: [] } });
+
+    await vi.waitFor(() => expect(live().spec.prompt).toContain("The account is signed in, so OpenOrc tried again."));
   });
 
   it("refuses while a message is still starting Claude, and leaves the files and the message alone", async () => {

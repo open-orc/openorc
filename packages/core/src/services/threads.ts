@@ -94,6 +94,7 @@ export class ThreadService {
       delete: (id) => this.delete(id),
       handoffBrief: (thread, own) => this.agentTools.handoffBrief(thread, own),
       rejectRetiredThread: (id) => this.rejectRetiredThread(id),
+      rewindSettled: (id) => this.rewinds.settled(id),
     });
     this.agentTools = new ThreadAgentTools(db, runs, invalidate, {
       spawnTask: (thread, input, origin) => this.spawnTask(thread, input, origin),
@@ -795,9 +796,7 @@ export class ThreadService {
   startTask(...args: Parameters<ThreadTaskExecution["startTask"]>) {
     return this.taskExecution.startTask(...args);
   }
-  onTaskRunFinished(...args: Parameters<ThreadTaskExecution["onTaskRunFinished"]>) {
-    return this.taskExecution.onTaskRunFinished(...args);
-  }
+  readonly onTaskRunFinished = (...args: Parameters<ThreadTaskExecution["onTaskRunFinished"]>) => this.taskExecution.onTaskRunFinished(...args);
 
   /* Agent-facing tools, scoped to the calling run */
   toolCreate(...args: Parameters<ThreadAgentTools["toolCreate"]>) {

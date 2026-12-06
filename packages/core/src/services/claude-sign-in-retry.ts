@@ -11,7 +11,7 @@ interface Dependencies {
   db: Db;
   accounts: Pick<ClaudeAccountService, "signedIn">;
   runs: Pick<RunService, "threadSession">;
-  threads: Pick<ThreadService, "continueThread">;
+  threads: Pick<ThreadService, "continueThread" | "rewinds">;
   log: Pick<Logger, "warn">;
 }
 
@@ -46,6 +46,8 @@ export class ClaudeSignInRetry {
   private async retry(threadId: string, account: string): Promise<void> {
     const { db } = this.deps;
     if (!(await this.deps.accounts.signedIn(account))) return;
+    // A rewind under way would refuse it, so it goes on once that is done.
+    await this.deps.threads.rewinds.settled(threadId);
     const thread = threads.get(db, threadId);
     // While the CLI was asked, the person may have moved the conversation or written to it.
     if (!thread || thread.agent !== "claude" || (thread.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT) !== account || !this.signedOut(threadId)) return;

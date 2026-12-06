@@ -53,6 +53,8 @@ interface TaskThreadContext {
   delete(id: string): Promise<void>;
   handoffBrief(thread: Thread, own: Run[]): string;
   rejectRetiredThread(id: string | null): void;
+  /** Resolves once no rewind, undo or redo is changing the conversation. */
+  rewindSettled(id: string): Promise<void>;
 }
 
 /** Owns task assignment, start identity, workspace preparation, and return reports. */
@@ -616,6 +618,8 @@ export class ThreadTaskExecution {
    */
   async onTaskRunFinished(run: Run, task: Task): Promise<void> {
     if (!task.threadId) return;
+    // A rewind under way would fail on the report's notice and refuse the report, so both wait until it is done.
+    await this.context.rewindSettled(task.threadId);
     const thread = threads.get(this.db, task.threadId);
     if (!thread) return;
     threads.touch(this.db, thread.id);

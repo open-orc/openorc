@@ -39,8 +39,8 @@ export interface ThreadRewindDependencies {
  * how they were, and the message returns as a draft. A rewind can be undone and redone; files never change then.
  */
 export class ThreadRewinds {
-  /** Conversations a rewind, undo or redo is changing now: a second one waits for nothing and is refused. */
-  private readonly changing = new Set<string>();
+  /** Conversations a rewind, undo or redo is changing now, each with when it ends: a second one waits for nothing and is refused. */
+  private readonly changing = new Map<string, Promise<void>>();
   /** Conversations a message is on its way into now, by how many: a rewind, undo or redo would cut it off or set it aside. */
   private readonly arriving = new Map<string, number>();
 
@@ -137,15 +137,22 @@ export class ThreadRewinds {
     };
   }
 
+  /** Resolves once no rewind, undo or redo is changing the conversation: news Claude would otherwise lose, such as a task's report, waits for it. */
+  async settled(id: string): Promise<void> {
+    for (let change = this.changing.get(id); change; change = this.changing.get(id)) await change;
+  }
+
   /** One rewind, undo or redo at a time per conversation, so a double click can't record the same rewind twice, and none while a message is on its way. */
   private async alone<T>(id: string, busy: string, work: () => Promise<T>): Promise<T> {
     if (this.changing.has(id)) throw new Error("This conversation is already being rewound.");
     if (this.arriving.has(id)) throw new Error(busy);
-    this.changing.add(id);
+    let done!: () => void;
+    this.changing.set(id, new Promise<void>((resolve) => (done = resolve)));
     try {
       return await work();
     } finally {
       this.changing.delete(id);
+      done();
     }
   }
 
