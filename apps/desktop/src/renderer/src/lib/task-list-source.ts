@@ -23,7 +23,7 @@ export function useTaskProjects(scope: TaskOnlineScope | null) {
 
 /** The cloud's reads behind the list, with no ID guessing or local persistence of online records. */
 function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf) {
-  const { scope, availability, status } = useTaskOnlineScope();
+  const { scope, availability, availabilityLoading } = useTaskOnlineScope();
   const projects = useTaskProjects(scope);
   const selected = projects.data?.find((project) => project.key === projectId);
   const input = {
@@ -42,7 +42,7 @@ function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shel
     refetchOnWindowFocus: true,
     refetchInterval: (query) => taskRefreshInterval(query.state.data),
   });
-  return { scope, availability, availabilityLoading: status.isLoading, projects, online, enabled };
+  return { scope, availability, availabilityLoading, projects, online, enabled };
 }
 
 /** The current space's tasks on OpenOrc Cloud as the list shows them, and whether they are still being read or failed. */
