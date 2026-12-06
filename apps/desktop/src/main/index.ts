@@ -22,7 +22,7 @@ import { imageAssetResponse } from "./image-assets";
 import { installFileViewer } from "./file-viewer";
 import { installImageContextMenu } from "./image-context-menu";
 import { installLinkNavigation } from "./link-navigation";
-import { installWindowAppearance, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
+import { installWindowAppearance, sidebarMaterialOptions, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
 import { installProjectIcons, type ProjectFolder } from "./project-icon-ipc";
 import { closeAllPanes, executeBrowserCommand, installBrowserPane } from "./browser-pane";
 import { installBrowserBridge } from "./browser-bridge";
@@ -257,7 +257,7 @@ function createWindow(route?: string): BrowserWindow {
     minHeight: 600,
     show: false,
     ...titleBar(process.platform),
-    // Paint the first frame before the renderer supplies the saved palette.
+    ...sidebarMaterialOptions(),
     backgroundColor: nativeTheme.shouldUseDarkColors ? openorcGround.dark : openorcGround.light,
     webPreferences: {
       preload: join(here, "../preload/index.js"),
