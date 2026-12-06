@@ -9,18 +9,24 @@ function bareAttachment(node: TextNode): string | null {
   return typeof href === "string" && rest.length === 0 && only?.type === "text" && only.value === href && isPullRequestMediaUrl(href) ? href : null;
 }
 
-function showAttachments(node: TextNode): void {
+function showAttachments(node: TextNode, linked: boolean): void {
   for (const child of node.children ?? []) {
     const src = bareAttachment(child);
-    if (!src) {
-      showAttachments(child);
-      continue;
+    if (src) {
+      child.tagName = "img";
+      child.properties = { src, alt: "" };
+      child.children = [];
+    } else if (child.tagName === "img") {
+      if (linked) child.properties = { ...child.properties, dataLinked: "" };
+    } else {
+      showAttachments(child, linked || child.tagName === "a");
     }
-    child.tagName = "img";
-    child.properties = { src, alt: "" };
-    child.children = [];
   }
 }
 
-/** GitHub shows an attachment's bare address as the picture or the film itself. This step makes each one a picture node, which the page then draws as what it turns out to be. */
-export const attachmentLinks = () => showAttachments;
+/**
+ * GitHub shows an attachment's bare address as the picture or the film itself. This step makes each one a picture
+ * node, which the page then draws as what it turns out to be. A picture inside a link is marked `data-linked`, so the
+ * page never draws it as a link of its own.
+ */
+export const attachmentLinks = () => (tree: TextNode) => showAttachments(tree, false);
