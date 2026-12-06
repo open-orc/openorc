@@ -3,43 +3,43 @@ name: OpenOrc desktop
 description: A quiet multi-project workspace in a black room or a warm off-white one, depth as a step in fill, and light as the one accent.
 colors:
   ground-light: "#f5f5f2"
-  ground-dark: "#050505"
+  ground-dark: "#060606"
   sidebar-light: "#f5f5f2"
-  sidebar-dark: "#050505"
+  sidebar-dark: "#060606"
   plane-light: "#ffffff"
-  plane-dark: "#101010"
+  plane-dark: "#141414"
   fill-light: "#ecece9"
-  fill-dark: "#161616"
+  fill-dark: "#1b1b1b"
   fill-strong-light: "#e5e5e3"
-  fill-strong-dark: "#1e1e1e"
+  fill-strong-dark: "#282828"
   selected-row-light: "#ffffff"
-  selected-row-dark: "#191919"
+  selected-row-dark: "#222222"
   line-light: "#e5e5e3"
-  line-dark: "#181818"
+  line-dark: "#202020"
   line-strong-light: "#d8d8d6"
-  line-strong-dark: "#2b2b2b"
+  line-strong-dark: "#323232"
   ink-light: "#171717"
   ink-dark: "#ededeb"
   reading-light: "#515150"
-  reading-dark: "#dededb"
+  reading-dark: "#dededc"
   muted-light: "#626261"
-  muted-dark: "#8f8f8c"
+  muted-dark: "#a8a8a8"
   faint-light: "#676766"
-  faint-dark: "#848481"
+  faint-dark: "#8e8e8b"
   line-number-light: "#868684"
-  line-number-dark: "#6a6a67"
+  line-number-dark: "#737370"
   action-light: "#171717"
   action-dark: "#ffffff"
   on-action-light: "#ffffff"
-  on-action-dark: "#050505"
+  on-action-dark: "#060606"
   ok-light: "#1e7359"
   ok-dark: "#58b98a"
   ok-soft-light: "#e4f0ea"
-  ok-soft-dark: "#12201a"
+  ok-soft-dark: "#222c27"
   bad-light: "#9b5050"
   bad-dark: "#d98a7e"
   bad-soft-light: "#f7eae8"
-  bad-soft-dark: "#241715"
+  bad-soft-dark: "#2f2726"
   attention-light: "#b26a00"
   attention-dark: "#f0b35a"
 typography:
@@ -185,7 +185,7 @@ First-run setup pairs a column of controls with a flat illustrated collage. Abov
 
 **Creative North Star: "A calm place to think with coding agents"**
 
-OpenOrc is a compact desktop workspace for several projects at once. The sidebar, the conversation, the panel and the page toolbars share one ground. The only lines are the two faint full-height seams beside the conversation and the quieter 1px lines in `--line` that meet them: one under the work column's header and the panel's, one under the sidebar's screens, and one over its footer. Depth is a step in fill, never a line or a card's border. Dark is a black room (#050505): pieces one quiet step up (#101010) with no ring, keys a step above them, soft off-white ink, and menus on a strong hairline and one deep shadow. Light is a warm off-white room (#f5f5f2): pieces and planes in plain white, fills and lines a few percent of the ink over the ground (#ecece9, #e5e5e3), a neutral near-black ink (#171717) whose greys are mixed from it, the ink as the action, and menus on a faint ring and one soft shadow. There is no brand colour; colour is kept for state (diff red and green, needs-you amber, thinking violet). Light is the one accent: the open row, each screen's one ink pill and a ready send button are lit, a faint glow in dark and a soft shadow in light, and a working thread's cube glows. The interface is set at one regular weight, in the system font on a Mac and in Immaculate Gothic on Windows and Linux.
+OpenOrc is a compact desktop workspace for several projects at once. The conversation, panel, and page toolbars share one opaque ground. The left sidebar uses its palette color as a tint over native glass when transparency is enabled. The only lines are the two faint full-height seams beside the conversation and the quieter 1px lines in `--line` that meet them: one under the work column's header and the panel's, one under the sidebar's screens, and one over its footer. Depth is a step in fill, never a line or a card's border. The dark palette places charcoal cards (#1b1b1b) on a near-black ground (#060606). The composer and floating menus use frosted glass with a fine edge. Text, code and work panels sit on solid colors. Light is a warm off-white room (#f5f5f2): pieces and planes in plain white, fills and lines a few percent of the ink over the ground (#ecece9, #e5e5e3), a neutral near-black ink (#171717) whose greys are mixed from it, the ink as the action, and menus on a faint ring and one soft shadow. There is no brand colour; colour is kept for state (diff red and green, needs-you amber, thinking violet). Light is the one accent: the open row, each screen's one ink pill and a ready send button are lit, a faint glow in dark and a soft shadow in light, and a working thread's cube glows. The interface is set at one regular weight, in the system font on a Mac and in Immaculate Gothic on Windows and Linux.
 
 This record describes the built desktop interface. It preserves the workflows in [PRODUCT.md](../../PRODUCT.md), including drafts, task authorization, Orcling privacy, and project context. Original artwork and provider marks are documented in [artwork provenance](../../docs/artwork-provenance.md).
 
@@ -204,7 +204,7 @@ The frontmatter records the OpenOrc palette in both modes; component entries sho
 
 ### Grounds and fills
 
-`--bg` is the ground, one flat color in every palette, kept opaque because the native window background follows it. `--sidebar` is the sidebar's ground, `--bg` unless a palette tints it. `--well` is a piece on the ground (in light, the palette's plane, opaque in transparency mode; in dark, the ground carved toward black), `--well-ring` its edge (a thin ring and a faint shadow in light, none in dark), and `--key` a control inside a piece (the fill in light). `--surface` is the plane under code, diffs and what floats, and `--raised-shadow` lifts a floating plane (OpenOrc's strong hairline and one soft shadow; an empty shadow elsewhere). `--surface-2` is the fill: hover for bare rows, ghost buttons, and menu items, and the resting fill of chips, tracks, fields, and file heads. `--surface-3` is the strong fill, kept for press, hover on controls that already rest on a fill, switch-off tracks, empty rings, disabled send, and meter tracks. `--line` appears only between rows, at `--hairline` width (half a pixel on high-density screens). Sidebar rows hover on `--navigation-hover`.
+`--bg` is the ground, one flat color in every palette, kept opaque because the native window background follows it. `--sidebar` is the sidebar's ground, `--bg` unless a palette tints it. `--well` is a piece on the ground (in light, the palette's plane, opaque in transparency mode; in OpenOrc dark, the charcoal fill), `--well-ring` its edge (a thin ring and a faint shadow in light, none in dark), and `--key` a control inside a piece (the fill in light). `--surface` is the plane under code, diffs and what floats, and `--raised-shadow` lifts a floating plane (OpenOrc's strong hairline and one soft shadow; an empty shadow elsewhere). `--surface-2` is the fill: hover for bare rows, ghost buttons, and menu items, and the resting fill of chips, tracks, fields, and file heads. `--surface-3` is the strong fill, kept for press, hover on controls that already rest on a fill, switch-off tracks, empty rings, disabled send, and meter tracks. `--line` appears only between rows, at `--hairline` width (half a pixel on high-density screens). Sidebar rows hover on `--navigation-hover`.
 
 **The Contextual Fill Rule.** Selected rows paint `--current-row-fill` and secondary controls paint `--control-fill`. On the tile they are `--navigation-soft` and `--surface`. Every plane (`data-plane`, panel content, menus, dialogs, the composer) restates both as `--surface-2`, and a tile card inside a plane (settings cards, usage accounts, the memory control) restates them back to `--surface`. Mark new planes with `data-plane` instead of growing selector lists.
 
@@ -272,7 +272,7 @@ Depth is the fill step, lifted by `--raised-shadow` where the step alone is too 
 
 A select's list is the one exception. macOS draws it natively; Windows and Linux draw it in the page (`styles/controls.css`), dressed as that native menu so a select reads the same on every OS: `--surface` at 85% behind a blur (solid under Reduce Transparency), a hairline edge, `--shadow-overlay`, and the accent on one row, the focused one, which the pointer and the arrow keys both move.
 
-**The Opaque Work Plane Rule.** Keep reading, writing, and tool content opaque when Transparent surroundings is on. The setting paints the shell tint once through `--shell-opacity`, from 0% (solid tint) to 100% (native blur), defaulting to 35%. System Reduce Transparency wins.
+**The Opaque Work Plane Rule.** Transparent sidebar reveals the native material from the sidebar header to its footer. The work column paints the palette ground beneath its title bar, content, and panels. OpenOrc defaults to glass in light and dark. Other palettes default to solid. The switch remembers each palette’s choice. The shared Transparency slider defaults to 35%, with 57% palette tint over the material. System Reduce Transparency keeps the sidebar solid.
 
 ## Shapes
 

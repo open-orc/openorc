@@ -27,13 +27,22 @@ function validAppearance(value: unknown): value is WindowAppearance {
   );
 }
 
+function supportsAcrylic(): boolean {
+  return process.platform === "win32" && Number(release().split(".")[2]) >= 22621;
+}
+
+/** Chromium needs a material at window creation to composite a translucent page after an opaque first paint. */
+export function sidebarMaterialOptions(): Pick<BrowserWindowConstructorOptions, "vibrancy" | "visualEffectState" | "backgroundMaterial"> {
+  if (process.platform === "darwin") return { vibrancy: "sidebar", visualEffectState: "active" };
+  return supportsAcrylic() ? { backgroundMaterial: "acrylic" } : {};
+}
+
 export function applyWindowAppearance(win: BrowserWindow, appearance: WindowAppearance): WindowAppearanceResult {
-  // Acrylic requires Windows 11 22H2. Unsupported platforms keep their opaque shell.
-  const supported = process.platform === "darwin" || (process.platform === "win32" && Number(release().split(".")[2]) >= 22621);
+  const supported = process.platform === "darwin" || supportsAcrylic();
   nativeTheme.themeSource = appearance.theme;
   const reducedTransparency = nativeTheme.prefersReducedTransparency;
   const enabled = supported && appearance.transparent && !reducedTransparency;
-  if (process.platform === "darwin") win.setVibrancy(enabled ? "under-window" : null);
+  if (process.platform === "darwin") win.setVibrancy(enabled ? "sidebar" : null);
   if (process.platform === "win32" && supported) win.setBackgroundMaterial(enabled ? "acrylic" : "none");
   win.setBackgroundColor(enabled ? "#00000000" : appearance.background);
   // Windows and Linux draw their controls over the header, so their symbols follow its theme.

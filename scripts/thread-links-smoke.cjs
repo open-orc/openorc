@@ -77,7 +77,7 @@ async function check() {
     external.push(url);
   };
   const win = new BrowserWindow({ show: false, width: 1060, height: 720, webPreferences: { preload: path.join(dir, "preload.cjs"), sandbox: true, contextIsolation: true } });
-  ipcMain.handle("window:appearance", () => {});
+  ipcMain.handle("window:appearance", () => ({ supported: false, enabled: false, reducedTransparency: false }));
   api.installBrowserPane(ipcMain, { getWindow: () => win });
   api.installLinkNavigation(win, (url) => url === site + "/");
   api.installImageContextMenu(win, dir);
@@ -105,7 +105,7 @@ async function check() {
   };
   const page = () => win.contentView.children.find((view) => view.webContents)?.webContents;
   const expectPreview = async (url) => {
-    await until(() => read("document.querySelector('.panel-shell[data-open=true] [role=tab][aria-selected=true]')?.getAttribute('aria-label') === 'Preview'"));
+    await until(() => read("document.querySelector('.panel-shell[data-open=true] [role=tab][aria-selected=true]')?.getAttribute('aria-label') === 'Linked page'"));
     await until(() => page()?.getURL() === url);
     await until(() => read(`document.querySelector('input[aria-label="Preview address"]')?.value === ${JSON.stringify(url)}`));
     await until(() => win.contentView.children.some((view) => view.webContents === page() && view.getVisible() && view.getBounds().width > 0 && view.getBounds().height > 0));
@@ -164,7 +164,7 @@ async function check() {
       await pause(100);
       await fs.writeFile(path.join(dir, `${theme}.png`), (await win.webContents.capturePage()).toPNG());
     }
-    await read("document.documentElement.dataset.transparentShell = 'true'");
+    await read("document.documentElement.dataset.transparentSidebar = 'true'");
     await read("document.querySelector('[aria-label=\"Expand panel\"]').click()");
     await until(() => read("document.querySelector('.panel-shell').dataset.expanded === 'true'"));
     const paneFill = () => read("getComputedStyle(document.querySelector('.panel-pane')).backgroundColor");
