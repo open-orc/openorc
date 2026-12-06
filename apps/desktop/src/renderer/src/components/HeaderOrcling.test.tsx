@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { emptyRun, type Block } from "@openorc/client";
 import { defaultOrclingLook, type Orcling } from "@openorc/protocol";
@@ -45,9 +45,21 @@ vi.mock("./Composer", () => ({
 
 import { HeaderOrcling } from "./HeaderOrcling";
 
+// Her small chat follows its newest message by watching its size, which jsdom has no observer for.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   state.orclings = [];
   state.chats.clear();
   state.blocks = [];

@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useFollowTail } from "./transcript-tail";
+
+let resize = () => {};
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(notify: () => void) {
+        resize = notify;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  // Reduced motion, so following lands at once instead of over frames.
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** A scroller 200 tall whose content is as tall as `grow` last made it. */
+function chat() {
+  const scroller = document.createElement("div");
+  const content = document.createElement("div");
+  scroller.append(content);
+  document.body.append(scroller);
+  let height = 0;
+  Object.defineProperty(scroller, "clientHeight", { get: () => 200 });
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+  Object.defineProperty(content, "offsetHeight", { get: () => height });
+  const hook = renderHook(() => useFollowTail({ current: scroller }, { current: content }));
+  return {
+    scroller,
+    toNewest: () => hook.result.current(),
+    grow(to: number) {
+      height = to;
+      resize();
+    },
+  };
+}
+
+it("keeps the newest content in view however it grows, with no new message to say so", () => {
+  const { scroller, grow } = chat();
+  grow(500);
+  expect(scroller.scrollTop).toBe(500);
+  // A reply's next bubble lands after its turn has ended: the same messages, only taller.
+  grow(640);
+  expect(scroller.scrollTop).toBe(640);
+});
+
+it("leaves a reader who read up where they are, until they send", () => {
+  const { scroller, grow, toNewest } = chat();
+  grow(500);
+  scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+  scroller.scrollTop = 120;
+  grow(640);
+  expect(scroller.scrollTop).toBe(120);
+  toNewest();
+  expect(scroller.scrollTop).toBe(640);
+  grow(700);
+  expect(scroller.scrollTop).toBe(700);
+});
