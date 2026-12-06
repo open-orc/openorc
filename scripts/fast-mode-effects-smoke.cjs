@@ -9,6 +9,8 @@ const errors = [],
   requests = [],
   checks = [];
 const read = (code) => win.webContents.executeJavaScript(code);
+/** Where the rocket's middle sits along the slider. It moves by transform, so its box says where it is. */
+const ROCKET_CENTER = `(()=>{const box=document.querySelector('.fast-mode-rocket').getBoundingClientRect();return box.left+box.width/2-document.querySelector('.fast-mode-flight').getBoundingClientRect().left})()`;
 async function until(code) {
   for (let i = 0; i < 100; i++) {
     if (await read(code)) return;
@@ -82,7 +84,7 @@ async function capture(name) {
   await pause(350);
   assert.notEqual(await read(`document.querySelector('.fast-mode-flight canvas').toDataURL()`), frame, "rocket animates");
   const flight = await read(
-    `(()=>{const rocket=document.querySelector('.fast-mode-rocket'),animation=rocket.getAnimations().find(a=>a.animationName==='rocket-launch');animation.pause();const samples=[0,450,900].map(time=>{animation.currentTime=time;return parseFloat(getComputedStyle(rocket).left)});animation.finish();const knob=(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64));return {samples,knob}})()`,
+    `(()=>{const rocket=document.querySelector('.fast-mode-rocket'),animation=rocket.getAnimations().find(a=>a.animationName==='rocket-launch');animation.pause();const samples=[0,450,900].map(time=>{animation.currentTime=time;return (${ROCKET_CENTER})});animation.finish();const knob=(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64));return {samples,knob}})()`,
   );
   assert.ok(flight.samples[0] < flight.samples[1] && flight.samples[1] < flight.samples[2]);
   assert.ok(Math.abs(flight.samples[2] - flight.knob) < 1, "flight terminates at knob");
@@ -102,7 +104,7 @@ async function capture(name) {
   await key("End");
   assert.equal(
     await read(
-      `Math.abs(parseFloat(getComputedStyle(document.querySelector('.fast-mode-rocket')).left)-(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64)))<1`,
+      `Promise.all(document.querySelector('.fast-mode-rocket').getAnimations().map(a=>a.finished)).then(()=>Math.abs(${ROCKET_CENTER}-(32+Number(document.querySelector('input[aria-label="Reasoning effort"]').value)/Number(document.querySelector('input[aria-label="Reasoning effort"]').max)*(document.querySelector('.composer-effort-slider').clientWidth-64)))<1)`,
     ),
     true,
     "rocket follows knob after effort changes",
