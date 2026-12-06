@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ClaudeAccountId } from "./claude-accounts.js";
 import type { AgentKind } from "./events.js";
 import { ModelExecutionSettings } from "./execution-target.js";
+import type { SignedFileUrl } from "./files.js";
 
 /**
  * Which pull requests a list shows by state: open ones (drafts among them), drafts alone, merged ones, ones closed
@@ -147,13 +148,129 @@ export interface PullRequestDetail extends Omit<PullRequestSummary, "comments"> 
   body: string;
   headSha: string;
   baseSha: string;
-  /** Whether its branch is in another repository, so its author may have no write access to this one. */
-  fromFork: boolean;
+  /** Whose fork its branch is in, who may have no write access to this repository; null when the branch is in this one. */
+  forkOwner: string | null;
   /** The gh account that posts reviews; null when gh could not say. */
   viewer: string | null;
 }
 
+/** A commit on a pull request's branch. `author` is a GitHub login, or the commit's own name when no account wrote it. */
+export interface PullRequestCommit {
+  sha: string;
+  headline: string;
+  author: string;
+  committedAt: number;
+}
+
+/** What a review posted on GitHub said of the pull request. */
+export type PullRequestVerdict = "approved" | "changes_requested" | "commented" | "dismissed";
+
+/** A review posted on GitHub: who gave it, their verdict, and what they wrote above its line comments. */
+export interface PullRequestPostedReview {
+  id: string;
+  author: string;
+  verdict: PullRequestVerdict;
+  body: string;
+  submittedAt: number;
+}
+
+/** A comment on a pull request's conversation. */
+export interface PullRequestComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: number;
+}
+
+/** Someone who reviewed or was asked to: their latest verdict, or null while their review is awaited. */
+export interface PullRequestReviewerVerdict {
+  login: string;
+  verdict: PullRequestVerdict | null;
+}
+
+export type PullRequestCheckState = "passed" | "failed" | "running" | "skipped" | "cancelled";
+
+/** One check on the newest commit: a workflow's run, or a status another service set. */
+export interface PullRequestCheck {
+  name: string;
+  /** The workflow a run belongs to; null for a status. */
+  workflow: string | null;
+  state: PullRequestCheckState;
+  /** Its page, where it has one. */
+  url: string | null;
+  /** How long a finished run took; null for one still running, and for a status. */
+  durationMs: number | null;
+}
+
+/**
+ * GitHub's own addresses for pictures and films: what people attach to a comment, a file read raw from a repository,
+ * and its content hosts. The host ends at the first slash, so nothing can be tucked in before it.
+ */
+const GITHUB_MEDIA_URL = /^https:\/\/(?:github\.com\/(?:user-attachments\/assets\/|[\w.-]+\/[\w.-]+\/(?:assets|raw)\/)|(?:[a-z0-9-]+\.)+githubusercontent\.com\/)/i;
+
+/**
+ * Whether a URL in a pull request's text is on GitHub's own hosts for pictures and films. Only these are ever fetched:
+ * a description is written by anyone, and any other address could be one that watches who opens it.
+ */
+export const isPullRequestMediaUrl = (url: string): boolean => GITHUB_MEDIA_URL.test(url);
+
+/** A picture or a film from a pull request's text, kept on this computer once fetched. `url` is how the window loads it. */
+export interface PullRequestMedia {
+  kind: "image" | "video";
+  url: SignedFileUrl;
+}
+
+/** What has happened on a pull request and how it stands, as its page on GitHub tells it. */
+export interface PullRequestActivity {
+  commits: PullRequestCommit[];
+  comments: PullRequestComment[];
+  reviews: PullRequestPostedReview[];
+  /** Everyone but the author who reviewed or was asked to, those still awaited last. */
+  reviewers: PullRequestReviewerVerdict[];
+  checks: PullRequestCheck[];
+  /** Whether it merges into its base without conflicts; null while GitHub is still working that out. */
+  mergeable: boolean | null;
+  assignees: string[];
+  milestone: string | null;
+  /** Where GitHub serves each person's picture, by the name they go by here. Someone GitHub named no picture for is left out. */
+  faces: Record<string, string>;
+  /** When it was merged and by whom; null while it isn't. */
+  merged: { at: number; by: string | null } | null;
+}
+
 export type PullRequestSide = "old" | "new";
+
+/** One thing said in a conversation on a pull request's changes. `url` is its place on GitHub. */
+export interface PullRequestThreadComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: number;
+  url: string;
+}
+
+/** A conversation on GitHub about a line of a pull request's changes, a range of lines, or a whole file. */
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  /** The line it is on in the changes as they are now, a range's last. Null for one about a whole file, and for an outdated one. */
+  line: number | null;
+  side: PullRequestSide;
+  startLine: number | null;
+  startSide: PullRequestSide | null;
+  /** The line it was written on, which an outdated one is told by. */
+  originalLine: number | null;
+  /** Whether its lines have changed since it began. */
+  outdated: boolean;
+  resolved: boolean;
+  comments: PullRequestThreadComment[];
+}
+
+/** The conversations on a pull request's changes, oldest first, and where GitHub serves the picture of each person in them. */
+export interface PullRequestThreads {
+  threads: PullRequestThread[];
+  faces: Record<string, string>;
+}
 
 /** A comment in a draft review, on one line or a range of lines in a single hunk, as GitHub's review comments are. */
 export interface PullRequestDraftComment {
@@ -254,6 +371,10 @@ export const pullRequestRpcParams = {
   "pulls.get": z.object(PullRequestRef).strict(),
   /** The pull request's changes as one unified diff, as GitHub shows them, and the head commit they are for. */
   "pulls.diff": z.object(PullRequestRef).strict(),
+  /** Its commits, checks, reviewers, posted reviews and comments. */
+  "pulls.activity": z.object(PullRequestRef).strict(),
+  "pulls.threads": z.object(PullRequestRef).strict(),
+  "pulls.media": z.object({ projectId: z.string().min(1), url: z.string().max(2048) }).strict(),
   /** The local draft review, or null when there is none. */
   "pulls.review.get": z.object(PullRequestRef).strict(),
   /** Adds your comment to the draft. `commitId` is the commit whose diff you commented on. */
@@ -298,6 +419,9 @@ export interface PullRequestRpcResults {
   "pulls.branches": PullRequestBranches;
   "pulls.get": PullRequestDetail;
   "pulls.diff": { patch: string; headSha: string };
+  "pulls.activity": PullRequestActivity;
+  "pulls.threads": PullRequestThreads;
+  "pulls.media": PullRequestMedia;
   "pulls.review.get": PullRequestReview | null;
   "pulls.review.comment": PullRequestDraftComment;
   "pulls.review.editComment": PullRequestDraftComment;

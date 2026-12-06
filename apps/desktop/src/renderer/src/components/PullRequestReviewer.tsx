@@ -116,9 +116,10 @@ function ReviewConversationLink({ conversation, models }: { conversation: Thread
 }
 
 /**
- * Who drafts the review. You can always comment on lines yourself; choosing a
- * model starts it reviewing in a conversation of its own, and its comments
- * join the same draft. Either way, only you post to GitHub.
+ * Who drafts the review, in the column beside the pull request. You can always
+ * comment on lines yourself; choosing a model starts it reviewing in a
+ * conversation of its own, and its comments join the same draft. Either way,
+ * only you post to GitHub.
  */
 export function PullRequestReviewer({ projectId, pull, review }: { projectId: string; pull: PullRequestDetail; review: PullRequestReview | null }) {
   const project = useRpc("projects.get", { id: projectId });
@@ -146,9 +147,7 @@ function Reviewer({ projectId, project, pull, review, cloud }: { projectId: stri
   };
 
   return (
-    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-      {conversation ? <ReviewConversationLink conversation={conversation} models={models} /> : null}
-      <span className="text-sm text-ink-3">Reviewer</span>
+    <div className="pull-reviewer">
       <Segmented label="Reviewer" size="sm" value={reviewer.kind} onChange={(kind) => choose({ ...reviewer, kind })} options={reviewers} />
       {reviewer.kind === "model" ? (
         <>
@@ -170,8 +169,9 @@ function Reviewer({ projectId, project, pull, review, cloud }: { projectId: stri
           </Button>
         </>
       ) : null}
+      {conversation ? <ReviewConversationLink conversation={conversation} models={models} /> : null}
       {start.error ? (
-        <p role="alert" className="basis-full text-right text-sm text-bad break-words">
+        <p role="alert" className="text-sm text-bad break-words">
           {start.error.message}
         </p>
       ) : null}

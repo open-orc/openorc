@@ -3,7 +3,7 @@ import { capabilities } from "./capabilities.js";
 import { READ_LIMIT } from "./follow.js";
 import { Refused, type Requests } from "./session.js";
 import type { HeardRow, Threads } from "./threads.js";
-import { toAppEvent } from "./translate.js";
+import { appMessageId, toAppEvent, wireMessageId } from "./translate.js";
 import { ROUTES, type WireEvent } from "./wire.js";
 
 const PAGE_SIZE = 1000;
@@ -29,6 +29,24 @@ export async function firstPage(space: Requests, threadId: string, params: Pick<
   if (newest.fromTurn !== undefined) return newest;
   const detail = await space.request(ROUTES.thread(threadId));
   return space.request(ROUTES.events(threadId, { fromTurn: Math.max(0, detail.turnEnds.length - params.turns) }, READ_LIMIT));
+}
+
+/** The server's queue and recorded user messages are authoritative after a client restarts. */
+export async function delivery(threads: Threads, { threadId, messageId, sender }: RpcParams<"runs.delivery">): Promise<boolean> {
+  if (!threadId || sender !== threads.calls.sender(threadId)) throw new Refused("The sending account changed.");
+  const id = wireMessageId(messageId);
+  if (!id) return false;
+  const space = threads.on(threadId);
+  const row = await space.request(ROUTES.thread(threadId));
+  if (row.waiting.some((message) => message.id === id)) return true;
+  let before = row.head + 1;
+  while (before > 1) {
+    const { events } = await space.request(ROUTES.events(threadId, { before }, PAGE_SIZE));
+    if (events.some(({ event }) => event.type === "message.completed" && event.role === "user" && (event.messageId === id || event.messageId === appMessageId(id)))) return true;
+    if (events.length < PAGE_SIZE) break;
+    before = events[0]!.seq;
+  }
+  return false;
 }
 
 /** A bounded tail read on demand. Replaced or revoked rows cannot reuse an earlier account's preview. */

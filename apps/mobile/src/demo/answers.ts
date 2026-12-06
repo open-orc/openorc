@@ -78,6 +78,8 @@ const answers: Answers = {
     return [];
   },
   "threads.lastMessage": (core, { id }) => messages(core, id).at(-1) ?? null,
+  "runs.delivery": (core, { threadId, messageId }) =>
+    !!threadId && (core.thread(threadId).queued.some((entry) => entry.id === messageId) || messages(core, threadId).some((message) => message.role === "user" && message.id === messageId)),
   "runs.listForThread": (core, { threadId }) => [...core.runs.values()].filter(({ run }) => run.threadId === threadId).map(({ run }) => run),
   "events.page": (core, { runId }) => {
     const run = core.demoRun(runId);

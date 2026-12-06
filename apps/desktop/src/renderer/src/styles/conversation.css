@@ -173,6 +173,23 @@
   gap: 2px;
   z-index: 1;
 }
+/* Under a message that did not go, in the flow so nothing covers it: the words in the bad tone, Retry and Edit quieter. */
+.message-not-sent {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  color: var(--bad);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+.message-not-sent button {
+  color: var(--ink-3);
+}
+.message-not-sent button:hover {
+  color: var(--ink);
+}
 .journal-reply-actions {
   display: flex;
   align-items: center;
@@ -886,8 +903,9 @@ button.system-notice-name:focus-visible {
 }
 
 /* Blocks below the fold skip layout until scrolled to. Only blocks that arrive while a turn runs, after the
-   conversation first filled, come in with the arrival: history loads and remounts never animate. A starting
-   style rather than an animation, so blocks already on screen stay put when a turn starts. */
+   conversation first filled, come in with the arrival, and the person's own message the moment they send it, whether
+   or not a turn runs: history loads and remounts never animate. A starting style rather than an animation, so blocks
+   already on screen stay put when a turn starts. */
 .transcript-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
@@ -901,7 +919,8 @@ button.system-notice-name:focus-visible {
   content-visibility: visible;
 }
 @starting-style {
-  [data-transcript][data-arrivals] .transcript-block {
+  [data-transcript][data-arrivals] .transcript-block,
+  [data-transcript][data-filled] .transcript-block[data-sending] {
     opacity: 0;
     filter: blur(var(--arrive-blur));
     translate: 0 var(--arrive-rise);
