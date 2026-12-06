@@ -1,3 +1,4 @@
+import { openorcGround, type ThemePreset } from "@openorc/client/theme";
 import { create } from "zustand";
 import type { WindowAppearance } from "../../../shared/types";
 import { toHex } from "./color";
@@ -5,10 +6,13 @@ import { toHex } from "./color";
 const key = "openorc.transparentShell";
 const amountKey = "openorc.shellTransparency";
 const defaultTransparency = 35;
+const unsaved = new Map<string, string | null>();
+let palette: ThemePreset | undefined;
 let theme: WindowAppearance["theme"] = "system";
 let revision = 0;
 
 function read(storageKey: string): string | null {
+  if (unsaved.has(storageKey)) return unsaved.get(storageKey) ?? null;
   try {
     return localStorage.getItem(storageKey);
   } catch {
@@ -16,13 +20,28 @@ function read(storageKey: string): string | null {
   }
 }
 
-function save(storageKey: string, value: string): boolean {
+function save(storageKey: string, value: string | null): boolean {
   try {
-    localStorage.setItem(storageKey, value);
+    if (value === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, value);
+    unsaved.delete(storageKey);
     return true;
   } catch {
+    unsaved.set(storageKey, value);
     return false;
   }
+}
+
+function paletteKey(preset: ThemePreset): string {
+  return `${key}.${preset}`;
+}
+
+/** An existing window-wide choice belongs to the palette selected on upgrade. */
+function migratePreference(preset: ThemePreset): void {
+  const old = read(key);
+  if (old !== "true" && old !== "false") return;
+  const target = paletteKey(preset);
+  if (read(target) !== null || save(target, old)) save(key, null);
 }
 
 function normalizeAmount(value: number): number {
@@ -34,17 +53,10 @@ function readAmount(): number {
   return value?.trim() ? normalizeAmount(Number(value)) : defaultTransparency;
 }
 
-/**
- * How much of the app's own ground covers the native material, for a transparency between 0 and 100. The material
- * underneath is itself dark, so a tint that fell in step with the slider kept the window looking opaque until the top
- * of its range. The tint falls off with the square instead, so the middle of the slider reads as frosted glass.
- */
-export function shellTint(transparency: number): number {
-  return Math.round((100 - transparency) ** 2 / 100);
-}
-
 function applyAmount(value: number): void {
-  document.documentElement.style.setProperty("--shell-opacity", `${shellTint(value)}%`);
+  // At the default strength, 57% palette tint covers the native material.
+  const tint = Math.round(100 * (1 - value / 100) ** 1.3);
+  document.documentElement.style.setProperty("--sidebar-tint", `${tint}%`);
 }
 
 interface WindowAppearanceState {
@@ -58,14 +70,13 @@ interface WindowAppearanceState {
 }
 
 export const useWindowAppearance = create<WindowAppearanceState>((set) => ({
-  transparent: read(key) === "true",
+  transparent: true,
   transparency: readAmount(),
   supported: false,
   reducedTransparency: false,
   failed: false,
   setTransparent(transparent) {
-    const saved = save(key, String(transparent));
-    set({ transparent });
+    const saved = save(paletteKey(palette ?? "openorc"), String(transparent));
     syncWindowAppearance(theme);
     return saved;
   },
@@ -80,37 +91,48 @@ export const useWindowAppearance = create<WindowAppearanceState>((set) => ({
 }));
 
 /** Enable the CSS cutout only after the native window has a translucent material. */
-export function syncWindowAppearance(choice: WindowAppearance["theme"]): void {
+export function syncWindowAppearance(choice: WindowAppearance["theme"], preset: ThemePreset = palette ?? "openorc"): void {
+  if (palette === undefined) migratePreference(preset);
+  palette = preset;
   theme = choice;
+  const preference = read(paletteKey(preset));
+  const transparent = preference === "true" || (preference !== "false" && preset === "openorc");
+  if (useWindowAppearance.getState().transparent !== transparent) useWindowAppearance.setState({ transparent });
   const request = ++revision;
   const root = document.documentElement;
   applyAmount(useWindowAppearance.getState().transparency);
   const api = window.openorc?.syncWindowAppearance;
+  if (!transparent || !api) root.dataset.transparentSidebar = "false";
   if (!api) return;
-  const background = toHex(root.style.getPropertyValue("--bg")) ?? "#1c1c21";
-  void api({ theme, transparent: useWindowAppearance.getState().transparent, background }).then(
+  const background = toHex(root.style.getPropertyValue("--bg")) ?? openorcGround[root.dataset.theme === "dark" ? "dark" : "light"];
+  void api({ theme, transparent, background }).then(
     ({ supported, enabled, reducedTransparency }) => {
       if (request !== revision) return;
-      root.dataset.transparentShell = String(enabled);
+      root.dataset.transparentSidebar = String(enabled);
       useWindowAppearance.setState({ supported, reducedTransparency, failed: false });
     },
     () => {
       if (request !== revision) return;
-      root.dataset.transparentShell = "false";
+      root.dataset.transparentSidebar = "false";
       useWindowAppearance.setState({ failed: true });
     },
   );
 }
 
 window.matchMedia("(prefers-reduced-transparency: reduce)").addEventListener("change", () => syncWindowAppearance(theme));
+window.addEventListener("focus", () => {
+  if (useWindowAppearance.getState().failed) syncWindowAppearance(theme);
+});
 window.addEventListener("storage", (event) => {
+  if (event.key === null) unsaved.clear();
+  else unsaved.delete(event.key);
   if (event.key === amountKey) {
     const transparency = readAmount();
     useWindowAppearance.setState({ transparency });
     applyAmount(transparency);
     return;
   }
-  if (event.key !== null && event.key !== key) return;
-  useWindowAppearance.setState({ transparent: read(key) === "true", transparency: readAmount() });
+  if (event.key !== null && event.key !== paletteKey(palette ?? "openorc")) return;
+  if (event.key === null) useWindowAppearance.setState({ transparency: readAmount() });
   syncWindowAppearance(theme);
 });

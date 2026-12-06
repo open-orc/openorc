@@ -1,5 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   mentionLeads,
   ownerMark,
@@ -14,11 +14,11 @@ import {
   type RunTranscript,
   type ThreadStatus,
 } from "@openorc/client";
-import { harnessShortName, type ThreadSummary } from "@openorc/protocol";
+import { harnessShortName, isSubagentThread, type ThreadSummary } from "@openorc/protocol";
 import { cn } from "../lib/cn";
 import { CoversPreview } from "../lib/browser-preview";
 import { dismissCompactNavigation } from "../lib/compact-navigation";
-import { useRun } from "../lib/client";
+import { useRpcMutation, useRun } from "../lib/client";
 import { useRouter } from "../lib/router";
 import { endThreadDrag, startThreadDrag } from "../lib/thread-drag";
 import { useThreadTabs } from "../lib/thread-tabs";
@@ -28,6 +28,7 @@ import { AccountFace } from "./AccountFace";
 import { ThreadMenuItems, type MenuParts } from "./ThreadActions";
 import { StateMark } from "./StateMark";
 import { ThreadStatusIndicator } from "./ThreadStatusIndicator";
+import { ThreadTitleInput, type RenameEnd } from "./ThreadTitle";
 import { CircleCheck, CircleDashed, Cloud, X } from "./icons";
 import { menuPopup } from "./menu";
 
@@ -52,57 +53,97 @@ export function rowHasState(thread: ThreadSummary, subthreads: ThreadStatus | nu
 
 /**
  * A row's state, its title, then right-aligned facts. The state leads every row in one column, where a sub thread's
- * branch ends. Parent status includes its children; all open panes share the selected fill.
+ * branch ends. Parent status includes its children; all open panes share the selected fill. Rename, from its menu,
+ * turns the title into a field in place; the row then opens and drags nothing until the edit ends.
  */
 export function ThreadRow({ thread, subthreads = null, active, project, compact = false, roots = false }: ThreadRowProps) {
   const navigate = useRouter((s) => s.navigate);
   // Every visible work pane is marked alike; aria-current names only the focused one.
   const open = useRouter((s) => s.route.view !== "team-chat" && s.threadIds.includes(thread.id)) || active;
   const menu = useRef<ContextMenu.Root.Actions>(null);
+  const [renaming, setRenaming] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const finishRename = (reason: RenameEnd) => {
+    restoreFocus.current = reason !== "blur";
+    setRenaming(false);
+  };
+  useLayoutEffect(() => {
+    if (!renaming && restoreFocus.current) {
+      restoreFocus.current = false;
+      button.current?.focus();
+    }
+  }, [renaming]);
   const status = threadTreeStatus(threadStatus(thread), subthreads);
   const run = useRun(thread.liveRunId ?? undefined);
-  const facts = rowFacts(thread, { now: useSidebarNow(), project: project?.name });
-  const child = thread.subagent;
-  const ticking = useTicking(child?.status === "running");
-  const mentioned = useMentionWords(thread);
-  const running = child?.status === "running" ? `Running for ${workDuration(ticking - child.startedAt)}` : null;
-  const detail = [facts.detail, running, mentioned].filter(Boolean).join(" · ");
+  const { facts, detail } = useRowDetail(thread, project);
   const mention = mentionLeads(thread, status);
   return (
     <ContextMenu.Root actionsRef={menu}>
       <ContextMenu.Trigger
         render={
-          <button
-            draggable
-            onDragStart={(event) => startThreadDrag(event.dataTransfer, thread.id)}
-            onDragEnd={endThreadDrag}
-            onClick={(e) => {
-              dismissCompactNavigation();
-              if (e.metaKey || e.ctrlKey) useThreadTabs.getState().openThread(thread.id);
-              else navigate({ view: "thread", threadId: thread.id });
-            }}
-            aria-current={active ? "page" : undefined}
-            aria-description={rowDescription(thread, detail)}
-            data-tip={thread.title}
-            data-tip-detail={detail}
-            data-open={open || undefined}
-            data-attention={mention || (status && status.kind !== "running" && status.kind !== "background") || undefined}
-            className={cn("sidebar-thread-row thread-preview no-drag", compact && "sidebar-thread-child")}
-          />
+          renaming ? (
+            <div data-open={open || undefined} className={cn("sidebar-thread-row thread-preview no-drag", compact && "sidebar-thread-child")} />
+          ) : (
+            <button
+              ref={button}
+              draggable
+              onDragStart={(event) => startThreadDrag(event.dataTransfer, thread.id)}
+              onDragEnd={endThreadDrag}
+              onClick={(e) => {
+                dismissCompactNavigation();
+                if (e.metaKey || e.ctrlKey) useThreadTabs.getState().openThread(thread.id);
+                else navigate({ view: "thread", threadId: thread.id });
+              }}
+              aria-current={active ? "page" : undefined}
+              aria-description={rowDescription(thread, detail)}
+              data-tip={thread.title}
+              data-tip-detail={detail}
+              data-open={open || undefined}
+              data-attention={wantsAttention(mention, status) || undefined}
+              className={cn("sidebar-thread-row thread-preview no-drag", compact && "sidebar-thread-child")}
+            />
+          )
         }
       >
-        <ThreadLine thread={thread} subthreads={subthreads} facts={facts} run={run} roots={roots} />
+        <ThreadLine thread={thread} subthreads={subthreads} facts={facts} run={run} roots={roots} editor={renaming ? <RowTitleEditor thread={thread} onFinish={finishRename} /> : null} />
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <CoversPreview />
         <ContextMenu.Positioner className="z-40" collisionPadding={8}>
-          <ContextMenu.Popup ref={floatingGround} className={menuPopup}>
-            <ThreadMenuItems thread={thread} parts={ContextMenu as unknown as MenuParts} close={() => menu.current?.close()} />
+          <ContextMenu.Popup ref={floatingGround} className={menuPopup} finalFocus={renaming ? false : undefined}>
+            <ThreadMenuItems
+              thread={thread}
+              parts={ContextMenu as unknown as MenuParts}
+              close={() => menu.current?.close()}
+              {...(isSubagentThread(thread) ? {} : { onRename: () => setRenaming(true) })}
+            />
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
   );
+}
+
+/** A row asks for the person's eye when they were mentioned, or when its status waits on them. */
+function wantsAttention(mention: boolean, status: ThreadStatus | null): boolean {
+  return mention || (status !== null && status.kind !== "running" && status.kind !== "background");
+}
+
+/** A row's facts, and what it says of itself on hover and aloud: those facts, how long its subagent has run, and who mentioned the person. */
+function useRowDetail(thread: ThreadSummary, project: RowProject | undefined) {
+  const facts = rowFacts(thread, { now: useSidebarNow(), project: project?.name });
+  const child = thread.subagent;
+  const ticking = useTicking(child?.status === "running");
+  const mentioned = useMentionWords(thread);
+  const running = child?.status === "running" ? `Running for ${workDuration(ticking - child.startedAt)}` : null;
+  return { facts, detail: [facts.detail, running, mentioned].filter(Boolean).join(" · ") };
+}
+
+/** The title field of a row being renamed. It holds the write, so only a row in an edit carries one. */
+function RowTitleEditor({ thread, onFinish }: { thread: ThreadSummary; onFinish: (reason: RenameEnd) => void }) {
+  const update = useRpcMutation("threads.update");
+  return <ThreadTitleInput title={thread.title} onFinish={onFinish} onSave={(title) => update.mutate({ id: thread.id, patch: { title } })} saveOnUnmount />;
 }
 
 /** Spoken facts include the host's reach, the subagent's type and the agents used. */
@@ -112,19 +153,21 @@ function rowDescription(thread: ThreadSummary, detail: string): string {
   return [detail, ...about, ownerMark(thread)?.label, [...new Set(agents)].map(harnessShortName).join(", ")].filter(Boolean).join(" · ");
 }
 
-/** Every row keeps the lead slot, marked or not, so titles share one line and states one column. */
+/** Every row keeps the lead slot, marked or not, so titles share one line and states one column. `editor` stands in for the title while it is renamed. */
 function ThreadLine({
   thread,
   subthreads,
   facts,
   run,
   roots,
+  editor,
 }: {
   thread: ThreadSummary;
   subthreads: ThreadStatus | null;
   facts: ReturnType<typeof rowFacts>;
   run: RunTranscript | undefined;
   roots: boolean;
+  editor: ReactNode;
 }) {
   const { starter, cloud } = facts;
   const slots = [
@@ -146,8 +189,8 @@ function ThreadLine({
       <span className="thread-lead-slot" data-fact="state">
         {lead}
       </span>
-      <span className="thread-preview-title" data-tip-title>
-        {thread.title}
+      <span className="thread-preview-title" data-tip-title data-renaming={editor ? true : undefined}>
+        {editor ?? thread.title}
       </span>
       {slots.length ? (
         <span className="thread-facts">

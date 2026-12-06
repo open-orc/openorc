@@ -68,7 +68,10 @@ vi.mock("../client", async () => {
   Object.assign(mac.phone.module.link.connection, { shares: async () => mac.shares });
   return mac.phone.module;
 });
-vi.mock("react-native-keyboard-controller", () => ({ KeyboardStickyView: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardStickyView: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useKeyboardState: <T,>(select: (state: { isVisible: boolean }) => T) => select({ isVisible: true }),
+}));
 vi.mock("expo-router", () => ({
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   useLocalSearchParams: () => ({ threadId: "parent-1", composerId: "new-subthread:parent-1" }),

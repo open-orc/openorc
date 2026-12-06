@@ -4,7 +4,7 @@ import { toRuns } from "./translate.js";
 import * as sends from "./sends.js";
 import * as review from "./thread-review.js";
 import * as terminals from "./thread-terminals.js";
-import { lastMessage, toolOutput } from "./thread-history.js";
+import { delivery, lastMessage, toolOutput } from "./thread-history.js";
 import { capabilities } from "./capabilities.js";
 import { nativeRuns, stopNative } from "./subthreads.js";
 import * as together from "./collaboration.js";
@@ -53,6 +53,7 @@ export const ANSWERS: { [M in RoutedMethod]: Answer<M> | ReturnType<typeof refus
   "threads.postNote": notes.postNote,
   "threads.readNotes": notes.readNotes,
   "threads.get": (threads, { id }) => threads.summary(id),
+  "runs.delivery": delivery,
   "runs.listForThread": nativeRuns,
   "events.page": (threads, params) => threads.page(params),
   "events.listForRun": (threads, { runId, afterSeq }) => threads.eventsAfter(runId, afterSeq ?? 0),

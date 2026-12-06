@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentAnchor, isOutdated, patchFiles } from "@openorc/protocol";
+import { commentAnchor, hasDiffLine, isOutdated, patchFiles } from "@openorc/protocol";
 
 const chunk = [
   "diff --git a/src/app.ts b/src/app.ts",
@@ -57,6 +57,16 @@ describe("comment anchors", () => {
   it("has nothing to anchor when the starting line is not in the diff", () => {
     expect(commentAnchor(chunk, { line: 30, side: "new" }, { line: 12, side: "new" })).toBeNull();
     expect(commentAnchor("", { line: 1, side: "new" }, { line: 1, side: "new" })).toBeNull();
+  });
+});
+
+describe("lines a diff shows", () => {
+  it("finds a line on the side it was asked for, and none between the hunks", () => {
+    expect(hasDiffLine(chunk, { line: 12, side: "new" })).toBe(true);
+    expect(hasDiffLine(chunk, { line: 40, side: "old" })).toBe(true);
+    // Line 40 was removed: only the old side has it.
+    expect(hasDiffLine(chunk, { line: 40, side: "new" })).toBe(false);
+    expect(hasDiffLine(chunk, { line: 25, side: "new" })).toBe(false);
   });
 });
 

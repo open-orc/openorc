@@ -1,3 +1,4 @@
+export { originFingerprint, hostedSender } from "./origin.js";
 /**
  * OpenOrc Cloud, as the app speaks to it. The whole public surface of the package: `exports` in package.json names this
  * file and the test stand-in, so session.ts, wire.ts, account.ts and translate.ts cannot be imported from outside.

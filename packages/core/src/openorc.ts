@@ -68,6 +68,7 @@ import { createReviewCommentsHandlers } from "./handlers/review-comments.js";
 import { createReviewThreadHandlers } from "./handlers/review-thread.js";
 import { createReviewWorkspaceHandlers } from "./handlers/review-workspace.js";
 import { createReviewerAppHandlers } from "./handlers/reviewer-app.js";
+import { withMessageDelivery } from "./handlers/message-delivery.js";
 import { createRunsHandlers } from "./handlers/runs.js";
 import { createSchedulesHandlers } from "./handlers/schedules.js";
 import { createSettingsHandlers } from "./handlers/settings.js";
@@ -106,6 +107,7 @@ import { invalidateOnLifecycle } from "./services/preview.js";
 import { ProjectService } from "./services/projects.js";
 import { ProviderLog } from "./services/provider-log.js";
 import { ProviderUsageService } from "./services/provider-usage.js";
+import { pullRequestMedia } from "./services/pull-request-media.js";
 import { PullRequestService } from "./services/pull-requests.js";
 import { inUnvettedCopy } from "./services/review-copies.js";
 import { ReviewService } from "./services/review.js";
@@ -752,15 +754,17 @@ export class OpenOrc {
         invalidate,
       }),
       createProjectsHandlers({ db: this.db, projectService: this.projects, invalidate, transport: this.options.transport }),
-      createPullRequestHandlers({ pullRequests: this.pullRequests }),
+      createPullRequestHandlers({ pullRequests: this.pullRequests, media: pullRequestMedia(this.options.dataDir, this.pullRequests, this.files) }),
       createReviewerAppHandlers({ reviewerApp: this.reviewerApp }),
       createThreadQueriesHandlers({ threadService: this.threads, db: this.db, ledger: this.ledger, imports: this.imports }),
       createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports }),
       createThreadWorkspaceHandlers({ db: this.db, threadService: this.threads, upkeep: this.upkeep, teamTasks: this.taskAutomation.here }),
-      createThreadMessagesHandlers({ db: this.db, threadService: this.threads }),
       createTaskHandlers(this, { dataDir: this.options.dataDir, upkeep: this.upkeep, log: this.log, invalidate }),
       createWorktreeHandlers({ worktrees: new WorktreeCleanup({ db: this.db, workspaces: this.workspaces, runs: this.runs, writers: this.workspaceWriters, invalidate }) }),
-      createRunsHandlers({ threadService: this.threads, runService: this.runs, db: this.db, dataDir: this.options.dataDir }),
+      withMessageDelivery(this.db, {
+        ...createThreadMessagesHandlers({ db: this.db, threadService: this.threads }),
+        ...createRunsHandlers({ threadService: this.threads, runService: this.runs, db: this.db, dataDir: this.options.dataDir }),
+      }),
       createAttachmentsHandlers({ db: this.db, dataDir: this.options.dataDir }),
       createEventsHandlers({ frames: this.frames, ledger: this.ledger, db: this.db, runService: this.runs }),
       createMcpAppsHandlers({ runService: this.runs }),

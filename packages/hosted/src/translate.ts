@@ -113,6 +113,7 @@ export const CLOUD_PROJECT = "openorc-cloud:";
 
 /** What a row needs beyond itself. */
 export interface RowContext {
+  member?: { accountId: string; spaceId: string } | undefined;
   /** The Mac project with the row's repository, or the server project's own id when this Mac has none. */
   projectId: string;
   /** The server project's name, given only when no Mac project has its repository. */
@@ -179,7 +180,9 @@ export function toQueued(row: WireThread): QueuedMessage[] {
     const refused = message.state === "refused";
     if (!refused && !(message.state === "pending" && (message.afterTurn || paused.has(message.id)))) return [];
     const words = refused ? refusalWords(message.refusal, row.settings.agent) : null;
-    return [{ id: message.id, text: message.text, attachments: (message.files ?? []).map(hostedFilePath), queuedAt: Date.parse(message.createdAt), error: words }];
+    return [
+      { id: message.id, requestKey: appMessageId(message.id), text: message.text, attachments: (message.files ?? []).map(hostedFilePath), queuedAt: Date.parse(message.createdAt), error: words },
+    ];
   });
 }
 
@@ -244,6 +247,7 @@ export function toSummary(row: WireThread, context: RowContext): ThreadSummary {
     openTaskCount: 0,
     owner: {
       brain: "hosted",
+      ...(context.member && { member: context.member }),
       reach: context.reach,
       heardAt: context.heardAt,
       ...(context.orphanOf !== null && { project: { name: context.orphanOf } }),

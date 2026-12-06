@@ -19,7 +19,7 @@ const modeIcons = { plan: Lightbulb, review: ShieldCheck, trusted: Pencil, auton
  * prompt would keep it up over the sheet. Short of room, a chip that `yields` gives up its words before the other
  * gives up any: a hundred times the other's share of what must go.
  */
-function Chip({ label, yields = false, children, onPress }: { label: string; yields?: boolean; children: ReactNode; onPress: () => void }) {
+function Chip({ label, quiet, yields = false, children, onPress }: { label: string; quiet: boolean; yields?: boolean; children: ReactNode; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -29,7 +29,7 @@ function Chip({ label, yields = false, children, onPress }: { label: string; yie
         onPress();
       }}
       hitSlop={{ top: 8, bottom: 8 }}
-      className={cn("h-control-sm min-w-0 shrink flex-row items-center gap-1 rounded-full bg-key pl-2 pr-2.5 active:bg-surface-3", yields && "shrink-100")}
+      className={cn("h-control-sm min-w-0 shrink flex-row items-center gap-1 rounded-full px-1 active:bg-surface-3", !quiet && "bg-key pl-2 pr-2.5", yields && "shrink-100")}
     >
       {children}
     </Pressable>
@@ -52,7 +52,7 @@ function ChipMeter({ left, low }: { left: number | null; low: boolean }) {
 }
 
 /** The model with its effort and its account's usage, and the mode; each opens its sheet for this composer. */
-export function ComposerChips({ composerId, settings }: { composerId: string; settings: ComposerSettings }) {
+export function ComposerChips({ composerId, settings, quiet = false }: { composerId: string; settings: ComposerSettings; quiet?: boolean }) {
   const models = useComposerModels(settings);
   const meter = useChipMeter(settings);
   const { choice } = settings;
@@ -70,7 +70,7 @@ export function ComposerChips({ composerId, settings }: { composerId: string; se
   const ModeIcon = modeIcons[mode];
   return (
     <>
-      <Chip label={[`Model, ${name}`, fast ? fastLabel : null, meter?.words].filter(Boolean).join(", ")} onPress={() => router.push({ pathname: "/model", params: { composerId } })}>
+      <Chip quiet={quiet} label={[`Model, ${name}`, fast ? fastLabel : null, meter?.words].filter(Boolean).join(", ")} onPress={() => router.push({ pathname: "/model", params: { composerId } })}>
         {choice ? <HarnessLogo agent={choice.agent} size={13} /> : null}
         <Text numberOfLines={1} className="min-w-0 flex-shrink text-sm text-ink-2">
           {name}
@@ -80,7 +80,7 @@ export function ComposerChips({ composerId, settings }: { composerId: string; se
         {meter ? <ChipMeter left={meter.left} low={meter.low} /> : null}
       </Chip>
       {/* The model's name is read before the mode's, whose glyph says it too. */}
-      <Chip label={`Mode, ${modeLabel}`} yields onPress={() => router.push({ pathname: "/mode", params: { composerId } })}>
+      <Chip quiet={quiet} label={`Mode, ${modeLabel}`} yields onPress={() => router.push({ pathname: "/mode", params: { composerId } })}>
         <ModeIcon size={13} className="text-ink-4" />
         <Text numberOfLines={1} className="min-w-0 flex-shrink text-sm text-ink-2">
           {modeLabel}

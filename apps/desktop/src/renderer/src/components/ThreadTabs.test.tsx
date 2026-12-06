@@ -49,7 +49,8 @@ it("marks each thread's tab with the agent it runs on, and follows the thread to
   const { container, rerender } = render(<ThreadTabs />);
   expect(markOf(container, "a")?.getAttribute("data-provider")).toBe("claude");
   expect(markOf(container, "b")?.getAttribute("data-provider")).toBe("codex");
-  expect(markOf(container, "c")?.getAttribute("data-provider")).toBeNull();
+  expect(markOf(container, "c")?.getAttribute("data-icon")).toBe("Pencil");
+  expect(screen.getByRole("button", { name: "New thread" }).querySelector("svg")?.getAttribute("data-icon")).toBe("Plus");
 
   threads.set("t1", thread("t1", "opencode"));
   rerender(<ThreadTabs />);

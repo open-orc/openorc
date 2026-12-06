@@ -1,9 +1,10 @@
 import { WORKSPACE_ID, type Project, type Task, type ThreadSummary } from "@openorc/protocol";
-import { pageLabel, panelToolLabels, tabsFor as sharedTabsFor } from "@openorc/client";
+import { pageLabel, panelToolLabels, tabsFor as sharedTabsFor, type PanelTool } from "@openorc/client";
 import type { FileSelection, PanelTab } from "../lib/layout";
 import { pageType, type PanelPage } from "../lib/panel-tabs";
+import { onGitHub } from "../lib/pull-requests";
 import { fileIcon } from "./FileGlyph";
-import { BookText, Brain, FileDiff, FileText, Folder, GitCommitHorizontal, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
+import { BookText, Brain, FileDiff, FileText, Folder, GitCommitHorizontal, GitPullRequest, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
 
 export type PanelContext =
   | { kind: "thread"; thread: ThreadSummary; project: Project; task?: Task }
@@ -23,6 +24,7 @@ export const panelTools = {
   tasks: { label: panelToolLabels.tasks, icon: ListTodo },
   task: { label: panelToolLabels.task, icon: SlidersHorizontal },
   commits: { label: panelToolLabels.commits, icon: GitCommitHorizontal },
+  pulls: { label: "Pull requests", icon: GitPullRequest },
   checkpoints: { label: panelToolLabels.checkpoints, icon: History },
   memory: { label: panelToolLabels.memory, icon: Brain },
   instructions: { label: panelToolLabels.instructions, icon: BookText },
@@ -58,13 +60,23 @@ export function panelFileScope(context: PanelContext): FileSelection["scope"] {
   return { kind: "project", id: context.project.id };
 }
 
+/** A tool every OpenOrc app has, which a cloud thread's server may hold back. The rest are this window's own. */
+export const sharedTool = (tool: PanelTab): tool is PanelTool => tool in panelToolLabels;
+
+/** The project's pull requests stand after its commits, or last where a thread has no commits of its own. */
+function withPullRequests(tools: PanelTab[]): PanelTab[] {
+  const commits = tools.indexOf("commits");
+  const at = commits === -1 ? tools.length : commits + 1;
+  return [...tools.slice(0, at), "pulls", ...tools.slice(at)];
+}
+
 /**
- * Available tools are launchers, never tabs opened on the user's behalf. Overview, a thread's facts on one page, and
- * the Device panel are the desktop's own.
+ * Available tools are launchers, never tabs opened on the user's behalf. Overview, a thread's facts on one page, the
+ * pull requests of a project on GitHub, and the Device panel are the desktop's own.
  */
 export function tabsFor(context: PanelContext): PanelTab[] {
   const tools: PanelTab[] = sharedTabsFor(context);
-  if (context.kind === "thread") return ["overview", ...tools, "device"];
+  if (context.kind === "thread") return ["overview", ...(onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools), "device"];
   return context.kind === "task" ? [...tools, "device"] : tools;
 }
 

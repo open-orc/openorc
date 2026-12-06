@@ -55,11 +55,6 @@
       "count": 1
     }
   },
-  "apps/desktop/src/renderer/src/views/settings-usage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "packages/agents/src/acp/adapter.ts": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1

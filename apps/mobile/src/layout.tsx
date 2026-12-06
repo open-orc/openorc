@@ -1,5 +1,8 @@
 import { router, type Href } from "expo-router";
-import { createContext, useCallback, useContext } from "react";
+import { useCallback } from "react";
+
+import { useSplit } from "./split-context";
+export { SplitProvider, useSplit } from "./split-context";
 
 /** The list's width beside what it opens: a phone's, which Home is drawn for. */
 export const LIST_WIDTH = 375;
@@ -20,13 +23,6 @@ export function panelWidth(width: number): number {
   if (!splits(width) || beside - PANEL_MIN < LIST_WIDTH) return 0;
   return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(beside * 0.42)));
 }
-
-const Split = createContext(false);
-
-export const SplitProvider = Split.Provider;
-
-/** Whether the window shows the list beside what it opens, as an iPad does, or one over the other, as a phone does. */
-export const useSplit = (): boolean => useContext(Split);
 
 /**
  * How the list opens a screen: beside it where the window splits, in place of whatever was open there, and over it

@@ -21,9 +21,9 @@ export function useTaskProjects(scope: TaskOnlineScope | null) {
   });
 }
 
-/** One list reads both authorities, with no ID guessing or local persistence of online records. */
+/** The cloud's reads behind the list, with no ID guessing or local persistence of online records. */
 function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf) {
-  const { scope, availability } = useTaskOnlineScope();
+  const { scope, availability, availabilityLoading } = useTaskOnlineScope();
   const projects = useTaskProjects(scope);
   const selected = projects.data?.find((project) => project.key === projectId);
   const input = {
@@ -42,23 +42,44 @@ function useOnlineTaskList(projectId: string | null, assignedToMe: boolean, shel
     refetchOnWindowFocus: true,
     refetchInterval: (query) => taskRefreshInterval(query.state.data),
   });
-  return { scope, availability, projects, online, enabled };
+  return { scope, availability, availabilityLoading, projects, online, enabled };
 }
 
-export function useTaskListSource(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf = "active") {
-  const local = useSpaceRpc("tasks.list", projectId ? { projectId } : {});
+/** The current space's tasks on OpenOrc Cloud as the list shows them, and whether they are still being read or failed. */
+function useCloudTaskRows(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf) {
+  const { scope, availability, availabilityLoading, projects, online, enabled } = useOnlineTaskList(projectId, assignedToMe, shelf);
   const presentations = useSpaceProjects();
-  const { scope, availability, projects, online, enabled } = useOnlineTaskList(projectId, assignedToMe, shelf);
-  const localRows = assignedToMe && scope ? [] : (local.data ?? []).map(localTaskRecord);
-  const onlineRows = onlineRecords(scope && enabled && !online.error ? scope : null, online.data, projects.data, presentations.data);
+  const reads = scope ? [projects, ...(enabled ? [online] : [])] : [];
   return {
-    data: [...localRows, ...onlineRows],
     scope,
     availability,
-    error: local.error ?? (scope ? (projects.error ?? online.error) : null),
-    isLoading: local.isLoading || Boolean(scope && (projects.isLoading || (enabled && online.isLoading))),
+    rows: onlineRecords(scope && enabled && !online.error ? scope : null, online.data, projects.data, presentations.data),
+    error: reads.find((read) => read.error)?.error ?? null,
+    loading: availabilityLoading || reads.some((read) => read.isLoading),
+    refetch: () => Promise.all(reads.map((read) => read.refetch())),
+  };
+}
+
+/** One list reads both authorities: this computer's tasks, and the cloud's beside them. */
+export function useTaskListSource(projectId: string | null, assignedToMe: boolean, shelf: TaskShelf = "active") {
+  const local = useSpaceRpc("tasks.list", projectId ? { projectId } : {});
+  const cloud = useCloudTaskRows(projectId, assignedToMe, shelf);
+  const localRows = assignedToMe && cloud.scope ? [] : (local.data ?? []).map(localTaskRecord);
+  // This computer's tasks are a list by themselves, which the cloud's join when they arrive. Only an organization's
+  // list with none of this computer's in it is the cloud's to give, so only that one waits for it.
+  const waits = Boolean(cloud.scope && !cloud.scope.personal && localRows.length === 0);
+  return {
+    data: [...localRows, ...cloud.rows],
+    scope: cloud.scope,
+    availability: cloud.availability,
+    error: local.error ?? (waits ? cloud.error : null),
+    isLoading: local.isLoading || (waits && cloud.loading),
+    /** The cloud's tasks are still being read beside the ones the list shows, so a list with none in view is not yet empty. */
+    cloudLoading: !waits && cloud.loading,
+    /** The cloud's tasks did not arrive beside the ones the list shows. */
+    cloudError: waits ? null : cloud.error,
     refetch: async () => {
-      await Promise.all([local.refetch(), ...(scope ? [projects.refetch(), ...(enabled ? [online.refetch()] : [])] : [])]);
+      await Promise.all([local.refetch(), cloud.refetch()]);
     },
   };
 }

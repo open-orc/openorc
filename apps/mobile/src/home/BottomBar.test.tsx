@@ -99,7 +99,7 @@ it("does what the tab in front makes at a tap, or opens a menu of it", () => {
     label: "New",
     items: [
       { label: "New Orcling", icon: "face.smiling" as const, onPress: () => void done.push("orcling") },
-      { label: "New Thread", icon: "square.and.pencil" as const, onPress: () => void done.push("thread") },
+      { label: "New Thread", icon: "plus" as const, onPress: () => void done.push("thread") },
     ],
   };
   view.rerender(<BottomBar tab="orclings" tabs={["threads", "orclings"]} onTab={() => undefined} badge={0} action={menu} />);

@@ -57,7 +57,7 @@ export default function RootLayout() {
     headerShadowVisible: false,
     headerTintColor: colors.ink,
     headerStyle: { backgroundColor: colors.bg },
-    headerTitleStyle: { fontFamily: fonts.text },
+    headerTitleStyle: { fontFamily: split ? fonts.text : "System" },
     // The header's menus take their look from this; left to the navigation theme, which the app does not set, they
     // would stay light in dark mode.
     headerUserInterfaceStyle: mode,
@@ -85,7 +85,7 @@ export default function RootLayout() {
               <Pane width={window - (split ? LIST_WIDTH : 0) - panelShown} className="flex-1">
                 <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
                   {/* The back button's long-press menu and VoiceOver name Home by this title. */}
-                  <Stack.Screen name="index" options={{ title: "Threads" }} />
+                  <Stack.Screen name="index" options={{ title: split ? "Threads" : "Home" }} />
                   <Stack.Screen name="thread/[id]" dangerouslySingular={onePerThread} options={opened} />
                   <Stack.Screen name="task/[id]" dangerouslySingular={onePerThread} options={opened} />
                   <Stack.Screen name="task-description" dangerouslySingular options={{ ...sheet, sheetAllowedDetents: [1] }} />

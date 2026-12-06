@@ -24,7 +24,7 @@ export function addToConversationDraft(threadId: string, message: string, draft:
   }
   // The press may have changed the thread's mode and model as well, so the copy kept here is read again as it shows.
   void queryClient.invalidateQueries({ queryKey: ["threads.get", { id: threadId }] });
-  announce(key, text);
+  announceDraft(key, text);
 }
 
 /**
@@ -32,11 +32,15 @@ export function addToConversationDraft(threadId: string, message: string, draft:
  * Only the copy here holds them until the box saves it; a box showing the thread takes them at once.
  */
 export function returnToConversationDraft(threadId: string, words: string, saved: string): void {
-  const key = conversationDraftKey(threadId);
+  returnToDraft(conversationDraftKey(threadId), words, saved);
+}
+
+/** The same for the message box that saves under `key`, as a cloud thread's does under a key of its own. */
+export function returnToDraft(key: string, words: string, saved: string): void {
   const here = readDraft(key, { text: saved });
   const text = withReturnedWords(here.text, words);
   writeDraft(key, { ...here, text });
-  announce(key, text);
+  announceDraft(key, text);
 }
 
 /** A message box's text once words come back to it, whether the box is showing or only its saved draft. */
@@ -46,7 +50,7 @@ export function withReturnedWords(text: string, words: string): string {
 }
 
 /** Gives a message box showing the thread under `key` its new text. */
-function announce(key: string, text: string): void {
+export function announceDraft(key: string, text: string): void {
   window.dispatchEvent(new CustomEvent<DraftAdded>(DRAFT_ADDED, { detail: { key, text } }));
 }
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { listClaudeModels } from "./claude/models.js";
 import { CodexAdapter } from "./codex/adapter.js";
-import { consumeCodexReset } from "./codex/usage.js";
+import { consumeCodexReset, readCodexUsage } from "./codex/usage.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -36,8 +36,16 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  }
  if(request.id===undefined) return;
  let result={};
- if(request.method==="account/read") result={account:{type:"chatgpt"}};
- if(request.method==="account/rateLimits/read") result={rateLimitResetCredits:{availableCount:1,credits:null}};
+ if(request.method==="getAuthStatus") result={authMethod:${JSON.stringify(mode)}==="api-key"?"apikey":"chatgpt"};
+ if(request.method==="account/read") {
+  if(${JSON.stringify(mode)}==="routing-timeout") return send({id:request.id,error:{code:-32603,message:"workspace routing discovery timed out"}});
+  result={account:{type:${JSON.stringify(mode)}==="api-key"?"apiKey":"chatgpt"}};
+ }
+ if(request.method==="account/rateLimits/read") {
+  if(${JSON.stringify(mode)}==="routing-timeout" && !request.params.excludeResetCreditDetails) return send({id:request.id,error:{code:-32603,message:"reset credit details unavailable"}});
+  if(${JSON.stringify(mode)}==="legacy" && request.params.excludeResetCreditDetails) return send({id:request.id,error:{code:-32602,message:"Invalid params"}});
+  result={rateLimits:{planType:"pro",primary:{usedPercent:36,windowDurationMins:10080}},rateLimitResetCredits:{availableCount:1,credits:null}};
+ }
  if(request.method==="account/rateLimitResetCredit/consume") {
   if(${JSON.stringify(mode)}==="unsupported") return send({id:request.id,error:{code:-32601,message:"Method not found"}});
   result={outcome:"alreadyRedeemed"};
@@ -98,6 +106,32 @@ describe.skipIf(process.platform === "win32")("metadata-only CLI connections", (
     const calls = (await f.calls()).slice(1);
     expect(calls.map((call) => call.method)).toEqual(["initialize", "initialized", "model/list", "model/list"]);
     expect(calls[3].params.cursor).toBe("page-2");
+  });
+  it("reads the weekly allowance even when Codex fails to resolve the workspace", async () => {
+    const f = await fixture("routing-timeout");
+    expect(await readCodexUsage(f)).toMatchObject({ kind: "limitsOnly", limits: { rateLimits: { planType: "pro", primary: { usedPercent: 36, windowDurationMins: 10080 } } } });
+    expect((await f.calls()).slice(1).map((call) => call.method)).toEqual(["initialize", "initialized", "account/read", "account/rateLimits/read"]);
+  });
+  it("asks only for the login method and allowances when reading the Codex meter", async () => {
+    const f = await fixture("routing-timeout");
+    expect(await readCodexUsage({ ...f, allowancesOnly: true })).toMatchObject({ kind: "limitsOnly", limits: { rateLimits: { primary: { usedPercent: 36 } } } });
+    expect((await f.calls()).slice(3)).toEqual([
+      expect.objectContaining({ method: "getAuthStatus", params: { includeToken: false, refreshToken: false } }),
+      expect.objectContaining({ method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } }),
+    ]);
+  });
+  it("supports older rate-limit requests and skips allowance reads for API keys", async () => {
+    const legacy = await fixture("legacy");
+    expect(await readCodexUsage({ ...legacy, allowancesOnly: true })).toMatchObject({ limits: { rateLimits: { primary: { usedPercent: 36 } } } });
+    expect((await legacy.calls()).filter((call) => call.method === "account/rateLimits/read").map((call) => call.params)).toEqual([{ excludeResetCreditDetails: true }, {}]);
+    const api = await fixture("api-key");
+    expect(await readCodexUsage({ ...api, allowancesOnly: true })).toEqual({ account: { type: "apiKey" }, limits: null });
+    expect((await api.calls()).some((call) => call.method === "account/rateLimits/read")).toBe(false);
+  });
+  it("requires a successful workspace lookup before redeeming a Codex reset", async () => {
+    const f = await fixture("routing-timeout");
+    await expect(consumeCodexReset({ idempotencyKey: "fixture-attempt" }, f, () => {})).rejects.toThrow("workspace routing discovery timed out");
+    expect((await f.calls()).slice(1).map((call) => call.method)).toEqual(["initialize", "initialized", "account/read"]);
   });
   it("rechecks before fixture redemption and preserves the idempotency key", async () => {
     const f = await fixture();

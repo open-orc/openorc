@@ -2,6 +2,7 @@ export { changeStats, commitFilePatch, commitStats, filePatch, type ChangeList }
 export { diskUsage } from "./disk.js";
 export { GitError, git, gitToFile, run, useGitHubSignIn, type ExecOptions, type ExecResult } from "./exec.js";
 export { GitHubAppClient, appJwt, reviewerAppManifest, type GitHubAppCredentials, type GitHubAppIdentity } from "./github-app.js";
+export { type GitHubApi, type GitHubRequest } from "./github-api.js";
 export {
   GhError,
   GitHubPulls,

@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
-import { FlatList, TextInput, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { Check, Search } from "../generated/icons";
 import { haptic } from "../ui/haptics";
 import { ListPressable } from "../ui/ListPressable";
 import { SheetHeader } from "../ui/SheetHeader";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { usePullRequestForm } from "./pull-request-form";
 import { useChangesReads } from "./use-changes";
 
@@ -50,7 +50,7 @@ export function BranchSheet() {
               placeholder="Search"
               placeholderTextColorClassName="accent-ink-4"
               accessibilityLabel="Search branches"
-              className="flex-1 p-0 font-sans text-md text-ink"
+              className="flex-1 p-0 text-md text-ink"
             />
           </View>
         </View>

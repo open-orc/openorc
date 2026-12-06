@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { HostedSpaces } from "./index.js";
 import { organizationsOf, watchPersonNotices } from "./person-notices.js";
@@ -47,6 +46,6 @@ export class TaskAnswers {
 
   /** Says the answer reached its agent's thread here, so it is not passed again. */
   async delivered(spaceId: string, reportId: string): Promise<void> {
-    await this.deps.session.in(spaceId).request(ANSWER_ROUTES.delivered(reportId), { requestId: randomUUID() });
+    await this.deps.session.in(spaceId).request(ANSWER_ROUTES.delivered(reportId), { requestId: crypto.randomUUID() });
   }
 }

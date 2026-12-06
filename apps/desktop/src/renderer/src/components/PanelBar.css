@@ -19,6 +19,10 @@
   color: var(--ink);
   white-space: nowrap;
 }
+/* Crumbs in the title's place start their words where a title's would, the leading name's fill reaching past them. */
+.panel-bar-title > .title-crumbs {
+  margin-left: -4px;
+}
 /* A track in the title's place starts at the bar's inner edge like a row would. */
 .panel-bar-title:has(> .segmented) {
   margin-left: -10px;

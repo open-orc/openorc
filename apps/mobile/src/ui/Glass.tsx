@@ -1,8 +1,9 @@
 import { Capsule, Host, RoundedRectangle } from "@expo/ui/swift-ui";
 import { foregroundStyle, glassEffect } from "@expo/ui/swift-ui/modifiers";
 import { Platform, View } from "react-native";
+import { colors as defaults } from "../generated/tokens";
 import { cn } from "./cn";
-import { useColors, useMode } from "./mode";
+import { useColors, useMode, type Mode, type Palette } from "./mode";
 
 /** A palette color at an opacity, as `#rrggbbaa`. */
 const withAlpha = (hex: string, alpha: number) =>
@@ -31,16 +32,20 @@ export function GlassCapsule({ fallback, variant = "regular" }: { fallback: stri
   );
 }
 
-/**
- * A pane of glass filling its parent, behind the parent's own content, for a plane that stands over a picture: Liquid
- * Glass where iOS draws it, and before that the system's own frosted material, which blurs what is behind it too.
- * `radius` is the parent's corner. The glass takes the ground's own colour as its tint, the desktop's weight of it, so
- * words on it read over any picture: the tile in dark, the plane in light.
- */
-export function GlassPane({ radius }: { radius: number }) {
+type Tint = "painting" | "writing";
+
+function paneTint(tint: Tint | undefined, colors: Palette, mode: Mode) {
+  if (tint === "painting") return mode === "dark" ? withAlpha(colors.bg, 0.72) : withAlpha(colors.surface, 0.78);
+  // Leave the system glass neutral until a custom writing-area color needs to come through.
+  if (tint === "writing" && colors["composer-input"] !== defaults[mode]["composer-input"]) return withAlpha(colors["composer-input"], 0.6);
+  return undefined;
+}
+
+/** Native glass with the parent's corner radius. Older iOS versions draw the system's frosted material. */
+export function GlassPane({ radius, tint }: { radius: number; tint?: Tint }) {
   const mode = useMode();
   const colors = useColors();
-  const tint = mode === "dark" ? withAlpha(colors.bg, 0.72) : withAlpha(colors.surface, 0.78);
+  const color = paneTint(tint, colors, mode);
   return (
     <View pointerEvents="none" className="absolute inset-0">
       <Host style={{ flex: 1 }} colorScheme={mode}>
@@ -48,11 +53,12 @@ export function GlassPane({ radius }: { radius: number }) {
           cornerRadius={radius}
           modifiers={
             liquidGlass
-              ? [foregroundStyle("transparent"), glassEffect({ glass: { variant: "regular", tint }, shape: "roundedRectangle", cornerRadius: radius })]
+              ? [foregroundStyle("transparent"), glassEffect({ glass: { variant: "regular", ...(color && { tint: color }) }, shape: "roundedRectangle", cornerRadius: radius })]
               : [foregroundStyle({ type: "material", material: "regular" })]
           }
         />
       </Host>
+      {!liquidGlass && color ? <View className="absolute inset-0" style={{ borderRadius: radius, backgroundColor: color }} /> : null}
     </View>
   );
 }
