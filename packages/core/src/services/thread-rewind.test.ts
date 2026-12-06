@@ -1,4 +1,4 @@
-import { claudeConfigDir } from "@openorc/agents";
+import { RunHandle, claudeConfigDir } from "@openorc/agents";
 import { listEvents, rewinds, runs, tasks, threadQueue, threads } from "@openorc/db";
 import { COMPACTING_CONTEXT, defaultOrclingLook, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ claudeThreads();
 const SENDING_BUSY = "Wait for the rewind to finish before sending.";
 
 /** A task Claude handed off from the conversation, and the run that just finished it. */
-function finishedTask(thread: Thread) {
+function finishedTask(thread: Thread, result = "The notes say two.") {
   const task = tasks.insert(core.db, {
     projectId: project.id,
     title: "Check the notes",
@@ -27,7 +27,7 @@ function finishedTask(thread: Thread) {
     origin: "agent",
   });
   const run = runs.insert(core.db, { id: `task-run-${task.id}`, taskId: task.id, threadId: null, agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
-  runs.update(core.db, run.id, { state: "success", resultText: "The notes say two.", endedAt: Date.now() });
+  runs.update(core.db, run.id, { state: "success", resultText: result, endedAt: Date.now() });
   return { task, run: runs.get(core.db, run.id)! };
 }
 
@@ -553,6 +553,24 @@ describe("rewinding a Claude conversation", () => {
     expect(await notes()).toBe("one\n");
     expect(await transcript(thread.id)).toEqual(["First", "Wrote one\n", expect.stringContaining("The notes say two.")]);
     expect(live().spec).toMatchObject({ prompt: expect.stringContaining("The notes say two."), resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-to-first" });
+  });
+
+  it("reports two tasks that finish while it reads Claude's session to Claude, the second into the run the first starts", async () => {
+    const { thread } = await conversation();
+    const first = finishedTask(thread);
+    const second = finishedTask(thread, "The notes say three.");
+    const sent = vi.spyOn(RunHandle.prototype, "send");
+    let reported!: Promise<void[]>;
+    cutPoint.mockImplementationOnce(async () => {
+      reported = Promise.all([core.threads.onTaskRunFinished(first.run, first.task), core.threads.onTaskRunFinished(second.run, second.task)]);
+      return { at: "reply-to-first" };
+    });
+
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" });
+    await reported;
+
+    expect(live().spec.prompt).toContain("The notes say two.");
+    expect(sent.mock.calls.map(([text]) => text)).toEqual([expect.stringContaining("The notes say three.")]);
   });
 
   it("reports a task that finishes while the files go back once the conversation went back with them", async () => {
