@@ -260,6 +260,9 @@ export class CodexAdapter {
       return pending;
     };
     let turns = 0;
+    const starting = new StartingTurns(rpc, (id) => {
+      activeTurnId ??= id;
+    });
     const notificationState = { summaryIndex: new Map<string, number>(), buffering: new Set<string>() };
     const emit = (ev: AgentEvent) => handle.emit("event", codexUsageContext(ev, resolvedModel, serviceTier === "priority"));
     const now = () => Date.now();
@@ -312,25 +315,21 @@ export class CodexAdapter {
         return;
       }
       // Reasoning summaries are off unless the turn asks; "auto" is what the Codex app shows. Models without summaries send an empty reasoning item.
-      await rpc.request(
-        "turn/start",
-        {
-          threadId,
-          input,
-          summary: "auto",
-          serviceTier,
-          approvalsReviewer: "user",
-          ...overrides,
-          ...(spec.mode === "plan"
-            ? {
-                collaborationMode: { mode: "plan", settings: { model: resolvedModel, reasoning_effort: overrides.effort ?? spec.effort ?? null, developer_instructions: null } },
-                sandboxPolicy: { type: "readOnly" },
-                approvalPolicy: "never",
-              }
-            : {}),
-        },
-        0,
-      );
+      await starting.start({
+        threadId,
+        input,
+        summary: "auto",
+        serviceTier,
+        approvalsReviewer: "user",
+        ...overrides,
+        ...(spec.mode === "plan"
+          ? {
+              collaborationMode: { mode: "plan", settings: { model: resolvedModel, reasoning_effort: overrides.effort ?? spec.effort ?? null, developer_instructions: null } },
+              sandboxPolicy: { type: "readOnly" },
+              approvalPolicy: "never",
+            }
+          : {}),
+      });
     };
 
     handle = new RunHandle(spec.runId, {
@@ -347,7 +346,7 @@ export class CodexAdapter {
       close: () => stopProcess(proc),
       canStopSubagent: (id) => subagents.canStop(id),
       stopSubagent: (id, reason) => subagents.stop(id, reason),
-      send: startTurn,
+      send: (text, attachments) => startup.then(() => startTurn(text, attachments)),
       applySettings: async ({ model, effort, fastMode }) => {
         if (!threadId) throw new Error("Codex has no thread yet.");
         if (activeTurnId || compaction) throw new Error("Wait for the current turn to finish before changing its settings.");
@@ -439,6 +438,7 @@ export class CodexAdapter {
         }
       }
       if (n.method === "turn/completed") {
+        starting.completed(turn?.id);
         if (turn?.id === activeTurnId) activeTurnId = null;
         if (compaction && turn?.id === compaction.turnId) {
           finishCompaction(completedTurnStatus(turn?.status), turn?.error?.message);
@@ -456,36 +456,35 @@ export class CodexAdapter {
     });
     rpc.on("request", (req) => void this.handleServerRequest(spec.runId, rpc, req, emit, subagents.title(req.params), subagents.nativeId(req.params)));
 
-    void (async () => {
-      try {
-        await rpc.request("initialize", {
-          clientInfo: clientInfo(this.options.clientVersion ?? "0.0.0"),
-          capabilities: { experimentalApi: true, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
-        });
-        rpc.notify("initialized", {});
-        const planConfig = await threadConfig(rpc, spec, serverName);
-        const threadParams = {
-          config: { ...planConfig, ...mcpConfig, "sandbox_workspace_write.network_access": false },
-          serviceTier,
-          cwd: spec.cwd,
-          approvalPolicy: spec.mode === "plan" || spec.permissionMode === "autonomous" ? "never" : "on-request",
-          approvalsReviewer: "user",
-          sandbox: sandboxFor(spec),
-          ...(spec.model ? { model: spec.model } : {}),
-          ...(spec.systemPromptAppendix ? { developerInstructions: spec.systemPromptAppendix } : {}),
-        };
-        const started = spec.resumeSessionId
-          ? await rpc.request<{ thread: { id: string }; model: string }>(resumedThreadMethod(spec.forkSession), { threadId: spec.resumeSessionId, ...threadParams, excludeTurns: true })
-          : await rpc.request<{ thread: { id: string }; model: string }>("thread/start", threadParams);
-        threadId = started.thread.id;
-        resolvedModel = started.model ?? spec.model;
-        emit({ type: "session.started", runId: spec.runId, ts: now(), agent: "codex", externalSessionId: threadId, model: started.model ?? null });
-        await startTurn(spec.prompt, spec.attachments);
-      } catch (e) {
-        emit({ type: "error", runId: spec.runId, ts: now(), message: e instanceof Error ? e.message : String(e), fatal: true });
-        stopProcess(proc);
-      }
+    const startup = (async () => {
+      await rpc.request("initialize", {
+        clientInfo: clientInfo(this.options.clientVersion ?? "0.0.0"),
+        capabilities: { experimentalApi: true, extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } },
+      });
+      rpc.notify("initialized", {});
+      const planConfig = await threadConfig(rpc, spec, serverName);
+      const threadParams = {
+        config: { ...planConfig, ...mcpConfig, "sandbox_workspace_write.network_access": false },
+        serviceTier,
+        cwd: spec.cwd,
+        approvalPolicy: spec.mode === "plan" || spec.permissionMode === "autonomous" ? "never" : "on-request",
+        approvalsReviewer: "user",
+        sandbox: sandboxFor(spec),
+        ...(spec.model ? { model: spec.model } : {}),
+        ...(spec.systemPromptAppendix ? { developerInstructions: spec.systemPromptAppendix } : {}),
+      };
+      const started = spec.resumeSessionId
+        ? await rpc.request<{ thread: { id: string }; model: string }>(resumedThreadMethod(spec.forkSession), { threadId: spec.resumeSessionId, ...threadParams, excludeTurns: true })
+        : await rpc.request<{ thread: { id: string }; model: string }>("thread/start", threadParams);
+      threadId = started.thread.id;
+      resolvedModel = started.model ?? spec.model;
+      emit({ type: "session.started", runId: spec.runId, ts: now(), agent: "codex", externalSessionId: threadId, model: started.model ?? null });
+      await startTurn(spec.prompt, spec.attachments);
     })();
+    void startup.catch((e: unknown) => {
+      emit({ type: "error", runId: spec.runId, ts: now(), message: e instanceof Error ? e.message : String(e), fatal: true });
+      stopProcess(proc);
+    });
 
     return handle;
   }
@@ -593,4 +592,26 @@ function stopDescendantsOnExit(proc: ReturnType<typeof spawnAgentProcess>, runId
       emit({ type: "error", runId, ts: Date.now(), message: `Process cleanup needs attention: ${error instanceof Error ? error.message : String(error)}`, fatal: false });
     }
   });
+}
+
+/** Notifications can complete a particular turn before its start request returns. Keep those IDs only until the reply. */
+class StartingTurns {
+  private readonly pending = new Set<Set<string>>();
+  constructor(
+    private readonly rpc: StdioJsonRpc,
+    private readonly active: (id: string) => void,
+  ) {}
+  completed(id: string | undefined) {
+    if (id) for (const seen of this.pending) seen.add(id);
+  }
+  async start(params: Record<string, unknown>) {
+    const seen = new Set<string>();
+    this.pending.add(seen);
+    try {
+      const { turn } = await this.rpc.request<{ turn?: { id: string } }>("turn/start", params, 0);
+      if (turn && !seen.has(turn.id)) this.active(turn.id);
+    } finally {
+      this.pending.delete(seen);
+    }
+  }
 }

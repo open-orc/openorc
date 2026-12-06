@@ -1,5 +1,5 @@
-import { NOTE_FILES_HELD, quotedMessage, type Quote, type SubmitRequest } from "@openorc/client";
-import type { HostedFileScope } from "@openorc/protocol";
+import { NOTE_FILES_HELD, queuedWithOutgoing, queueing, quotedMessage, useOutbox, useOutgoing, type Quote, type SubmitRequest } from "@openorc/client";
+import type { HostedFileScope, QueuedMessage } from "@openorc/protocol";
 import { useRef, useState } from "react";
 import { client, newId, useRpcMutation } from "../client";
 import { failureMessage } from "../failure";
@@ -9,6 +9,8 @@ import { useDimReason } from "./dim-reason";
 import { useDraft, type Draft } from "./drafts";
 import { useEmptiedPrompt } from "./keyboard-leftover";
 import { phoneNote, type DraftReply, type DraftTag, type PhoneNote } from "./note-draft";
+import { outbox, currentPhoneScope, usePhoneConversationKey } from "./outbox";
+import { senderOf } from "./phone-scope";
 import { useImageAttach } from "./use-image-attach";
 
 /** Where a cloud thread's notes go from its composer, while the server lets the reader post them. */
@@ -23,6 +25,8 @@ export interface ComposerNotes {
 export interface ComposerInput {
   threadId: string;
   request: Omit<SubmitRequest, "now">;
+  /** The messages waiting above the composer, as the Mac holds them. */
+  queued: QueuedMessage[];
   live: { runId: string } | null;
   working: boolean;
   canSteer: boolean;
@@ -73,25 +77,126 @@ function draftQuoteWriters(setDraft: (update: (draft: Draft) => Draft) => void) 
   };
 }
 
-/**
- * What the composer does: the draft (kept per thread) with the passages it quotes, the images on their way to the Mac, the controls the state
- * machine decides, and the send, stop and attach actions. As in Messages, a send empties the prompt at once and the
- * keyboard stays up, so whatever is written next is the next message. A send that fails puts what it took back, ahead
- * of anything written since, and says why.
- */
-export function useComposer({ threadId, request, live, working, canSteer, disabledReason, onSent, turnSeen = {}, attachRefusal = null, attachTo = null, notes = null, compact = null }: ComposerInput) {
-  const [draft, setDraft] = useDraft(threadId);
-  const [sending, setSending] = useState(false);
-  // A second tap can land before the first send renders, so the send in flight is held here as well.
-  const inFlight = useRef(false);
+/** The thread's draft, the prompt it is written in, and the line that says why a send or a delivery failed. */
+function useDraftDesk(scope: string, threadId: string, onSent: () => void) {
+  const [draft, setDraft] = useDraft(scope, threadId);
   const [error, setError] = useState<string | null>(null);
   const field = useEmptiedPrompt();
+  /** Empties the prompt, as taking the draft to send it does. */
+  const empty = () => {
+    setDraft(() => ({ text: "", images: [] }));
+    field.emptied();
+    setError(null);
+  };
+  return { draft, setDraft, error, setError, field, empty, onSent };
+}
+type DraftDesk = ReturnType<typeof useDraftDesk>;
+
+/** A note or `/compact`: empties the draft at once and delivers what it held; a delivery that fails puts it back and says why. */
+function useDelivery({ draft, setDraft, setError, empty, onSent }: DraftDesk) {
+  const [sending, setSending] = useState(false);
+  // A second tap can land before the emptied prompt renders, so what is in flight is held here as well.
+  const inFlight = useRef(false);
+  const deliver = async (work: (taken: Draft) => Promise<unknown>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const taken = draft;
+    empty();
+    setSending(true);
+    try {
+      await work(taken);
+      haptic.confirm();
+      onSent();
+    } catch (failure) {
+      haptic.fail();
+      setDraft((current) => unsent(taken, current));
+      setError(failureMessage(failure));
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  };
+  return { sending, deliver };
+}
+
+/**
+ * Sends the draft through the outbox: the message shows as sent and the prompt empties. One that cannot go here stays
+ * in the prompt and says why, and one the outbox gives back returns ahead of anything written since.
+ */
+function useSends(scope: string, { threadId, request, queued }: Pick<ComposerInput, "threadId" | "request" | "queued">, { draft, setDraft, setError, empty, onSent }: DraftDesk) {
+  const sent = useRef<Draft | null>(null);
+  const submitter = client.useSubmit();
+  const sender = senderOf(scope);
+  const { send: sendOut } = useOutbox(outbox, {
+    key: scope,
+    submitter,
+    request: {
+      ...request,
+      ...(sender && { sender }),
+      waitForSave: async () => {
+        await request.waitForSave();
+        if (scope !== currentPhoneScope(threadId)) throw new Error("The selected Mac or account changed.");
+      },
+    },
+    newId,
+    giveBack: (taken, failure) => {
+      if (sender && scope !== currentPhoneScope(threadId)) throw new Error("The sending account changed.");
+      setDraft((current) => unsent(taken, current));
+      if (failure === null) return;
+      haptic.fail();
+      setError(failure);
+    },
+  });
+  const send = (now: boolean) => {
+    if (sent.current === draft) return;
+    const message = { text: quotedMessage(draft.quotes ?? [], draft.text.trim()), attachments: draft.images.map((image) => image.path) };
+    try {
+      sendOut({ ...request, now }, message, draft);
+    } catch (failure) {
+      haptic.fail();
+      setError(failureMessage(failure));
+      return;
+    }
+    sent.current = draft;
+    empty();
+    haptic.confirm();
+    onSent();
+  };
+  return { send, outgoing: useOutgoing(outbox, scope, null, queued) };
+}
+
+/**
+ * What the composer does: the draft (kept per thread) with the passages it quotes, the images on their way to the Mac, the controls the state
+ * machine decides, and the send, stop and attach actions. As in Messages, a message shows as sent the moment it is
+ * sent, the prompt empties and the keyboard stays up, so whatever is written next is the next message. One that does
+ * not go stays in the conversation with Retry and Edit; one that could not join the queue comes back ahead of anything
+ * written since, and says why. A note or `/compact` empties the prompt at once and puts it back if it fails.
+ */
+export function useComposer({
+  threadId,
+  request,
+  queued,
+  live,
+  working,
+  canSteer,
+  disabledReason,
+  onSent,
+  turnSeen = {},
+  attachRefusal = null,
+  attachTo = null,
+  notes = null,
+  compact = null,
+}: ComposerInput) {
+  const scope = usePhoneConversationKey(threadId);
+  const desk = useDraftDesk(scope, threadId, onSent);
+  const { draft, setDraft, error, setError, field } = desk;
   const { uploading, chooseImages } = useImageAttach({
     onImage: (image) => setDraft((current) => ({ ...current, images: [...current.images, image] })),
     onError: setError,
     cloud: attachTo,
   });
-  const submitter = client.useSubmit();
+  const { sending, deliver } = useDelivery(desk);
+  const { send, outgoing } = useSends(scope, { threadId, request, queued }, desk);
   const interrupt = useRpcMutation("runs.interrupt");
   // A note goes to the people it tags whatever the turn is doing; files ride only with messages.
   const note = notes ? phoneNote(draft.text, draft.tags ?? [], draft.reply) : null;
@@ -112,32 +217,8 @@ export function useComposer({ threadId, request, live, working, canSteer, disabl
     stopping: interrupt.isPending,
   });
   const dim = useDimReason(controls.primaryEnabled ? null : reason);
-
-  /** Empties the draft at once and delivers what it held; a delivery that fails puts it back and says why. */
-  const deliver = async (work: (taken: Draft) => Promise<unknown>) => {
-    if (!controls.canSend || inFlight.current) return;
-    inFlight.current = true;
-    const taken = draft;
-    setDraft(() => ({ text: "", images: [] }));
-    field.emptied();
-    setSending(true);
-    setError(null);
-    try {
-      await work(taken);
-      haptic.confirm();
-      onSent();
-    } catch (failure) {
-      haptic.fail();
-      setDraft((current) => unsent(taken, current));
-      setError(failureMessage(failure));
-    } finally {
-      inFlight.current = false;
-      setSending(false);
-    }
-  };
-  const send = (now: boolean) =>
-    deliver((taken) => submitter.submit({ ...request, now }, { text: quotedMessage(taken.quotes ?? [], taken.text.trim()), attachments: taken.images.map((image) => image.path) }));
-  const post = (posting: PhoneNote) => deliver(() => notes!.post(posting));
+  /** Nothing leaves the prompt while Send is dim. */
+  const whenReady = (go: () => unknown) => void (controls.canSend && go());
   const stop = () => {
     if (!live || interrupt.isPending) return;
     haptic.tap();
@@ -152,6 +233,9 @@ export function useComposer({ threadId, request, live, working, canSteer, disabl
     removeImage: (path: string) => setDraft((current) => ({ ...current, images: current.images.filter((image) => image.path !== path) })),
     uploading,
     sending,
+    /** The queue with this phone's messages on their way into it, whose controls wait while one is. */
+    queued: queuedWithOutgoing(queued, outgoing),
+    queueing: queueing(outgoing),
     controls,
     stopping: interrupt.isPending,
     error: error ?? (interrupt.error ? `Couldn’t stop the agent. ${interrupt.error.message}` : null),
@@ -159,16 +243,16 @@ export function useComposer({ threadId, request, live, working, canSteer, disabl
     dimReason: dim.shown,
     /** The main pill: a note to the people it tags; else Stop, or a send into the running turn or the next one. */
     primary: () => {
-      if (note) return void post(note);
-      if (compact && !working && draft.text.trim() === COMPACT && !draft.images.length && !quotes.length) return void deliver(() => compact());
-      return controls.primary === "stop" ? stop() : void send(controls.sendsNow);
+      if (note) return whenReady(() => deliver(() => notes!.post(note)));
+      if (compact && !working && draft.text.trim() === COMPACT && !draft.images.length && !quotes.length) return whenReady(() => deliver(() => compact()));
+      return controls.primary === "stop" ? stop() : whenReady(() => send(controls.sendsNow));
     },
     ...draftTagWriters(setDraft),
     ...draftQuoteWriters(setDraft),
     isNote: note !== null,
     /** A tap on the dim pill: says why it is dim, and does nothing else. */
     explainDim: dim.ask,
-    queue: () => void send(false),
+    queue: () => whenReady(() => send(false)),
     stop,
     chooseImages: attachRefusal === null ? chooseImages : () => void (attachRefusal && setError(attachRefusal)),
     attachDimmed: attachRefusal !== null,

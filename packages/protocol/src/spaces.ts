@@ -50,6 +50,8 @@ export type SpacesStatus =
       state: "ready";
       userId: string;
       apiOrigin: string;
+      /** Origin fingerprint on a phone connection whose server address is private. */
+      originId?: string;
       personalSpaceId: string;
       spaces: Space[];
       create: { allowed: boolean; reason: string | null };

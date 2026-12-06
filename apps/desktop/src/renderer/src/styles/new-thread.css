@@ -394,15 +394,19 @@
     0 2px 22px color-mix(in srgb, var(--bg) 95%, transparent),
     0 0 44px color-mix(in srgb, var(--bg) 80%, transparent);
 }
-.new-thread-body:has(> [data-picture]) .composer-shell {
-  --composer-input: color-mix(in srgb, var(--bg) 72%, transparent);
-  --control-fill: color-mix(in srgb, var(--ink) 8%, transparent);
-  --well-ring: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 18px 50px -20px rgb(0 0 0 / 0.8);
-  backdrop-filter: blur(26px) saturate(1.1);
-}
-:root[data-theme="light"] .new-thread-body:has(> [data-picture]) .composer-shell {
-  --composer-input: color-mix(in srgb, var(--surface) 78%, transparent);
-  --control-fill: color-mix(in srgb, var(--surface) 72%, transparent);
-  --well-ring: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 1px rgb(0 0 0 / 0.05), 0 18px 44px -22px rgb(0 0 0 / 0.28);
-  backdrop-filter: blur(22px) saturate(0.8);
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  @supports (backdrop-filter: blur(1px)) {
+    .new-thread-body:has(> [data-picture]) .composer-shell {
+      background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+      --control-fill: color-mix(in srgb, var(--ink) 8%, transparent);
+      --well-ring: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.05), 0 18px 50px -20px rgb(0 0 0 / 0.8);
+      backdrop-filter: blur(26px) saturate(1.1);
+    }
+    :root[data-theme="light"] .new-thread-body:has(> [data-picture]) .composer-shell {
+      background-color: color-mix(in srgb, var(--surface) 78%, transparent);
+      --control-fill: color-mix(in srgb, var(--surface) 72%, transparent);
+      --well-ring: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 1px rgb(0 0 0 / 0.05), 0 18px 44px -22px rgb(0 0 0 / 0.28);
+      backdrop-filter: blur(22px) saturate(0.8);
+    }
+  }
 }

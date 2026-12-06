@@ -16,6 +16,7 @@ export const REMOTE_METHODS = [
   "threads.get",
   "threads.messages",
   "threads.lastMessage",
+  "runs.delivery",
   "runs.listForThread",
   "events.page",
   "events.toolOutput",

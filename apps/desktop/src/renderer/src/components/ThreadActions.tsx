@@ -11,7 +11,7 @@ import { useThreadMutationPending } from "../lib/thread-mutations";
 import { useThreadTabs } from "../lib/thread-tabs";
 import { useUi } from "../lib/ui";
 import { floatingGround } from "../lib/use-anchor-ground";
-import { AlarmClock, AppWindow, ChevronRight, CircleCheck, Columns2, GitFork, MailOpen, PenSquare, Pencil, Pin, PinOff, RotateCcw, SquarePlus, Trash2 } from "./icons";
+import { AlarmClock, AppWindow, ChevronRight, CircleCheck, Columns2, GitFork, MailOpen, Pencil, Pin, PinOff, Plus, RotateCcw, SquarePlus, Trash2 } from "./icons";
 import { menuItem, menuItemDanger, menuPopup, menuSeparator } from "./menu";
 import { ThreadPlaceItems } from "./ThreadPlaceItems";
 import { HostedMenuReason } from "./HostedMenuReason";
@@ -191,12 +191,12 @@ function NewSubthreadItem({ thread, parts: M }: { thread: ThreadSummary; parts: 
   if (held)
     return (
       <HostedMenuReason parts={M} reason={held}>
-        <PenSquare size={13} /> New subthread
+        <Plus size={13} /> New subthread
       </HostedMenuReason>
     );
   return (
     <M.Item className={menuItem} disabled={Boolean(thread.teamInstanceId)} onClick={() => newSubthread(thread.id)}>
-      <PenSquare size={13} /> New subthread
+      <Plus size={13} /> New subthread
     </M.Item>
   );
 }

@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentEvent, AgentKind, PermissionPreset, Project, Run, RunMode, ThreadSummary } from "@openorc/protocol";
 import { runs as runStore } from "../lib/client";
+import { conversationDraftKey, readDraft } from "../lib/drafts";
 import { core } from "../lib/rpc";
 import type { ComposerProps } from "./Composer";
 import { Conversation } from "./Conversation";
+import { outbox } from "../lib/outbox";
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -71,8 +73,8 @@ async function open(options: { thread?: Partial<ThreadSummary>; runs?: RunSpec[]
   const view = render(tree());
   for (let i = 0; i < 6; i++) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
   act(() => runStore.flush());
-  /** Renders again with what the queries hold now, as a push about them would. */
-  return { heard: () => view.rerender(tree()) };
+  /** `heard` renders again with what the queries hold now, as a push about them would; `close` is another thread opening. */
+  return { heard: () => view.rerender(tree()), close: () => view.unmount() };
 }
 
 /** Opens the conversation over the given runs and submits through the composer the way a person would. */
@@ -110,7 +112,12 @@ beforeEach(() => {
     return { events, fromTurn: 0, live: Boolean(live.get(params.runId)) };
   }) as never);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  // Messages a test left on their way would show in the next one's conversation, which has the same id.
+  outbox.read("conversation.thread").forEach((message) => outbox.remove("conversation.thread", message.id));
+});
 
 const start = (resume: boolean, extra: object = {}) => [
   ["runs.start", { threadId: "thread", agent: "codex", model: "gpt-5", fastMode: false, attachments: [], mode: "act", permissionMode: "trusted", prompt: "hello", resume, ...extra }],
@@ -181,6 +188,22 @@ it.each([
   { name: "refuses to send without a model", thread: { model: null }, expected: { error: "Choose a model first." } },
 ] as Array<{ name: string; thread?: Partial<ThreadSummary>; runs?: RunSpec[]; text?: string; attachments?: string[]; now?: boolean; expected: unknown }>)("$name", async ({ expected, ...options }) => {
   expect(await submit(options)).toEqual(expected);
+});
+
+it("keeps a queued message in the conversation's saved draft when the queue refuses it after another thread opened", async () => {
+  let refuse: (error: Error) => void = () => undefined;
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  vi.mocked(core.call).mockImplementation(((method: string, params: never) =>
+    method === "threads.queue" ? new Promise((_taken, refused) => (refuse = refused)) : answer(method as never, params)) as never);
+  const view = await open({ thread: { activity: "running" }, runs: [{ id: "A", agent: "codex", live: true }] });
+  await act(async () => composer.props!.onSubmit("keep these words", ["/a/shot.png"], false));
+  expect(outbox.read("conversation.thread").map((message) => [message.text, message.place])).toEqual([[expect.stringContaining("keep these words"), "queue"]]);
+  view.close();
+  await act(async () => refuse(new Error("Queue is full")));
+  const key = conversationDraftKey("thread");
+  expect(readDraft(key, { text: "" }).text).toBe("keep these words");
+  expect(readDraft(`${key}.attachments`, { attachments: [] as { path: string }[] }).attachments.map((file) => file.path)).toEqual(["/a/shot.png"]);
+  expect(outbox.read("conversation.thread")).toEqual([]);
 });
 
 it("offers the other signed-in Claude accounts after a usage limit, and goes on with the one chosen", async () => {

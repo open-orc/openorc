@@ -1,5 +1,5 @@
 import { PermissionPreset, type ThreadSummary } from "@openorc/protocol";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { shownMacId, storage, client } from "../client";
 import { decodeSheetDraft, type SheetDraft } from "./new-thread-state";
 import { threadModelChoice } from "@openorc/client";
@@ -9,32 +9,44 @@ const projectKey = () => `newthread.${shownMacId() ?? "none"}.project`;
 const permissionKey = () => `newthread.${shownMacId() ?? "none"}.permission`;
 const subthreadKey = (parentId: string) => `newsubthread.${shownMacId() ?? "none"}.${parentId}`;
 
-function read(projectId: string): SheetDraft {
+const draftListeners = new Set<() => void>();
+function subscribeDraft(listener: () => void) {
+  draftListeners.add(listener);
+  return () => {
+    draftListeners.delete(listener);
+  };
+}
+
+function readDraft(projectId: string, raw: string | undefined): SheetDraft {
   try {
-    return decodeSheetDraft(projectId, JSON.parse(storage.getString(draftKey(projectId)) ?? "null"));
+    return decodeSheetDraft(projectId, JSON.parse(raw ?? "null"));
   } catch {
     return decodeSheetDraft(projectId, null);
   }
 }
 
-/**
- * A project's new thread, kept on the phone per Mac and project as the person writes and chooses, so closing the sheet,
- * switching projects or a start the Mac refuses keeps it. Switching projects switches the draft in place.
- */
+/** Home and a project’s new thread screen share its draft, including a late upload or a failed start. */
 export function useSheetDraft(projectId: string): [SheetDraft, (update: (draft: SheetDraft) => SheetDraft) => void] {
-  const [shown, setShown] = useState(() => ({ projectId, draft: read(projectId) }));
-  // Another project: its own saved draft, read as the project changes.
-  if (shown.projectId !== projectId) setShown({ projectId, draft: read(projectId) });
+  const key = draftKey(projectId);
+  const held = useRef<{ key: string; raw: string | undefined; draft: SheetDraft } | null>(null);
+  const draft = useSyncExternalStore(subscribeDraft, () => {
+    const raw = storage.getString(key);
+    if (held.current?.key !== key || held.current.raw !== raw) held.current = { key, raw, draft: readDraft(projectId, raw) };
+    return held.current.draft;
+  });
   const update = useCallback(
     (change: (draft: SheetDraft) => SheetDraft) => {
-      // The saved draft is the one to change: a start or an image can land after the sheet has closed.
-      const next = change(read(projectId));
-      storage.set(draftKey(projectId), JSON.stringify(next));
-      setShown({ projectId, draft: next });
+      const saved = storage.getString(key);
+      const before = held.current?.key === key && held.current.raw === saved ? held.current.draft : readDraft(projectId, saved);
+      const next = change(before);
+      const raw = JSON.stringify(next);
+      held.current = { key, raw, draft: next };
+      storage.set(key, raw);
+      draftListeners.forEach((listener) => listener());
     },
-    [projectId],
+    [projectId, key],
   );
-  return [shown.projectId === projectId ? shown.draft : read(projectId), update];
+  return [draft, update];
 }
 
 /**

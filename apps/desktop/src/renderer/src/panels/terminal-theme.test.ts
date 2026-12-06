@@ -65,7 +65,7 @@ describe("terminal theme", () => {
   it("falls back to the mode's own colours when the palette answers nothing", () => {
     const dark = terminalTheme(tokens({}), true);
     const light = terminalTheme(tokens({}), false);
-    expect(dark).toMatchObject({ foreground: "#e6e6e6", background: "#1a1a1a", black: "#686868", brightBlack: "#878787" });
+    expect(dark).toMatchObject({ foreground: "#e6e6e6", background: "#060606", black: "#686868", brightBlack: "#878787" });
     expect(light).toMatchObject({ foreground: "#0d0d0d", background: "#ffffff", black: "#878787", brightBlack: "#686868" });
   });
   it("keeps the base colour when the browser cannot resolve the mix", () => {

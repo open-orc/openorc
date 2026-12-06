@@ -164,7 +164,7 @@ function TaskListContent({ onNewTask }: { onNewTask: () => void }) {
         >
           <ScopedTitle>Tasks</ScopedTitle>
         </TopBar>
-        <div className={board ? "task-board-page" : "page-column list-page"}>
+        <div className={board ? "task-board-page" : "page-column list-page list-page-wide"}>
           {taskListBody({
             error: tasks.error,
             loading: tasks.isLoading,

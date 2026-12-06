@@ -16,6 +16,7 @@ import {
   type ModelExecutionSettings,
   type Orcling,
   type Project,
+  type PullRequestActivity,
   type PullRequestBranches,
   type PullRequestDetail,
   type PullRequestDraftComment,
@@ -28,6 +29,7 @@ import {
   type PullRequestReviewAuthor,
   type PullRequestReviewEvent,
   type PullRequestSummary,
+  type PullRequestThreads,
   type RpcParams,
   type Run,
   type RunMode,
@@ -101,11 +103,11 @@ export function reviewRound(db: Db, conversation: Thread | null, orcling: Pick<O
 
 /**
  * How a fresh review conversation works. It acts, with the permission new work starts with, so it can run the code it
- * reviews. A fork's code comes from someone who can't write to the repository, so it is read and not run; the user can
- * change that in the conversation. An agent that can't work on that permission plans.
+ * reviews. Code from someone who can't write to the repository is read and not run; the user can change that in the
+ * conversation. An agent that can't work on that permission plans.
  */
-function reviewAccess(db: Db, detail: PullRequestDetail, agent: Reviewer["agent"]): Pick<StartThreadInput, "mode" | "permissionMode"> {
-  if (detail.fromFork) return executionModeSettings("plan");
+function reviewAccess(db: Db, fromWriter: boolean, agent: Reviewer["agent"]): Pick<StartThreadInput, "mode" | "permissionMode"> {
+  if (!fromWriter) return executionModeSettings("plan");
   const permission = new AppSettingsService(db).get().defaultPermissionMode;
   return executionModeSettings(executionModeAvailable(agent, permission) ? permission : "plan");
 }
@@ -184,6 +186,20 @@ export class PullRequestService {
 
   async diff(key: PullReviewKey): Promise<{ patch: string; headSha: string }> {
     return this.github.diff(await this.repository(key.projectId), key.number);
+  }
+
+  /** The person's GitHub token for a project's repository, or null when gh is signed out. */
+  async token(projectId: string): Promise<string | null> {
+    return this.github.token(await this.repository(projectId));
+  }
+
+  async activity(key: PullReviewKey): Promise<PullRequestActivity> {
+    return this.github.activity(await this.repository(key.projectId), key.number);
+  }
+
+  /** The conversations already on GitHub about its changes. */
+  async threads(key: PullReviewKey): Promise<PullRequestThreads> {
+    return this.github.threads(await this.repository(key.projectId), key.number);
   }
 
   /** Who keeps the draft of a project only OpenOrc Cloud has: OpenOrc Cloud. Null for a project with a folder here. */
@@ -286,7 +302,9 @@ export class PullRequestService {
     const startsOn = freshAccount(this.db, project.id, reviewer, account);
     const mergeBase = await fetchPullRequestHead(project, detail);
     const checkoutPath = await addReviewCheckout(this.options.dataDir, project, detail);
-    const access = reviewAccess(this.db, detail, reviewer.agent);
+    // A branch in the repository was pushed by someone who can write to it; a fork's is its owner's to push.
+    const fromWriter = detail.forkOwner === null || (await this.github.canWrite(project.rootPath, detail.forkOwner));
+    const access = reviewAccess(this.db, fromWriter, reviewer.agent);
     const id = randomUUID();
     let admitted = false;
     try {

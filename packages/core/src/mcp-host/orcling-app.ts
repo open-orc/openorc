@@ -40,6 +40,7 @@ const ACCESS: { [M in AppMethod]: "reads" | "changes" } = {
   "threads.get": "reads",
   "threads.messages": "reads",
   "threads.lastMessage": "reads",
+  "runs.delivery": "reads",
   "runs.listForThread": "reads",
   "events.page": "reads",
   "events.toolOutput": "reads",
