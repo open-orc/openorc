@@ -1,6 +1,6 @@
 # Permissions for OpenOrc's own tools
 
-Agents in OpenOrc can call OpenOrc's own tools, such as tasks, memory, messages to other conversations, the Preview browser, and the Device panel. These tools come from a private MCP connection that OpenOrc creates for each agent process, with a random server name, a local address tied to that run, and a fixed list of tools. Other MCP servers, including one named `openorc` or one that copies these tool names, are treated as external tools.
+Agents in OpenOrc can call OpenOrc's own tools, such as tasks, memory, messages to other conversations, the Preview browser, the Device panel, and computer use. These tools come from a private MCP connection that OpenOrc creates for each agent process, with a random server name, a local address tied to that run, and a fixed list of tools. Other MCP servers, including one named `openorc` or one that copies these tool names, are treated as external tools.
 
 ## How each provider is told
 
@@ -27,13 +27,14 @@ If a provider still asks, OpenOrc checks that the request really comes from that
 | `thread_send` to a more permissive conversation | blocked | asks              | asks         | allowed    |
 | `orcling_thread_start`                          | blocked | asks              | asks         | allowed    |
 | `device` open and close                         | blocked | allowed           | allowed      | allowed    |
+| `computer` do                                   | blocked | allowed           | allowed      | allowed    |
 | `thread_start`                                  | blocked | allowed           | allowed      | allowed    |
 
 When OpenOrc asks, the request waits at the top of the message box, as every approval does. **Allow for this run** covers later actions of the same kind in that run, except password fields, which ask every time. To deny with a reason, write it in **Say what to do instead**: OpenOrc denies the request and sends your words to the agent as your next message, the same way for Claude Code, Codex and OpenCode.
 
 Everything else is allowed in every mode, because it changes nothing outside OpenOrc's own records:
 
-- Reading: `task_list`, `task_get`, `thread_list`, `thread_read`, `memory_search`, `task_context`, `execution_context`, the Orcling reads `orcling_recall`, `orcling_history`, `orcling_projects`, `orcling_project` and `orcling_thread_read`, browser `open`, `snapshot`, `screenshot` and `scroll`, and `device` `list` and `screenshot`.
+- Reading: `task_list`, `task_get`, `thread_list`, `thread_read`, `memory_search`, `task_context`, `execution_context`, the Orcling reads `orcling_recall`, `orcling_history`, `orcling_projects`, `orcling_project` and `orcling_thread_read`, browser `open`, `snapshot`, `screenshot` and `scroll`, `device` `list` and `screenshot`, and `computer` `apps`, `look` and `screenshot`.
 - Asking you: `ask_user`.
 - Documents: `task_create` in the backlog, `orcling_task_create`, `task_update`, `plan_write`, and `visualize`, which adds a view to the conversation.
 - Pull request reviews: `pull_request_diff` and `pull_request_draft`, which read, and `pull_request_comment`, `pull_request_edit_comment`, `pull_request_delete_comment` and `pull_request_summary`, which write, change and remove the review's drafts, your own comments included, for you to post.
@@ -48,6 +49,8 @@ An Orcling's tools exist only in runs where an Orcling speaks. Its permission ca
 `thread_start` starts a helper thread in the caller's folder, with the caller's mode and permissions, so it asks nothing beyond the mode's own rules. Agents are told to use it only when you ask in the conversation. Plan conversations, task runs, and threads that another thread started cannot start one, and a conversation can have at most 3 of its helper threads working at once.
 
 The `device` tool exists only on a computer with simulators or emulators. It refuses every action until **Device support** and **Agents can use devices** are both on in **Settings → Devices**.
+
+The `computer` tool operates the apps on the computer OpenOrc runs on. It refuses every action until **Computer use** is on in **Settings → Computer use**. Acting is free in every mode but Plan, with no list of apps it may not use. See [computer use](computer-use.md).
 
 ## Messages to other conversations
 
