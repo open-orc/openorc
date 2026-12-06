@@ -236,8 +236,8 @@ it("drops the draft and the undo history when the user doesn't save", async () =
   await type("mine, more\n");
   fireEvent.click(screen.getByRole("button", { name: "Close cart.ts" }));
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Don’t save" }));
-  await waitFor(() => expect(screen.queryByRole("tab", { name: /cart\.ts/ })).toBeNull());
-  act(() => usePanelSessions.getState().open(`thread:${thread.id}`, { kind: "file", selection: { path: "src/cart.ts", scope } }));
+  await waitFor(() => expect(useLayout.getState().panelOpen).toBe(false));
+  act(() => useLayout.getState().openFile({ path: "src/cart.ts", scope }));
   expect((await editor()).value).toBe("export const total = 1;\n");
   await press("z");
   expect((await editor()).value).toBe("export const total = 1;\n");
