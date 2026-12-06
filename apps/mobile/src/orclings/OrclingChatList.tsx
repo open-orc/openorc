@@ -2,7 +2,7 @@ import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { chatRows, stretchTime, type Block } from "@openorc/client";
 import { Reaction, reactionEmoji, type OrclingChatSummary } from "@openorc/protocol";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { useReducedMotion, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,7 +11,7 @@ import { VisualizationRow } from "../thread/VisualizationRow";
 import { ImageTile } from "../thread/images";
 import { Markdown } from "../thread/Markdown";
 import { Prompt } from "../thread/messages";
-import { FOLLOW_REACH } from "../thread/Transcript";
+import { FOLLOW_REACH, useFollowEnd, type ScrollPosition } from "../thread/follow-end";
 import { replySegments } from "../thread/reply-images";
 import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
@@ -28,7 +28,6 @@ type Bubble = Extract<ChatItem, { kind: "bubble" }>;
 /** The face beside a run's last bubble, as on the Mac, and the room it keeps beside the bubbles before it. */
 const FACE = 28;
 const BUBBLE_RADIUS = 18;
-const AT_END = 24;
 
 /** A tapback resting on a bubble's top corner, inside a ring of the ground. */
 function Badge({ reaction }: { reaction: Reaction | undefined }) {
@@ -247,18 +246,19 @@ export function OrclingChatList({ chat, blocks, typing, runId, hasOlder, loadOld
     const state = listRef.current?.getState();
     if (hasOlder && state && state.contentLength <= state.scrollLength) loadOlder();
   }, [items, hasOlder, loadOlder, listRef]);
-  const still = useReducedMotion();
-  const sent = useRef(followKey);
-  useEffect(() => {
-    if (sent.current === followKey) return;
-    sent.current = followKey;
-    setFollowing(true);
-    void listRef.current?.scrollToEnd({ animated: !still });
-  }, [followKey, listRef, still]);
-  const onScroll = useCallback(({ nativeEvent }: { nativeEvent: { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number } } }) => {
-    const { contentOffset, layoutMeasurement, contentSize } = nativeEvent;
-    setFollowing(contentOffset.y + layoutMeasurement.height >= contentSize.height - AT_END);
-  }, []);
+  const follow = useFollowEnd(listRef, followKey, setFollowing);
+  const onScroll = useCallback(({ nativeEvent }: { nativeEvent: ScrollPosition }) => void follow.scrolled(nativeEvent), [follow]);
+  const grab = useCallback(() => {
+    setHeld(null);
+    follow.grabbed();
+  }, [follow]);
+  const settle = useCallback(
+    ({ nativeEvent }: { nativeEvent: ScrollPosition }) => {
+      follow.scrolled(nativeEvent);
+      follow.released();
+    },
+    [follow],
+  );
   const renderItem = useCallback(
     ({ item }: { item: ChatItem }) => (
       <View style={{ paddingTop: item.gap }}>
@@ -284,7 +284,9 @@ export function OrclingChatList({ chat, blocks, typing, runId, hasOlder, loadOld
       onStartReached={hasOlder ? loadOlder : undefined}
       onStartReachedThreshold={1}
       onScroll={onScroll}
-      onScrollBeginDrag={() => setHeld(null)}
+      onScrollBeginDrag={grab}
+      onScrollEndDrag={settle}
+      onMomentumScrollEnd={settle}
       scrollEventThrottle={32}
       contentInsetEndAdjustment={composerInset}
       keyboardLiftBehavior="whenAtEnd"

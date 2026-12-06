@@ -1,0 +1,53 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useReducedMotion } from "react-native-reanimated";
+
+/** What a scroll event says about where the reader is. */
+export type ScrollPosition = { contentOffset: { y: number }; layoutMeasurement: { height: number }; contentSize: { height: number }; contentInset?: { bottom?: number } };
+
+/** How near the end still counts as reading the newest message. */
+const AT_END = 24;
+
+/**
+ * How far from the end, in screens, the list keeps the end while the reader follows. LegendList's own tenth of a screen
+ * lets a code block or table that lands at once, taller than that with the keyboard up, leave the reader behind.
+ */
+export const FOLLOW_REACH = 10;
+
+/**
+ * Whether the reader follows the newest message, which new content then keeps in view. Only the reader lets go of the
+ * end. Layout moves the list too (rows measuring, the keyboard, a page above, the glide after a send), and those moves
+ * must not stop it following; reaching the end by any route resumes it. A new `followKey`, the person sending, returns
+ * the view to the end.
+ */
+export function useFollowEnd(listRef: RefObject<LegendListRef | null>, followKey: number, onFollow: (following: boolean) => void) {
+  const touching = useRef(false);
+  const still = useReducedMotion();
+  const sent = useRef(followKey);
+  useEffect(() => {
+    if (sent.current === followKey) return;
+    sent.current = followKey;
+    touching.current = false;
+    onFollow(true);
+    void listRef.current?.scrollToEnd({ animated: !still });
+  }, [followKey, onFollow, listRef, still]);
+  return useMemo(
+    () => ({
+      /** A scroll event. True when it left the view at the end. */
+      scrolled({ contentOffset, layoutMeasurement, contentSize, contentInset }: ScrollPosition): boolean {
+        const atEnd = contentOffset.y + layoutMeasurement.height - (contentInset?.bottom ?? 0) >= contentSize.height - AT_END;
+        if (atEnd || touching.current) onFollow(atEnd);
+        return atEnd;
+      },
+      /** The reader took hold of the list. */
+      grabbed() {
+        touching.current = true;
+      },
+      /** The reader's drag, or the coasting after it, ended. */
+      released() {
+        touching.current = false;
+      },
+    }),
+    [onFollow],
+  );
+}
