@@ -3,7 +3,8 @@ import { placeOf, rewindableRun, rewindUnavailable, type BackgroundCommand, type
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRpc, useRpcMutation } from "../lib/client";
 import { restoreDraftAttachments, returnedAttachment } from "../lib/composer-attachments";
-import { conversationDraftKey, readDraft, writeDraft } from "../lib/drafts";
+import { returnToConversationDraft } from "../lib/conversation-draft";
+import { conversationDraftKey } from "../lib/drafts";
 import { cn } from "../lib/cn";
 import { Counts } from "./ChangeCard";
 import type { ComposerHandle } from "./Composer";
@@ -223,15 +224,12 @@ function RewindFailed({ error, onClose }: { error: string; onClose: () => void }
 
 /**
  * A rewound message goes back to its thread's message box: into the composer while it shows, else, as when another
- * thread opened meanwhile, into the draft the box opens on next.
+ * thread opened meanwhile, into the thread's draft, which a box showing the thread again takes at once.
  */
 function returnDraft(thread: ThreadSummary, composer: ComposerHandle | null, draft: RewindDraft) {
   if (composer) return composer.append(draft.text, draft.attachments);
-  const key = conversationDraftKey(thread.id);
-  const saved = readDraft(key, { text: thread.draft ?? "" });
-  const kept = saved.text.trimEnd();
-  writeDraft(key, { ...saved, text: kept ? `${kept}\n${draft.text}` : draft.text });
-  restoreDraftAttachments(`${key}.attachments`, draft.attachments.map(returnedAttachment));
+  returnToConversationDraft(thread.id, draft.text, thread.draft ?? "");
+  restoreDraftAttachments(`${conversationDraftKey(thread.id)}.attachments`, draft.attachments.map(returnedAttachment));
 }
 
 /** The message a rewind goes back to, with its attachments by name, as one with only attachments has no text. */

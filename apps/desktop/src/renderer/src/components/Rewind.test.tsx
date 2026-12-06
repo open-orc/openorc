@@ -1,11 +1,12 @@
 import type { Block } from "@openorc/client";
 import type { RewindPreview, ThreadSummary } from "@openorc/protocol";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invalidateTags, queryClient } from "../lib/client";
-import { conversationDraftKey, readDraft } from "../lib/drafts";
+import { useConversationDraft } from "../lib/conversation-draft";
+import { conversationDraftKey, readDraft, writeDraft } from "../lib/drafts";
 import { core } from "../lib/rpc";
 import type { ComposerHandle } from "./Composer";
 import { REWIND_CONFIRM, REWIND_WARNING, RewindDialog, RewindProvider, useRewindMarkers } from "./Rewind";
@@ -363,4 +364,30 @@ it("puts the message into the thread's saved draft when its conversation has gon
     { path: shot, url: "openorc-asset://attachments/0f8fad5b-d9cb-469f-a165-70867728950e.png", name: "0f8fad5b-d9cb-469f-a165-70867728950e.png" },
   ]);
   expect(append).not.toHaveBeenCalled();
+});
+
+it("puts the message after what was typed here, in the message box of the thread opened again before the rewind answered", async () => {
+  let answer!: (value: unknown) => void;
+  rewindReply = () => new Promise((resolve) => (answer = resolve));
+  const key = conversationDraftKey(claude.id);
+  writeDraft(key, { text: "Typed here" });
+  const composer: { current: ComposerHandle | null } = { current: { append: vi.fn(), tag: vi.fn(), note: vi.fn(), quote: vi.fn() } };
+  const view = show({ ...claude, draft: "Server copy" }, <UserMessage id="m2" runId="own-run" text="Second" />, composer);
+  fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+  const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
+  await within(dialog).findByText("src/notes.ts");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
+  await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
+
+  // Another thread opens, then this one again, whose message box opens on what was typed here.
+  composer.current = null;
+  view.unmount();
+  const box = renderHook(() => useConversationDraft({ draftKey: key, threadId: claude.id, initialText: "Server copy" }), {
+    wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+  });
+  expect(box.result.current.prompt).toBe("Typed here");
+  await act(async () => answer({ draft: { text: "Second\n\nQueued", attachments: [] } }));
+
+  expect(box.result.current.prompt).toBe("Typed here\nSecond\n\nQueued");
+  expect(readDraft(key, { text: "" }).text).toBe("Typed here\nSecond\n\nQueued");
 });
