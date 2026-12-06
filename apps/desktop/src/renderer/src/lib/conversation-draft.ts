@@ -28,17 +28,21 @@ export function addToConversationDraft(threadId: string, message: string, draft:
 }
 
 /**
- * Puts words back in a thread's message box, on a line after what this window typed there, else after `saved`, the
- * thread's saved draft. Only the copy here holds them until the box saves it. A message box showing the thread takes
- * them at once.
+ * Puts words back in a thread's message box, after what this window typed there, else after `saved`, its saved draft.
+ * Only the copy here holds them until the box saves it; a box showing the thread takes them at once.
  */
 export function returnToConversationDraft(threadId: string, words: string, saved: string): void {
   const key = conversationDraftKey(threadId);
   const here = readDraft(key, { text: saved });
-  const kept = here.text.trimEnd();
-  const text = kept ? `${kept}\n${words}` : words;
+  const text = withReturnedWords(here.text, words);
   writeDraft(key, { ...here, text });
   announce(key, text);
+}
+
+/** A message box's text once words come back to it, whether the box is showing or only its saved draft. */
+export function withReturnedWords(text: string, words: string): string {
+  const kept = text.trimEnd();
+  return kept ? `${kept}\n${words}` : words;
 }
 
 /** Gives a message box showing the thread under `key` its new text. */
