@@ -1,6 +1,6 @@
 name: Desktop release
 
-# Automatic release calls this after CI passes on main; run it by hand to retry or repair a release.
+# Release main calls this to ship main's newest commit; run it by hand to retry or repair a release.
 on:
   workflow_dispatch:
     inputs:
