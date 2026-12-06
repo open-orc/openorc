@@ -11,7 +11,8 @@ import { TASK_PANE_ID, useEscapeToClose, useOpenedTask } from "../components/tas
 import { TaskRows } from "../components/task-list/TaskRows";
 import { AutomationsMenu } from "../components/automations/AutomationsMenu";
 import { TaskFilterMenu } from "../components/task-list/TaskFilterMenu";
-import { Button, Empty } from "../components/ui";
+import { Button, Empty, TextButton } from "../components/ui";
+import { cn } from "../lib/cn";
 import { ALL_WORKSPACES, focusedProject, useLayout } from "../lib/layout";
 import { useTasksView, type TasksView } from "../lib/tasks-view";
 import { useSpaceProjects } from "../lib/space-queries";
@@ -28,9 +29,17 @@ const views: readonly { value: TasksView; label: string }[] = [
   { value: "board", label: "Board" },
 ];
 
-function taskListBody(input: {
-  error: Error | null;
-  loading: boolean;
+/** Said above this computer's tasks when the cloud's did not arrive beside them. */
+function CloudTasksNotice({ board, retry }: { board: boolean; retry: () => void }) {
+  return (
+    <p role="alert" className={cn("shrink-0 text-sm text-bad", board ? "px-6 pt-3" : "px-3 pb-3")}>
+      Cloud tasks couldn’t load. <TextButton onClick={retry}>Try again</TextButton>
+    </p>
+  );
+}
+
+/** What the page shows once its tasks are read: the board, the list, or that there are none. */
+type ShownTasks = {
   /** The board's tasks, when the board is the view: every status but archived, each in its column. */
   board: TaskRecord[] | null;
   list: TaskRecord[];
@@ -42,15 +51,33 @@ function taskListBody(input: {
   pane: BoardPane;
   memoryKey: string | null;
   rowKey: string | null;
-  retry: () => void;
-}): ReactNode {
-  if (input.error)
+};
+
+function taskListBody({
+  error,
+  loading,
+  cloudLoading,
+  cloudFailed,
+  retry,
+  ...content
+}: ShownTasks & { error: Error | null; loading: boolean; cloudLoading: boolean; cloudFailed: boolean; retry: () => void }): ReactNode {
+  if (error)
     return (
       <Empty title="Tasks couldn’t load">
-        <Button onClick={input.retry}>Try again</Button>
+        <Button onClick={retry}>Try again</Button>
       </Empty>
     );
-  if (input.loading) return <div className="document-skeleton" aria-label="Loading tasks" />;
+  // A list with nothing in view says there are none only once the cloud's tasks have been read too.
+  if (loading || (cloudLoading && !content.board && content.list.length === 0)) return <div className="document-skeleton" aria-label="Loading tasks" />;
+  return (
+    <>
+      {cloudFailed ? <CloudTasksNotice board={Boolean(content.board)} retry={retry} /> : null}
+      {taskListContent(content)}
+    </>
+  );
+}
+
+function taskListContent(input: ShownTasks): ReactNode {
   if (input.board) return <TaskBoard tasks={input.board} owner={input.boardOwner} showProject={input.showProject} pane={input.pane} />;
   if (input.list.length > 0) return <TaskRows key={input.rowKey ?? "local"} tasks={input.list} showProject={input.showProject} memoryKey={input.memoryKey} />;
   if (input.stage) return <Empty title={`No ${statusLabel[input.stage].toLowerCase()} tasks`} />;
@@ -141,6 +168,8 @@ function TaskListContent({ onNewTask }: { onNewTask: () => void }) {
           {taskListBody({
             error: tasks.error,
             loading: tasks.isLoading,
+            cloudLoading: tasks.cloudLoading,
+            cloudFailed: Boolean(tasks.cloudError),
             board: onBoard,
             list,
             shelf,

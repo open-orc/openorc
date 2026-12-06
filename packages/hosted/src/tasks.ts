@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type {
   AgentKind,
   OnlineBoard,
@@ -136,14 +135,14 @@ export class OnlineTasks {
   /** Names this person's computer as where the task's work runs; refused while it runs in a cloud thread or on someone else's computer. */
   async onComputer(spaceId: string, id: string): Promise<OnlineTaskEnvelope> {
     if (!(await this.#served(spaceId)).computer) throw new Refused("Opening a team task's thread on this computer isn't available yet.");
-    const result = await this.#request(spaceId, TASK_ROUTES.computer(id, "POST"), { requestId: randomUUID() });
+    const result = await this.#request(spaceId, TASK_ROUTES.computer(id, "POST"), { requestId: crypto.randomUUID() });
     this.#invalidate(spaceId);
     return result;
   }
   /** Says the task's work no longer runs on this person's computer. */
   async offComputer(spaceId: string, id: string): Promise<void> {
     if (!(await this.#served(spaceId)).computer) return;
-    await this.#request(spaceId, TASK_ROUTES.computer(id, "DELETE"), { requestId: randomUUID() });
+    await this.#request(spaceId, TASK_ROUTES.computer(id, "DELETE"), { requestId: crypto.randomUUID() });
     this.#invalidate(spaceId);
   }
 
@@ -159,12 +158,12 @@ export class OnlineTasks {
     input: { message: string; card?: TaskUpdateCard | undefined; replies?: string[] | undefined; replaces?: string | undefined; agent: AgentKind; threadId: string },
   ): Promise<OnlineTaskReport> {
     if (!(await this.#served(spaceId)).reports) throw new Refused("Updates on this organization's tasks aren't kept yet.");
-    const result = await this.#request(spaceId, TASK_ROUTES.postReport(id), { requestId: randomUUID(), ...input });
+    const result = await this.#request(spaceId, TASK_ROUTES.postReport(id), { requestId: crypto.randomUUID(), ...input });
     this.#invalidate(spaceId);
     return result;
   }
   async answerReport({ spaceId, id, reportId, reply }: OnlineTaskParams<"tasks.online.answerReport">): Promise<OnlineTaskReport> {
-    const result = await this.#request(spaceId, TASK_ROUTES.answer(id, reportId), { requestId: randomUUID(), reply });
+    const result = await this.#request(spaceId, TASK_ROUTES.answer(id, reportId), { requestId: crypto.randomUUID(), reply });
     this.#invalidate(spaceId);
     return result;
   }

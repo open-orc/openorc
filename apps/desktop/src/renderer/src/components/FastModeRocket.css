@@ -8,31 +8,27 @@
 .fast-mode-rocket {
   position: absolute;
   top: 50%;
-  left: var(--effort-center);
+  left: 0;
   /* Compact enough to sit within the track, with a little room for the fins. */
   width: 64px;
   height: 32px;
-  transform: translate(-50%, -50%);
+  transform: translate(calc(var(--effort-center) - 50%), -50%);
   color: var(--effort-rocket-accent, #a879dc);
   pointer-events: none;
-  animation: rocket-launch 900ms cubic-bezier(0.22, 0.7, 0.3, 1) both;
-  transition: left 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: rocket-launch 900ms cubic-bezier(0.22, 0.7, 0.3, 1);
+  transition: transform var(--duration-leave) var(--ease-out);
 }
 /* The rocket becomes the thumb at the selected effort position. */
 @keyframes rocket-launch {
   from {
-    left: 32px;
-  }
-  to {
-    left: var(--effort-center);
+    transform: translateY(-50%);
   }
 }
 .composer-effort-slider[data-dragging] .fast-mode-rocket {
   transition: none;
 }
 .composer-effort-slider[data-fast][data-max] .composer-effort-fill {
-  width: 100%;
-  border-radius: inherit;
+  --effort-fill-inset: 0px;
 }
 .composer-effort-slider[data-fast]:has(input:focus-visible) .fast-mode-rocket {
   background: color-mix(in srgb, var(--ink) 10%, transparent);
