@@ -1,7 +1,9 @@
+import { attachmentFile, attachmentName } from "@openorc/client";
 import { useCallback, useId, useSyncExternalStore } from "react";
 import { readDraft, writeDraft } from "./drafts";
 import { importImage } from "./image-imports";
 import { importFile, isImageAttachment } from "./file-imports";
+import { isImagePath } from "../../../shared/image-paths";
 
 export interface Attachment {
   path: string;
@@ -10,6 +12,11 @@ export interface Attachment {
   name: string;
   /** Shown on a non-image chip, which has no picture to state its weight. */
   bytes?: number;
+}
+
+/** A local message coming back to the composer, queued or rewound, retains its existing asset path. */
+export function returnedAttachment(path: string): Attachment {
+  return { path, url: isImagePath(path) ? `openorc-asset://attachments/${attachmentFile(path)}` : null, name: attachmentName(path) };
 }
 
 type AttachmentState = { attachments: Attachment[]; uploading: number; error: string | null };

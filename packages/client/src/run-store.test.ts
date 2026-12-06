@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@openorc/protocol";
+import { runKey } from "./run-store.js";
 import { testClient } from "./test-fixtures/fake-connection.js";
 
 const { client, call } = testClient();
@@ -69,4 +70,42 @@ it("lets a run nothing shows leave memory a few minutes after its session ends, 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("never shows a fork's copy of its parent's live run as working, even from a core that answers for the parent", async () => {
+  vi.useFakeTimers();
+  try {
+    const copy = runKey("run", "fork");
+    // A core from before forks kept their view ignores the fork and answers whether the parent's run is live.
+    call.mockResolvedValueOnce({ events: [{ type: "session.started", runId: "run", ts: 1, agent: "claude", externalSessionId: "s", model: null }], fromTurn: 0, live: true });
+    const release = runs.retain([copy]);
+    await runs.hydrate(copy);
+    expect(runs.get(copy)?.live).toBe(false);
+    release();
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(runs.get(copy)).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows a fork's copy that stops inside a turn of its parent as ended, not working", async () => {
+  const copy = runKey("run", "fork");
+  // The fork was made while its parent's Claude answered "Third": the copy stops at that message, and the turn never ends in it.
+  call.mockResolvedValueOnce({
+    events: [
+      { type: "message.completed", runId: "run", ts: 1, messageId: "m1", role: "user", text: "First" },
+      { type: "message.completed", runId: "run", ts: 2, messageId: "r1", role: "assistant", text: "Wrote one" },
+      { type: "turn.completed", runId: "run", ts: 3, turnId: "t1", status: "success", durationMs: 1 },
+      { type: "message.completed", runId: "run", ts: 4, messageId: "m3", role: "user", text: "Third" },
+      { type: "turn.started", runId: "run", ts: 5, turnId: "t2" },
+    ],
+    fromTurn: 0,
+    live: false,
+  });
+  await runs.hydrate(copy);
+  const run = runs.get(copy)!;
+  expect([run.live, run.turnOpen]).toEqual([false, false]);
+  expect(run.blocks.at(-1)).toMatchObject({ kind: "message", role: "user", text: "Third", streaming: false });
+  expect(run.blocks.at(-1)).not.toHaveProperty("inTurn");
 });

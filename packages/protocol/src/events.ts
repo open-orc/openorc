@@ -70,6 +70,8 @@ export type SubagentStatus = z.infer<typeof SubagentStatus>;
 
 export const ActivityStatus = z.enum(["running", "success", "error", "cancelled", "disconnected"]);
 export type ActivityStatus = z.infer<typeof ActivityStatus>;
+/** The label of a compaction's activity, which also tells a rewind where Claude compacted a conversation. */
+export const COMPACTING_CONTEXT = "Compacting context";
 
 /** What gets a failed activity going again: more usage, or signing the provider's CLI back in. */
 export const ActivityRecovery = z.object({ kind: z.enum(["usage", "sign_in"]), provider: HarnessId });
@@ -353,6 +355,10 @@ export const RunSpec = z.object({
   resumedSubagents: z.array(z.object({ nativeId: z.string(), taskId: z.string(), title: z.string(), parentSubagentId: z.string().optional(), endedAt: z.number() })).optional(),
   /** With resumeSessionId: continue as a new session that branches off the old one instead of appending to it. */
   forkSession: z.boolean().optional(),
+  /** With forkSession: the fork keeps the conversation only up to this line of the old session, as a rewind needs. */
+  resumeSessionAt: z.string().optional(),
+  /** OpenOrc's id of the prompt's message, which the agent records it under where it can. */
+  promptMessageId: z.string().optional(),
   permissionMode: z.enum(["review", "trusted", "autonomous"]).default("trusted"),
   systemPromptAppendix: z.string().optional(),
   mcpUrl: z.string().url().optional(),

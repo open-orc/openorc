@@ -32,6 +32,7 @@ import {
 import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { useRpcMutation } from "../lib/client";
 import { cn } from "../lib/cn";
+import { withReturnedWords } from "../lib/conversation-draft";
 import { useComposerFiles } from "./useComposerFiles";
 import { type MentionEntry } from "../lib/composer-mentions";
 import { useComposerFit } from "../lib/composer-fit";
@@ -277,8 +278,7 @@ export function Composer(props: ComposerProps) {
     props.handle,
     () => ({
       append: (text, paths) => {
-        const kept = value.trimEnd();
-        const next = kept ? `${kept}\n${text}` : text;
+        const next = withReturnedWords(value, text);
         editor.current?.write(next, next.length);
         appendFiles(paths);
       },

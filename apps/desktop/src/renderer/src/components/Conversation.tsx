@@ -31,9 +31,10 @@ import {
   type WorkspaceMode,
   type HostedFileScope,
 } from "@openorc/protocol";
-import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useConversationSettings, useConversationTranscript, useRpc, useRpcMutation, useSubmit } from "../lib/client";
 import { useThreadAccounts } from "../lib/use-thread-accounts";
+import { useThreadMutationPending } from "../lib/thread-mutations";
 import { MessageMarks, useMessageMarks } from "./MarkedText";
 import { useConversationDraft } from "../lib/conversation-draft";
 import { conversationDraftKey } from "../lib/drafts";
@@ -58,6 +59,7 @@ import { useTurnFooters } from "../lib/turn-footers";
 import { AnswersBlocked, AsksDocked } from "./ask-answer";
 import { useHostedComposer } from "./HostedSendNotice";
 import { HostedConversationBoundary } from "./HostedConversationBoundary";
+import { RewindAtTop, RewindProvider, topRewind } from "./Rewind";
 import { Composer, type ComposerHandle, type SlashCommand } from "./Composer";
 import { QuotableMessages } from "./QuotableMessages";
 import { ComposerChoice } from "./ComposerChoice";
@@ -145,10 +147,14 @@ function useCompact(thread: ThreadSummary | null) {
   return { pending: mutation.isPending, error: mutation.error, run: held || !id ? undefined : () => mutation.mutate({ id }) };
 }
 
-/** Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. */
-function useFork(thread: ThreadSummary | null, fork: () => void): (() => void) | undefined {
+/**
+ * Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. While the
+ * thread works, or a message sent from here may be starting its turn, only an agent that can fork mid-turn forks.
+ */
+function useFork(thread: ThreadSummary | null, working: boolean, fork: () => void): (() => void) | undefined {
   const held = useHostedCapabilities(thread).reason("fork") !== null;
-  if (!thread || forkUnavailable(thread.agent) || held) return undefined;
+  const mutating = useThreadMutationPending(thread?.id ?? "");
+  if (!thread || forkUnavailable(thread.agent, working || mutating) || held) return undefined;
   return thread.owner?.brain === "hosted" || !placeOf(thread).elsewhere ? fork : undefined;
 }
 
@@ -174,6 +180,18 @@ function dockedAsks(heard: Parameters<typeof waitingAsks>[0], thread: ThreadSumm
   };
 }
 
+/** A conversation with nothing to show. One rewound to its first message shows nothing else, and keeps its Undo here. */
+function EmptyConversation({ thread, composer, title, hint }: { thread: ThreadSummary | null; composer: RefObject<ComposerHandle | null>; title: string; hint: string }) {
+  const rewoundToStart = Boolean(topRewind(thread?.rewinds));
+  return (
+    <RewindProvider thread={rewoundToStart ? thread : null} composer={composer}>
+      <Empty title={title} action={rewoundToStart ? <RewindAtTop /> : undefined}>
+        {hint}
+      </Empty>
+    </RewindProvider>
+  );
+}
+
 /**
  * What a conversation's transcript reads from around it: whose voice each turn is, the marks its messages are drawn
  * with, its turns' change footers, and in a cloud thread others are in, who sent each turn and wrote each message.
@@ -182,28 +200,35 @@ function TranscriptContext({
   voice,
   marks,
   footers,
-  threadId,
   answersBlocked = null,
   together = null,
   notes,
+  thread,
+  composer,
   children,
 }: {
+  /** The conversation, which rewind works in too, and the composer a rewound message goes back to. */
+  thread: ThreadSummary | null;
+  composer: RefObject<ComposerHandle | null>;
   answersBlocked?: string | null;
   notes?: ThreadNotesValue | undefined;
   together?: ComponentProps<typeof ThreadVoicesContext.Provider>["value"];
   voice: ComponentProps<typeof ConversationVoice.Provider>["value"];
   marks: ComponentProps<typeof MessageMarks.Provider>["value"];
   footers: ComponentProps<typeof TurnChangesProvider>["footers"];
-  threadId: ComponentProps<typeof TurnChangesProvider>["threadId"];
   children: ReactNode;
 }) {
   return (
     <ConversationVoice.Provider value={voice}>
       <MessageMarks.Provider value={marks}>
-        <TurnChangesProvider footers={footers} threadId={threadId}>
+        <TurnChangesProvider footers={footers} threadId={thread?.id}>
           <AnswersBlocked.Provider value={answersBlocked}>
             <ThreadVoicesContext.Provider value={together}>
-              <AsksDocked.Provider value>{notes ? <ThreadNotesContext.Provider value={notes}>{children}</ThreadNotesContext.Provider> : children}</AsksDocked.Provider>
+              <AsksDocked.Provider value>
+                <RewindProvider thread={thread} composer={composer}>
+                  {notes ? <ThreadNotesContext.Provider value={notes}>{children}</ThreadNotesContext.Provider> : children}
+                </RewindProvider>
+              </AsksDocked.Provider>
             </ThreadVoicesContext.Provider>
           </AnswersBlocked.Provider>
         </TurnChangesProvider>
@@ -226,14 +251,9 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const activeRun: Run | undefined = runs[runs.length - 1];
   const links = linkFolder(scope, project);
   const target = useMessageTarget(scope);
-  const { merged, transcripts, liveTranscript, hasOlder, loadOlder } = useConversationTranscript({ runs, threadId: thread?.id ?? null, target, hosted: thread?.owner?.brain === "hosted" });
-  const footers = useTurnFooters({
-    threadId: thread?.id ?? null,
-    transcripts,
-    blocks: merged?.blocks,
-    basePath: toolPathBase(scope, links ?? project.rootPath),
-    hosted: thread?.owner?.brain === "hosted",
-  });
+  const hosted = thread?.owner?.brain === "hosted";
+  const { merged, transcripts, liveTranscript, hasOlder, loadOlder } = useConversationTranscript({ runs, threadId: thread?.id ?? null, forkedAtRunId: thread?.forkedAtRunId, target, hosted });
+  const footers = useTurnFooters({ threadId: thread?.id ?? null, transcripts, blocks: merged?.blocks, basePath: toolPathBase(scope, links ?? project.rootPath), hosted });
 
   const settings = useConversationSettings({ thread, activeRun });
   const { choice, mode, permission, permissionReady, permissionError } = settings;
@@ -297,7 +317,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const skillsAsked: Parameters<typeof useSkillCommands> = cloud.hosted ? [ownSkillsScope, choice?.agent, undefined, { only: "user" }] : [conversation, choice?.agent];
   const skills = useSkillCommands(...skillsAsked);
   const connectorMentions = useConnectorMentions(suggestScope, choice?.agent, executionMode(mode, permission));
-  const onFork = useFork(thread, forkConversation);
+  const onFork = useFork(thread, working, forkConversation);
   const commands: SlashCommand[] = [...threadCommands({ thread, working, compact: compact.run, fork: onFork }), ...skills.commands];
   const marks = useMessageMarks(skills.commands, connectorMentions);
 
@@ -313,7 +333,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   function renderTranscript() {
     if (heard && heard.blocks.length > 0)
       return (
-        <TranscriptContext voice={voice} marks={marks} footers={footers} threadId={threadId} answersBlocked={answersBlocked} together={together.voices} notes={notes}>
+        <TranscriptContext voice={voice} marks={marks} footers={footers} answersBlocked={answersBlocked} together={together.voices} notes={notes} thread={thread} composer={composer}>
           <Transcript
             working={working}
             media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
@@ -329,7 +349,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
         </TranscriptContext>
       );
     if (runsQuery.isLoading) return null;
-    return orclings.empty ?? <Empty title={conversationEmptyTitle({ count: runs.length, firstTaskRun })}>{runs.length === 0 ? emptyHint : ""}</Empty>;
+    return orclings.empty ?? <EmptyConversation thread={thread} composer={composer} title={conversationEmptyTitle({ count: runs.length, firstTaskRun })} hint={runs.length === 0 ? emptyHint : ""} />;
   }
   return (
     <div className="conversation-pane h-full min-w-0 flex flex-col min-h-0">

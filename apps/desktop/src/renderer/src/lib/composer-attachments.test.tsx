@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { removeAcceptedAttachments, useComposerAttachments } from "./composer-attachments";
+import { removeAcceptedAttachments, returnedAttachment, useComposerAttachments } from "./composer-attachments";
 import { readDraft, writeDraft } from "./drafts";
 
 const imports = vi.hoisted(() => ({ image: vi.fn(), file: vi.fn() }));
@@ -11,6 +11,22 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.resetAllMocks();
+});
+
+it.each([
+  ["Windows", "C:\\Users\\me\\AppData\\Roaming\\OpenOrc\\attachments\\0f8fad5b-d9cb-469f-a165-70867728950e.png"],
+  ["POSIX", "/home/me/.config/OpenOrc/attachments/0f8fad5b-d9cb-469f-a165-70867728950e.png"],
+])("serves a returned image from its stored file name on a %s path", (_platform, path) => {
+  expect(returnedAttachment(path)).toEqual({
+    path,
+    url: "openorc-asset://attachments/0f8fad5b-d9cb-469f-a165-70867728950e.png",
+    name: "0f8fad5b-d9cb-469f-a165-70867728950e.png",
+  });
+});
+
+it("gives a returned file the name the user gave it and no thumbnail", () => {
+  const path = "C:\\Users\\me\\AppData\\Roaming\\OpenOrc\\attachments\\0f8fad5b-d9cb-469f-a165-70867728950e-notes.pdf";
+  expect(returnedAttachment(path)).toEqual({ path, url: null, name: "notes.pdf" });
 });
 
 it.each([false, true])("retains an import resolved after unmount (reopened first: %s)", async (reopenedFirst) => {

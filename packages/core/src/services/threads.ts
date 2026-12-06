@@ -1,4 +1,4 @@
-import { audit, checkpoints, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
+import { audit, checkpoints, conversation, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
 import { diffStat, git, pinObject, switchFiles, treeHash, workspaceTransfer } from "@openorc/git";
 import {
   THREAD_EXISTS,
@@ -34,6 +34,8 @@ import { nameThread } from "./thread-naming.js";
 import { ThreadMoves, fileChanges } from "./thread-moves.js";
 import { assertMutableThread } from "./thread-mutations.js";
 import { applyRequestedPolicy } from "./thread-policy-requests.js";
+import { ThreadRewinds, type ThreadRewindDependencies } from "./thread-rewind.js";
+import { treeChanges } from "./tree-changes.js";
 import { ThreadSessions, switchedClaudeAccount, type ClaudeFolder } from "./thread-session.js";
 import { summarizeThread } from "./thread-summary.js";
 import { ThreadTaskExecution } from "./thread-task-execution.js";
@@ -59,6 +61,7 @@ export class ThreadService {
   private readonly taskExecution: ThreadTaskExecution;
   private readonly agentTools: ThreadAgentTools;
   private readonly sessions: ThreadSessions;
+  readonly rewinds: ThreadRewinds;
 
   constructor(
     private readonly db: Db,
@@ -70,6 +73,7 @@ export class ThreadService {
     private readonly writers: WorkspaceWriters = workspaceWriters,
     private readonly onDeleted?: (threadId: string) => void,
     claudeFolder?: ClaudeFolder,
+    private readonly ledger: Pick<ThreadRewindDependencies, "flush" | "reload"> = { flush: () => {}, reload: () => {} },
   ) {
     this.messageQueue = new ThreadMessageQueue(
       db,
@@ -80,6 +84,7 @@ export class ThreadService {
       (id, input) => this.continueThread(id, input),
       (input) => this.queueFollowUp(input),
       () => this.stopAccepting(),
+      (id) => this.rewinds.arrive(id),
     );
     this.taskExecution = new ThreadTaskExecution(db, runs, workspaces, invalidate, log, writers, this.messageQueue, {
       get: (id) => this.get(id),
@@ -89,6 +94,7 @@ export class ThreadService {
       delete: (id) => this.delete(id),
       handoffBrief: (thread, own) => this.agentTools.handoffBrief(thread, own),
       rejectRetiredThread: (id) => this.rejectRetiredThread(id),
+      rewindSettled: (id) => this.rewinds.settled(id),
     });
     this.agentTools = new ThreadAgentTools(db, runs, invalidate, {
       spawnTask: (thread, input, origin) => this.spawnTask(thread, input, origin),
@@ -99,6 +105,17 @@ export class ThreadService {
       start: (input, internal) => this.start(input, internal),
     });
     this.sessions = new ThreadSessions({ db, runs, log, claudeFolder, handoffFor: (...args) => this.agentTools.handoffFor(...args) });
+    this.rewinds = new ThreadRewinds({
+      db,
+      runs,
+      invalidate,
+      ...ledger,
+      claudeFolder,
+      thread: (id) => this.thread(id),
+      rejectRetiredThread: (id) => this.rejectRetiredThread(id),
+      restoreChanges: (id, checkpointId) => this.restoreChanges(id, checkpointId, async (...trees) => (await treeChanges(...trees)).files),
+      restore: (id, checkpointId) => this.restore(id, checkpointId),
+    });
   }
 
   resolvedCount({ projectIds, quietBefore }: RpcParams<"threads.resolvedCount">): number {
@@ -311,74 +328,79 @@ export class ThreadService {
   }
 
   async continueThread(id: string, input: ContinueThreadInput): Promise<Run> {
-    input = normalizeModelSettings(input);
-    this.rejectRetiredThread(id);
-    const thread = this.thread(id);
-    if (input.workingDirectory && thread.projectId !== WORKSPACE_ID) throw new Error("Only Workspace conversations can change folders.");
-    const currentProject = executionProject(this.db, thread);
-    const nextDirectory = thread.projectId === WORKSPACE_ID ? await directory(input.workingDirectory ?? currentProject.rootPath) : currentProject.rootPath;
-    const folderChanged = nextDirectory !== currentProject.rootPath;
-    const project = { ...currentProject, rootPath: nextDirectory };
-    if (folderChanged) input = { ...input, fresh: true };
-    const own = runRepo.listForThread(this.db, thread.id).filter((run) => (run.orclingId ?? null) === (thread.orclingId ?? null));
-    if (thread.projectId === WORKSPACE_ID && own.length && own.at(-1)?.agent !== input.agent) input = { ...input, fresh: true };
-    const account = switchedClaudeAccount(this.db, thread, input.agent, input.claudeAccountId);
-    await this.runs.validateFastMode(input.agent, input.model, input.fastMode, undefined, undefined, account ?? thread.claudeAccountId);
-    const session = await this.sessions.next(thread, own, input.agent, input.fresh, account);
-    return this.writers.withLease(
-      this.workspaces.threadPath(thread, project),
-      `continuing thread ${id}`,
-      async (workspaceLease) => {
-        this.rejectRetiredThread(id);
-        input.assertCanStart?.();
-        if (folderChanged) threads.update(this.db, id, { workingDirectory: nextDirectory });
-        if (
-          thread.agent !== input.agent ||
-          thread.model !== (input.model ?? null) ||
-          thread.effort !== (input.effort ?? null) ||
-          thread.fastMode !== (input.fastMode ?? false) ||
-          thread.mode !== input.mode ||
-          thread.permissionMode !== input.permissionMode
-        ) {
-          threads.update(this.db, thread.id, {
+    const arrived = this.rewinds.arrive(id);
+    try {
+      input = normalizeModelSettings(input);
+      this.rejectRetiredThread(id);
+      const thread = this.thread(id);
+      if (input.workingDirectory && thread.projectId !== WORKSPACE_ID) throw new Error("Only Workspace conversations can change folders.");
+      const currentProject = executionProject(this.db, thread);
+      const nextDirectory = thread.projectId === WORKSPACE_ID ? await directory(input.workingDirectory ?? currentProject.rootPath) : currentProject.rootPath;
+      const folderChanged = nextDirectory !== currentProject.rootPath;
+      const project = { ...currentProject, rootPath: nextDirectory };
+      if (folderChanged) input = { ...input, fresh: true };
+      const own = runRepo.listForThread(this.db, thread.id).filter((run) => (run.orclingId ?? null) === (thread.orclingId ?? null));
+      if (thread.projectId === WORKSPACE_ID && own.length && own.at(-1)?.agent !== input.agent) input = { ...input, fresh: true };
+      const account = switchedClaudeAccount(this.db, thread, input.agent, input.claudeAccountId);
+      await this.runs.validateFastMode(input.agent, input.model, input.fastMode, undefined, undefined, account ?? thread.claudeAccountId);
+      const session = await this.sessions.next(thread, own, input.agent, input.fresh, account);
+      return await this.writers.withLease(
+        this.workspaces.threadPath(thread, project),
+        `continuing thread ${id}`,
+        async (workspaceLease) => {
+          this.rejectRetiredThread(id);
+          input.assertCanStart?.();
+          if (folderChanged) threads.update(this.db, id, { workingDirectory: nextDirectory });
+          if (
+            thread.agent !== input.agent ||
+            thread.model !== (input.model ?? null) ||
+            thread.effort !== (input.effort ?? null) ||
+            thread.fastMode !== (input.fastMode ?? false) ||
+            thread.mode !== input.mode ||
+            thread.permissionMode !== input.permissionMode
+          ) {
+            threads.update(this.db, thread.id, {
+              agent: input.agent,
+              model: input.model ?? null,
+              effort: input.effort ?? null,
+              fastMode: input.fastMode ?? false,
+              mode: input.mode,
+              permissionMode: input.permissionMode,
+            });
+          }
+          if (thread.snoozedUntil) threads.update(this.db, thread.id, { snoozedUntil: null });
+          // Task-opened local conversations need initial Git metadata too; missing worktrees are re-created before starting.
+          const fresh = await this.workspaces.prepareThread(this.thread(id), project, this.worktreeBase(thread, input.baseRef), workspaceLease);
+          const run = await this.runs.start({
+            scope: { task: null, thread: fresh },
+            project,
             agent: input.agent,
-            model: input.model ?? null,
-            effort: input.effort ?? null,
-            fastMode: input.fastMode ?? false,
+            model: input.model,
+            effort: input.effort,
+            fastMode: input.fastMode,
+            attachments: input.attachments,
             mode: input.mode,
             permissionMode: input.permissionMode,
+            prompt: input.prompt,
+            recordPrompt: input.recordPrompt,
+            unprompted: input.unprompted,
+            promptMessageId: input.promptMessageId,
+            onCreated: input.onCreated,
+            assertCanStart: input.assertCanStart,
+            ...(input.promptRole ? { promptRole: input.promptRole } : {}),
+            ...session,
+            workspaceLease,
           });
-        }
-        if (thread.snoozedUntil) threads.update(this.db, thread.id, { snoozedUntil: null });
-        // Task-opened local conversations need initial Git metadata too; missing worktrees are re-created before starting.
-        const fresh = await this.workspaces.prepareThread(this.thread(id), project, this.worktreeBase(thread, input.baseRef), workspaceLease);
-        const run = await this.runs.start({
-          scope: { task: null, thread: fresh },
-          project,
-          agent: input.agent,
-          model: input.model,
-          effort: input.effort,
-          fastMode: input.fastMode,
-          attachments: input.attachments,
-          mode: input.mode,
-          permissionMode: input.permissionMode,
-          prompt: input.prompt,
-          recordPrompt: input.recordPrompt,
-          unprompted: input.unprompted,
-          promptMessageId: input.promptMessageId,
-          onCreated: input.onCreated,
-          assertCanStart: input.assertCanStart,
-          ...(input.promptRole ? { promptRole: input.promptRole } : {}),
-          ...session,
-          workspaceLease,
-        });
-        if (input.promptRole !== "system") threads.update(this.db, thread.id, { seenAt: Date.now() });
-        this.invalidate(["threads", `thread:${thread.id}`]);
-        return run;
-      },
-      undefined,
-      { shared: true, threadId: id },
-    );
+          if (input.promptRole !== "system") threads.update(this.db, thread.id, { seenAt: Date.now() });
+          this.invalidate(["threads", `thread:${thread.id}`]);
+          return run;
+        },
+        undefined,
+        { shared: true, threadId: id },
+      );
+    } finally {
+      arrived();
+    }
   }
 
   /**
@@ -492,18 +514,20 @@ export class ThreadService {
   }
 
   /**
-   * A new thread with the same conversation, settings and workspace; its first message resumes
-   * the parent's latest session as a fork. There is no earlier cut point: the
-   * provider's session holds every turn, so the fork would remember turns its
-   * transcript leaves out.
+   * A new thread with the same conversation, settings and workspace, as the parent shows it now: up to what was said
+   * last, or, while Claude works, up to the message it is answering; other agents fork between turns. Its first message
+   * resumes a fork of the session the parent's shown branch carries on in, cut right after that message or above what the
+   * parent said there since. A rewound branch with no session of its own yet starts from the rewind's cut, or afresh with a brief.
    */
   fork(id: string): Thread {
     this.runs.subagents.assertExecutable({ threadId: id });
     this.rejectRetiredThread(id);
     const parent = this.thread(id);
-    const unavailable = forkUnavailable(parent.agent);
+    const unavailable = forkUnavailable(parent.agent, this.sessions.workingRun(parent) !== undefined);
     if (unavailable) throw new Error(unavailable);
-    const at = runRepo.listForThread(this.db, id).at(-1);
+    // What the parent said a moment ago can still be waiting for the ledger's next write.
+    this.ledger.flush();
+    const at = this.conversationRuns(id).at(-1);
     const forked = threads.insert(this.db, {
       projectId: parent.projectId,
       title: `${parent.title} (fork)`,
@@ -518,6 +542,7 @@ export class ThreadService {
       forkedFromId: parent.id,
       forkedAtRunId: at?.id ?? null,
     });
+    this.sessions.recordFork(forked.id, parent);
     // A fork shares its parent's worktree: same branch, same files, two conversations.
     const thread = threads.update(this.db, forked.id, {
       workingDirectory: parent.workingDirectory ?? null,
@@ -532,15 +557,11 @@ export class ThreadService {
     return thread;
   }
 
-  /** The runs a conversation is made of: the parent's up to the fork point, then the thread's own. */
+  /** The runs a conversation is made of: those it carries from the conversation it was forked from (see `conversation`), then its own, less those its rewinds emptied. */
   conversationRuns(id: string): Run[] {
     if (retiredTeams.isHidden(this.db, id)) return [];
-    const thread = this.thread(id);
-    const own = runRepo.listForThread(this.db, id);
-    if (!thread.forkedFromId) return own;
-    const parent = threads.get(this.db, thread.forkedFromId) ? this.conversationRuns(thread.forkedFromId) : [];
-    const cut = thread.forkedAtRunId ? parent.findIndex((r) => r.id === thread.forkedAtRunId) : -1;
-    return [...(cut >= 0 ? parent.slice(0, cut + 1) : parent), ...own];
+    this.thread(id);
+    return conversation(this.db, id).map(({ run }) => run);
   }
 
   search(query: string, options: { projectId?: string; limit?: number } = {}): ThreadSearchHit[] {
@@ -646,6 +667,7 @@ export class ThreadService {
   sendQueued(...args: Parameters<ThreadMessageQueue["sendQueued"]>) {
     return this.messageQueue.sendQueued(...args);
   }
+  readonly sendToRun = (...args: Parameters<ThreadMessageQueue["sendToRun"]>) => this.messageQueue.sendToRun(...args);
   send(...args: Parameters<ThreadMessageQueue["send"]>) {
     return this.messageQueue.send(...args);
   }
@@ -662,10 +684,18 @@ export class ThreadService {
   }
 
   /** What restoring a checkpoint would change, for its confirmation. */
-  async restorePreview(id: string, checkpointId: string): Promise<ChangePreview> {
+  restorePreview(id: string, checkpointId: string): Promise<ChangePreview> {
+    return this.restoreChanges(id, checkpointId, async (rootPath, current, tree) => fileChanges(await workspaceTransfer.treeDelta(rootPath, current, tree)));
+  }
+
+  /**
+   * The files restoring a checkpoint would change, as `diff` lists them from the files now to the checkpoint's, or why
+   * it can't be restored. A rewind lists them with their line counts.
+   */
+  private async restoreChanges<T>(id: string, checkpointId: string, diff: (rootPath: string, current: string, tree: string) => Promise<T[]>): Promise<{ files: T[]; blocked: string | null }> {
     try {
       const { checkpoint, project, cwd } = await this.restoreTarget(id, checkpointId);
-      return { files: fileChanges(await workspaceTransfer.treeDelta(project.rootPath, await treeHash(cwd), checkpoint.treeSha)), blocked: null };
+      return { files: await diff(project.rootPath, await treeHash(cwd), checkpoint.treeSha), blocked: null };
     } catch (error) {
       return { files: [], blocked: error instanceof Error ? error.message : String(error) };
     }
@@ -766,9 +796,7 @@ export class ThreadService {
   startTask(...args: Parameters<ThreadTaskExecution["startTask"]>) {
     return this.taskExecution.startTask(...args);
   }
-  onTaskRunFinished(...args: Parameters<ThreadTaskExecution["onTaskRunFinished"]>) {
-    return this.taskExecution.onTaskRunFinished(...args);
-  }
+  readonly onTaskRunFinished = (...args: Parameters<ThreadTaskExecution["onTaskRunFinished"]>) => this.taskExecution.onTaskRunFinished(...args);
 
   /* Agent-facing tools, scoped to the calling run */
   toolCreate(...args: Parameters<ThreadAgentTools["toolCreate"]>) {

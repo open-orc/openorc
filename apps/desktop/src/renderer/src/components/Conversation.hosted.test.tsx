@@ -90,7 +90,7 @@ const spaces: SpacesStatus = {
 };
 const catalog: SpaceProject[] = [{ key: "project", localProjectId: "project", hostedProjectId: "server-project", name: "project", repo: "sample/project", connected: true }];
 
-async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStatus = pro, status: SpacesStatus = spaces) {
+async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStatus = pro, status: SpacesStatus = spaces, client = new QueryClient()) {
   queries.set("account.status", account);
   queries.set("spaces.status", status);
   queries.set("spaces.projects", catalog);
@@ -98,7 +98,7 @@ async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStat
     { id: RUN, threadId: "cloud", taskId: null, agent: "claude", model: "opus", mode: "act", permissionMode: "trusted", state: "success", startedAt: 1, endedAt: 2 } as unknown as Run,
   ]);
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <Conversation scope={{ kind: "thread", thread: thread(overrides) }} project={project} />
     </QueryClientProvider>,
   );
@@ -127,6 +127,34 @@ it("offers Fork in a cloud thread only once its server serves it", async () => {
 
 it("still offers Fork on a thread of this Mac", async () => {
   await open({ owner: undefined });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+});
+
+it("offers Fork while Claude works, and another agent's only once its turn is over", async () => {
+  await open({ owner: undefined, activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex", activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).not.toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+});
+
+it("holds Codex's Fork while a message sent from here starts its turn, and offers Claude's", async () => {
+  // The thread reads idle until the agent's process takes the message, while runs.start waits for that.
+  const starting = () => {
+    const client = new QueryClient();
+    void client
+      .getMutationCache()
+      .build(client, { mutationFn: () => new Promise(() => {}) })
+      .execute({ threadId: "cloud", prompt: "Go on" });
+    return client;
+  };
+  await open({ owner: undefined, agent: "codex" }, pro, spaces, starting());
+  expect(composer.props!.commands?.map((command) => command.name)).not.toContain("fork");
+  cleanup();
+  await open({ owner: undefined }, pro, spaces, starting());
   expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
 });
 

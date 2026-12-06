@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:f
 import os from "node:os";
 import path from "node:path";
 import { claudeSessionFile, hostHome, packSession, unpackSession, type SessionId } from "@openorc/agents";
-import { cloudMoves, Db, LedgerWriter, listEvents, projects, runs, subagents, threads } from "@openorc/db";
+import { cloudMoves, Db, LedgerWriter, listEvents, projects, rewinds, runs, subagents, threads } from "@openorc/db";
 import { leaveWithSave, type ArrivalLine, type Hosted } from "@openorc/hosted";
 import { computerNames, type AgentEvent } from "@openorc/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -346,6 +346,22 @@ describe("a thread moving from this Mac to OpenOrc Cloud", () => {
     expect(sent.done).toEqual([thread.id]);
     expect(deleted).toEqual([thread.id]);
     expect(cloudMoves.moving(db, thread.id)).toBeNull();
+  });
+
+  it("leaves behind what a rewind took out of its conversation", async () => {
+    const { thread } = await macThread();
+    ledger.push({ type: "message.completed", runId: "run-1", ts: 3_000, messageId: "user-2", role: "user", text: "Remember the word heron" });
+    ledger.push({ type: "message.completed", runId: "run-1", ts: 4_000, messageId: "assistant-2", role: "assistant", text: "Noted: heron" });
+    ledger.flush();
+    const target = rewinds.userMessage(db, thread.id, "user-2")!;
+    rewinds.rewind(db, { threadId: thread.id, messageId: "user-2", eventId: target.eventId, originalSession: SESSION, forkFromSession: SESSION, forkAt: "assistant-1" });
+    const { hosted, sent } = account();
+    await moves(hosted).move(thread.id, false);
+    await settled(thread.id);
+    expect(sent.history).toMatchObject([
+      { kind: "turn", thread: thread.id, message: { text: "Remember the word pelican" }, events: [{ type: "message.completed", role: "assistant", text: "Noted: pelican" }] },
+    ]);
+    expect(sent.done).toEqual([thread.id]);
   });
 
   it("sends the folder's work of a thread with no base of its own, as one imported from a terminal", async () => {
