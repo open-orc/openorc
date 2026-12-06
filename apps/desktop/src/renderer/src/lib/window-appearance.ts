@@ -1,3 +1,4 @@
+import { openorcGround } from "@openorc/client/theme";
 import { create } from "zustand";
 import type { WindowAppearance } from "../../../shared/types";
 import { toHex } from "./color";
@@ -87,7 +88,7 @@ export function syncWindowAppearance(choice: WindowAppearance["theme"]): void {
   applyAmount(useWindowAppearance.getState().transparency);
   const api = window.openorc?.syncWindowAppearance;
   if (!api) return;
-  const background = toHex(root.style.getPropertyValue("--bg")) ?? "#1c1c21";
+  const background = toHex(root.style.getPropertyValue("--bg")) ?? openorcGround[root.dataset.theme === "dark" ? "dark" : "light"];
   void api({ theme, transparent: useWindowAppearance.getState().transparent, background }).then(
     ({ supported, enabled, reducedTransparency }) => {
       if (request !== revision) return;

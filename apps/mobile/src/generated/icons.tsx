@@ -54,6 +54,14 @@ export const AtSign = icon(
     <Path d="M15 8v6c0 3 6 3 6-3a9 9 0 1 0-4 8.5" />
   </>,
 );
+export const Automation = icon(
+  "Automation",
+  <>
+    <Rect x="3" y="16" width="5" height="5" rx="1.5" />
+    <Rect x="16" y="3" width="5" height="5" rx="1.5" />
+    <Path d="M8 18.5h8a2 2 0 0 0 2-2V14a2 2 0 0 0-2-2H8a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h8" />
+  </>,
+);
 export const Bell = icon("Bell", <Path d="M18 15.5V10a6 6 0 0 0-12 0v5.5L4.5 18h15L18 15.5Z M10 21h4" />);
 export const Bold = icon("Bold", <Path strokeWidth="2.25" d="M6 4h7a4 4 0 0 1 0 8H6V4Z M6 12h8a4 4 0 0 1 0 8H6Z" />);
 export const BookText = icon("BookText", <Path d="M5 18.5A2.5 2.5 0 0 1 7.5 16H19V3H7.5A2.5 2.5 0 0 0 5 5.5Z M5 18.5A2.5 2.5 0 0 0 7.5 21H19" />);
@@ -336,7 +344,6 @@ export const PanelRightClose = icon(
   </>,
 );
 export const Pause = icon("Pause", <Path d="M8 5v14 M16 5v14" />);
-export const PenSquare = icon("PenSquare", <Path d="M12 4H7.5A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5V12 M17.9 3.6a1.77 1.77 0 0 1 2.5 2.5L12.5 14 9 15l1-3.5Z" />);
 export const Pencil = icon("Pencil", <Path d="M16.2 4.6a2.26 2.26 0 0 1 3.2 3.2L8.5 18.7 4 20l1.3-4.5Z" />);
 export const People = icon(
   "People",
@@ -360,6 +367,7 @@ export const Play = icon("Play", <Path d="M7 4.5 20 12 7 19.5Z" />);
 export const Plug = icon("Plug", <Path d="M9 3v4.5 M15 3v4.5 M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0z M12 16.5V21" />);
 export const Plus = icon("Plus", <Path d="M12 4.5v15 M4.5 12h15" />);
 export const Power = icon("Power", <Path d="M12 3v8 M7.4 6.2a7.5 7.5 0 1 0 9.2 0" />);
+export const Pulse = icon("Pulse", <Path d="M3 12h4l2.5-6.5 4.5 13 2.5-6.5H21" />);
 export const Queue = icon(
   "Queue",
   <>

@@ -3,43 +3,43 @@ name: OpenOrc desktop
 description: A quiet multi-project workspace in a black room or a warm off-white one, depth as a step in fill, and light as the one accent.
 colors:
   ground-light: "#f5f5f2"
-  ground-dark: "#050505"
+  ground-dark: "#060606"
   sidebar-light: "#f5f5f2"
-  sidebar-dark: "#050505"
+  sidebar-dark: "#060606"
   plane-light: "#ffffff"
-  plane-dark: "#101010"
+  plane-dark: "#141414"
   fill-light: "#ecece9"
-  fill-dark: "#161616"
+  fill-dark: "#1b1b1b"
   fill-strong-light: "#e5e5e3"
-  fill-strong-dark: "#1e1e1e"
+  fill-strong-dark: "#282828"
   selected-row-light: "#ffffff"
-  selected-row-dark: "#191919"
+  selected-row-dark: "#222222"
   line-light: "#e5e5e3"
-  line-dark: "#181818"
+  line-dark: "#202020"
   line-strong-light: "#d8d8d6"
-  line-strong-dark: "#2b2b2b"
+  line-strong-dark: "#323232"
   ink-light: "#171717"
   ink-dark: "#ededeb"
   reading-light: "#515150"
-  reading-dark: "#dededb"
+  reading-dark: "#dededc"
   muted-light: "#626261"
-  muted-dark: "#8f8f8c"
+  muted-dark: "#a8a8a8"
   faint-light: "#676766"
-  faint-dark: "#848481"
+  faint-dark: "#8e8e8b"
   line-number-light: "#868684"
-  line-number-dark: "#6a6a67"
+  line-number-dark: "#737370"
   action-light: "#171717"
   action-dark: "#ffffff"
   on-action-light: "#ffffff"
-  on-action-dark: "#050505"
+  on-action-dark: "#060606"
   ok-light: "#1e7359"
   ok-dark: "#58b98a"
   ok-soft-light: "#e4f0ea"
-  ok-soft-dark: "#12201a"
+  ok-soft-dark: "#222c27"
   bad-light: "#9b5050"
   bad-dark: "#d98a7e"
   bad-soft-light: "#f7eae8"
-  bad-soft-dark: "#241715"
+  bad-soft-dark: "#2f2726"
   attention-light: "#b26a00"
   attention-dark: "#f0b35a"
 typography:
@@ -204,7 +204,7 @@ The frontmatter records the OpenOrc palette in both modes; component entries sho
 
 ### Grounds and fills
 
-`--bg` is the ground, one flat color in every palette, kept opaque because the native window background follows it. `--sidebar` is the sidebar's ground, `--bg` unless a palette tints it. `--well` is a piece on the ground (in light, the palette's plane, opaque in transparency mode; in dark, the ground carved toward black), `--well-ring` its edge (a thin ring and a faint shadow in light, none in dark), and `--key` a control inside a piece (the fill in light). `--surface` is the plane under code, diffs and what floats, and `--raised-shadow` lifts a floating plane (OpenOrc's strong hairline and one soft shadow; an empty shadow elsewhere). `--surface-2` is the fill: hover for bare rows, ghost buttons, and menu items, and the resting fill of chips, tracks, fields, and file heads. `--surface-3` is the strong fill, kept for press, hover on controls that already rest on a fill, switch-off tracks, empty rings, disabled send, and meter tracks. `--line` appears only between rows, at `--hairline` width (half a pixel on high-density screens). Sidebar rows hover on `--navigation-hover`.
+`--bg` is the ground, one flat color in every palette, kept opaque because the native window background follows it. `--sidebar` is the sidebar's ground, `--bg` unless a palette tints it. `--well` is a piece on the ground (in light, the palette's plane, opaque in transparency mode; in OpenOrc dark, the charcoal fill), `--well-ring` its edge (a thin ring and a faint shadow in light, none in dark), and `--key` a control inside a piece (the fill in light). `--surface` is the plane under code, diffs and what floats, and `--raised-shadow` lifts a floating plane (OpenOrc's strong hairline and one soft shadow; an empty shadow elsewhere). `--surface-2` is the fill: hover for bare rows, ghost buttons, and menu items, and the resting fill of chips, tracks, fields, and file heads. `--surface-3` is the strong fill, kept for press, hover on controls that already rest on a fill, switch-off tracks, empty rings, disabled send, and meter tracks. `--line` appears only between rows, at `--hairline` width (half a pixel on high-density screens). Sidebar rows hover on `--navigation-hover`.
 
 **The Contextual Fill Rule.** Selected rows paint `--current-row-fill` and secondary controls paint `--control-fill`. On the tile they are `--navigation-soft` and `--surface`. Every plane (`data-plane`, panel content, menus, dialogs, the composer) restates both as `--surface-2`, and a tile card inside a plane (settings cards, usage accounts, the memory control) restates them back to `--surface`. Mark new planes with `data-plane` instead of growing selector lists.
 

@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
-import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { openorcGround } from "@openorc/client/theme";
+import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, nativeTheme, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 import { appOrigin, isExternalWebUrl, permitted } from "./app-origin";
 import electronUpdater from "electron-updater";
 import { AppUpdates } from "./app-updates";
@@ -256,9 +257,8 @@ function createWindow(route?: string): BrowserWindow {
     minHeight: 600,
     show: false,
     ...titleBar(process.platform),
-    // Must equal the default palette's dark --bg (codex). The compositor paints this into
-    // newly exposed area during a live resize, and the main process cannot read CSS vars.
-    backgroundColor: "#1a1a1a",
+    // Paint the first frame before the renderer supplies the saved palette.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? openorcGround.dark : openorcGround.light,
     webPreferences: {
       preload: join(here, "../preload/index.js"),
       sandbox: true,

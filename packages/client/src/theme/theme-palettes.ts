@@ -9,18 +9,13 @@ export interface ThemeTemplate {
   description: string;
   colors: Record<Mode, Record<string, string>>;
 }
-// Each palette fills the roles in theme-roles.ts.
-// OpenOrc: one ground under the sidebar, the columns, every header and the panel, and depth as a step in fill, never
-// a line. Dark is a soft black room, lifted off black so long sessions rest the eyes, and neutral, never warm: pieces
-// one quiet step up, off-white ink, and white as the one lit action. Light is a
-// warm off-white room: pieces and planes in plain white on it, fills and lines a few percent of the ink over the
-// ground, a neutral near-black ink with its greys mixed from that ink, and the ink as the action. Light is
-// the accent: the open row, the primary pill, a ready send button and a working cube are lit, a glow in dark and a
-// soft shadow in light. Reading ink sits a step under the title ink in both.
+/** The native window can paint the default ground before its renderer resolves appearance. */
+export const openorcGround = { light: "#f5f5f2", dark: "#060606" } as const;
+
 const openorcColors: ThemeTemplate["colors"] = {
   light: palette(
     {
-      sidebar: "#f5f5f2",
+      sidebar: openorcGround.light,
       body: "#ffffff",
       raised: "#ecece9",
       hover: "#e5e5e3",
@@ -59,32 +54,33 @@ const openorcColors: ThemeTemplate["colors"] = {
   ),
   dark: palette(
     {
-      sidebar: "#141414",
-      body: "#1c1c1c",
-      raised: "#222222",
-      hover: "#2a2a2a",
-      border: "#242424",
-      borderStrong: "#363636",
+      sidebar: openorcGround.dark,
+      body: "#141414",
+      raised: "#1b1b1b",
+      hover: "#282828",
+      border: "#202020",
+      borderStrong: "#323232",
       text: "#ededeb",
       secondaryText: "#bdbdba",
-      mutedText: "#999996",
+      mutedText: "#a8a8a8",
       faintText: "#8e8e8b",
-      bubble: "#1f1f1f",
+      bubble: "#1b1b1b",
     },
     "#ffffff",
     "#ffffff",
-    "#141414",
+    openorcGround.dark,
     {
-      "--navigation-soft": "#272727",
-      "--navigation-hover": "#1d1d1d",
-      "--raised-shadow": "0 0 0 var(--hairline) #363636, 0 12px 32px -12px rgb(0 0 0 / 0.6)",
+      "--navigation-soft": "#222222",
+      "--navigation-hover": "#141414",
+      "--raised-shadow": "0 0 0 var(--hairline) var(--line-strong), 0 12px 32px -12px rgb(0 0 0 / 0.6)",
       "--prose-ink": "#dededc",
       "--bubble-ink": "#ededeb",
       "--line-number": "#737370",
-      "--accent-soft": "#292929",
-      "--selection": "#3a3a3a",
-      "--well": "#1c1c1c",
-      "--key": "#262626",
+      "--accent-soft": "var(--surface-3)",
+      "--selection": "#383838",
+      "--well": "var(--surface-2)",
+      "--key": "var(--surface-3)",
+      "--composer-input": "var(--surface)",
       "--lit": "inset 0 1px 0 rgb(255 255 255 / 0.1), 0 0 28px -10px rgb(255 255 255 / 0.22)",
       "--lit-strong": "inset 0 1px 0 rgb(255 255 255 / 0.6), 0 0 32px -6px rgb(255 255 255 / 0.36)",
       "--lit-mark": "drop-shadow(0 0 5px rgb(255 255 255 / 0.6))",
@@ -157,7 +153,7 @@ const presets: ThemeTemplate[] = [
   {
     id: "openorc",
     name: "OpenOrc",
-    description: "A soft black room, an off-white room · light as the accent",
+    description: "Near-black with frosted glass · warm off-white in light mode",
     colors: openorcColors,
   },
   // Solid blue controls keep white labels in both modes; the fill meets 4.5:1 contrast.

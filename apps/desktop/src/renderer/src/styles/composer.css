@@ -33,8 +33,7 @@
   overflow-wrap: break-word;
 }
 
-/* One piece on the writing-area role (the --well unless a palette names its own), drawn with the palette's
-   --well-ring: a thin ring and a faint shadow in light, none in dark, where the carved step is its edge. */
+/* The opaque writing area also serves as the fallback when transparency is reduced. */
 .composer-shell {
   position: relative;
   display: flex;
@@ -44,6 +43,16 @@
   border-radius: var(--radius-3xl);
   background: var(--composer-input);
   box-shadow: var(--well-ring);
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  @supports (backdrop-filter: blur(1px)) {
+    :where(:root[data-palette="openorc"][data-theme="dark"]) .composer-shell {
+      background-color: color-mix(in srgb, var(--composer-input) 82%, transparent);
+      backdrop-filter: blur(24px) saturate(1.1);
+      --well-ring: inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent), inset 0 0 0 var(--hairline) color-mix(in srgb, var(--ink) 6%, transparent);
+    }
+  }
 }
 
 /* The prompt: the editor's words, with the placeholder stacked in the same cell, so a placeholder that
@@ -236,7 +245,6 @@
   flex-shrink: 0;
   height: var(--control-sm);
   border-radius: var(--radius-pill);
-  transition: padding var(--duration-resize) var(--ease-out);
 }
 /* The pill's fill is a layer of its own, so it stays while the pill folds and goes only once it is nearly a key again. */
 .composer-dictate::before {
@@ -252,10 +260,6 @@
 .composer-dictate[data-state]::before {
   opacity: 1;
   transition: opacity var(--duration-quick) var(--ease-out);
-}
-/* Cancel sits two points in from the pill's edge, a circle inside its round end. */
-.composer-dictate[data-state] {
-  padding-left: 2px;
 }
 .composer-dictate-key,
 .composer-dictate-cancel {
@@ -275,6 +279,8 @@
 .composer-dictate-cancel {
   width: 24px;
   height: 24px;
+  /* The inset folds away with the cancel control. */
+  margin-inline-start: 2px;
   color: var(--ink-3);
 }
 .composer-dictate[data-state] > .composer-dictate-key {
@@ -1556,6 +1562,7 @@
 }
 .composer-effort-slider {
   position: relative;
+  container-type: inline-size;
   margin-top: 16px;
   height: var(--control-sm);
   border-radius: var(--radius-pill);
@@ -1565,11 +1572,12 @@
    round end wraps the knob. */
 .composer-effort-fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--effort-center) + var(--control-sm) / 2);
+  inset: 0;
+  --effort-fill-inset: calc(100% - var(--effort-center) - var(--control-sm) / 2);
+  clip-path: inset(0 var(--effort-fill-inset) 0 0 round var(--radius-pill));
   border-radius: var(--radius-pill);
   background: var(--accent);
-  transition: width var(--duration-leave) var(--ease-out);
+  transition: clip-path var(--duration-leave) var(--ease-out);
   pointer-events: none;
 }
 .composer-effort-slider[data-max] .composer-effort-fill {
@@ -1672,13 +1680,13 @@
 .composer-effort-thumb {
   position: absolute;
   top: 3px;
-  left: var(--effort-center);
+  left: 0;
   width: calc(var(--control-sm) - 6px);
   height: calc(var(--control-sm) - 6px);
-  transform: translateX(-50%);
+  transform: translateX(calc(var(--effort-center) - 50%));
   border-radius: var(--radius-pill);
   background: var(--accent-fg);
-  transition: left var(--duration-leave) var(--ease-out);
+  transition: transform var(--duration-leave) var(--ease-out);
   pointer-events: none;
 }
 .composer-effort-slider[data-max] .composer-effort-thumb {
