@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ResizeHandle } from "./ResizeHandle";
 import { PANE_MS } from "../lib/motion";
 import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
@@ -91,6 +91,7 @@ function PanelBody({ context, workspace, open }: { context: PanelContext; worksp
 }
 
 export function Panel({ context }: { context: PanelContext }) {
+  const panel = useRef<HTMLElement>(null);
   const open = useLayout((s) => s.panelOpen);
   const expanded = useLayout((s) => s.panelExpanded) && open;
   const sidebarOpen = useLayout((s) => s.sidebarOpen);
@@ -109,17 +110,21 @@ export function Panel({ context }: { context: PanelContext }) {
     // A Terminal tab's own shell has no other tab to come back to, so it ends with its tab.
     for (const page of closed.entries) if (page.kind === "tool" && page.shell) window.openorc.terminal.kill(terminalId(context, page));
     sessions.close(scope, id);
+    const ownsPanel = () => panel.current?.dataset.panelScope === scope;
+    if (!ownsPanel() || !useLayout.getState().panelOpen) return;
     if (tabs.length === 1) {
       const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
       // The session now holds a fresh launcher. Skip the slide so it first appears on reopen.
       setMounted(false);
       useLayout.getState().setPanel(false);
       requestAnimationFrame(() => {
+        if (!ownsPanel()) return;
         if (!useLayout.getState().panelOpen && (document.activeElement === document.body || document.activeElement?.closest("#work-panel[inert]"))) toggle?.focus({ preventScroll: true });
       });
       return;
     }
     requestAnimationFrame(() => {
+      if (!ownsPanel() || !useLayout.getState().panelOpen) return;
       const active = usePanelSessions.getState().sessions[scope]?.activeId;
       if (active) document.getElementById(`panel-tab-${active}`)?.focus();
     });
@@ -130,7 +135,9 @@ export function Panel({ context }: { context: PanelContext }) {
     <>
       {open && !expanded ? <ResizeHandle edge="panel" /> : null}
       <aside
+        ref={panel}
         id="work-panel"
+        data-panel-scope={scope}
         className="panel-shell shrink-0 h-full"
         style={mounted ? undefined : { transition: "none" }}
         data-open={open}
