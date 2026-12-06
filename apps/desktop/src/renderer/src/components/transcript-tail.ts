@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { prefersReducedMotion } from "../lib/motion";
 
 /** Shows the newest turn, and remembers where so the scroll event this causes is not taken for the reader leaving. */
@@ -61,4 +61,90 @@ export function useTail(parentRef: RefObject<HTMLElement | null>, pinned: RefObj
   }, [parentRef, pinned, lastScrollTop]);
   useEffect(() => tail.stop, [tail]);
   return tail;
+}
+
+/**
+ * Hands the view to the reader and takes it back. Scrolling, wheeling, dragging or paging up lets go of the newest
+ * turn; arriving at the bottom again takes hold. `moved` hears each scroll once that is settled.
+ */
+export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: RefObject<boolean>, lastScrollTop: RefObject<number>, moved?: (el: HTMLElement) => void) {
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const atBottom = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+    const onScroll = () => {
+      const top = el.scrollTop;
+      // The browser also moves up to stay in range when the view grows or the content shrinks, such as the
+      // composer emptying after a send. That leaves the view at the bottom, so only rising above it lets go.
+      if (top < lastScrollTop.current && !atBottom()) pinned.current = false;
+      else if (top > lastScrollTop.current && atBottom()) pinned.current = true;
+      lastScrollTop.current = top;
+      moved?.(el);
+    };
+    // Input arrives before scroll events. Release the tail before a render or
+    // ResizeObserver can undo the first few pixels of an upward gesture.
+    const readUp = () => {
+      if (el.scrollTop > 0) pinned.current = false;
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) readUp();
+      else if (event.deltaY > 0 && atBottom()) pinned.current = true;
+    };
+    let touchY: number | undefined;
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const nextY = event.touches[0]?.clientY;
+      if (nextY !== undefined && touchY !== undefined && nextY > touchY) readUp();
+      touchY = nextY;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.key === " " && event.target instanceof Element && event.target.closest('button, [role="button"], summary')) return;
+      if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) readUp();
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("keydown", onKeyDown);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("keydown", onKeyDown);
+    };
+  }, [parentRef, pinned, lastScrollTop, moved]);
+}
+
+/**
+ * The whole of a plain scroller's following, for a conversation with no older turns to load. It opens at its newest
+ * content and stays there however that grows, such as a reply landing a bubble at a time after its turn has ended,
+ * until the reader reads up. Returns the way back to the newest content, for a message the reader sends.
+ */
+export function useFollowTail(parentRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>) {
+  const pinned = useRef(true);
+  const lastScrollTop = useRef(0);
+  const tail = useTail(parentRef, pinned, lastScrollTop);
+  useReaderHold(parentRef, pinned, lastScrollTop);
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    // Until the conversation has drawn, growth is it opening, which jumps.
+    let drawn = false;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) (drawn ? tail.glide : tail.jump)();
+      drawn ||= content.offsetHeight > 0;
+    });
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [parentRef, contentRef, tail]);
+  return useCallback(() => {
+    pinned.current = true;
+    tail.glide();
+  }, [tail]);
 }
