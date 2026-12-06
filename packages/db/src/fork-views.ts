@@ -172,7 +172,7 @@ export const forkViews = {
       .stmt(
         `SELECT e.id, e.run_id AS runId, r.thread_id AS threadId, json_extract(${BODY}, '$.messageId') AS messageId, json_extract(${BODY}, '$.text') AS text
          FROM runs r JOIN events e ON e.run_id = r.id LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
-         WHERE r.external_session_id = ? AND e.kind = 'message.completed' AND json_valid(${BODY}) AND json_extract(${BODY}, '$.role') = 'user'
+         WHERE r.external_session_id = ? AND ${SAID} AND json_extract(${BODY}, '$.role') = 'user'
          ORDER BY e.id`,
       )
       .all(sessionId) as { id: number; runId: string; threadId: string | null; messageId: string | null; text: string | null }[];
