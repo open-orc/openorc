@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { PatchDiff, Virtualizer, WorkerPoolContextProvider, type FileDiffOptions, type SelectedLineRange, type SelectionSide } from "@pierre/diffs/react";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
-import { commentAnchor, isOutdated, patchFiles, reviewCommentLines, reviewCommentSent, type CommentAnchor, type DiffLine, type DiffSide, type PatchFile, type ReviewComment } from "@openorc/protocol";
+import {
+  commentAnchor,
+  hasDiffLine,
+  isOutdated,
+  patchFiles,
+  reviewCommentLines,
+  reviewCommentSent,
+  type CommentAnchor,
+  type DiffLine,
+  type DiffSide,
+  type PatchFile,
+  type ReviewComment,
+} from "@openorc/protocol";
 import { ChevronRight, X } from "./icons";
 import { applyDiffIcons } from "./icons-diff";
 import { patchStat } from "@openorc/client";
@@ -26,9 +38,22 @@ export interface ReviewCommentState {
   reason?: string;
 }
 
-/** A saved comment, or null for the draft being written. Non-union on purpose: the viewer's metadata generic distributes over unions. */
+/**
+ * Something the host shows with a file's changes, such as a conversation already on GitHub: under its line, or over
+ * the file's code when that line isn't among the changes shown.
+ */
+export interface DiffNote {
+  id: string;
+  path: string;
+  line: number | null;
+  side: DiffSide;
+  content: ReactNode;
+}
+
+/** A host's note, a saved comment, or neither for the draft being written. Non-union on purpose: the viewer's metadata generic distributes over unions. */
 interface Annotation {
   comment: ReviewComment | null;
+  note: DiffNote | null;
 }
 
 /** Lines marked with + and -, in the tones above, without word-level emphasis. */
@@ -64,6 +89,9 @@ const SPLIT_MIN = 880;
 interface DiffViewProps {
   patch: string;
   comments?: ReviewComment[];
+  notes?: DiffNote[];
+  /** How files stand when they first appear. Folded, a long changeset opens as a list of what changed. */
+  arrive?: "folded" | "open";
   /** A drag or shift-click across line numbers comments on a range. */
   commentRanges?: boolean;
   draft?: CommentDraft | null;
@@ -114,16 +142,10 @@ function splitPatch(patch: string): DiffFile[] {
 const MAX_OPEN_ON_ARRIVAL = 5;
 
 /**
- * Which files are open when the review surface first appears. Everything else
- * stays folded, and the set tracks the exceptions rather than the rule so a
- * file arriving in a later poll inherits the closed default instead of
- * appearing open because nobody had folded it yet.
- *
- * A folded file renders no PatchDiff at all, so this is the difference between
- * mounting one worker-highlighted view and mounting one per changed file: a
- * 189-file branch opened every one of them against a two-worker pool.
+ * Which files of a surface that arrives folded are open when it first appears. A folded file renders no PatchDiff at
+ * all, so a long changeset opens as a list of what changed rather than as every file's code.
  */
-function initiallyExpanded(files: DiffFile[], comments: ReviewComment[]): ReadonlySet<string> {
+function openOnArrival(files: DiffFile[], comments: ReviewComment[]): ReadonlySet<string> {
   // A lone file has no list to skim and nothing to save: folding it hides the only thing
   // the panel is for, to spare a view that would have been the floor anyway.
   if (files.length === 1) return new Set(files.map((file) => file.path));
@@ -164,33 +186,46 @@ function useSplit(box: RefObject<HTMLDivElement | null>): boolean {
   return split;
 }
 
+/** The set with `path` put in, or taken out when it was there. */
+function turnedOver(set: ReadonlySet<string>, path: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(path)) next.add(path);
+  return next;
+}
+
 /**
- * Which files stand open. They are chosen when the files first appear, which under a lead can be after the surface
- * is up, and a comment being written opens its file, whatever the reader left folded.
+ * Which files stand open. The set holds the exceptions to how files arrive, so a file that turns up in a later read
+ * stands as the rest did. On a surface that arrives folded they are chosen when the files first appear, which under a
+ * lead can be after the surface is up. A comment being written opens its file, whatever the reader left folded.
  */
-function useExpandedFiles(files: DiffFile[], comments: ReviewComment[], draftPath: string | undefined) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => initiallyExpanded(files, comments));
+function useOpenFiles(files: DiffFile[], comments: ReviewComment[], draftPath: string | undefined, arrive: "folded" | "open") {
+  const arriveOpen = arrive === "open";
+  const chosen = () => (arriveOpen ? new Set<string>() : openOnArrival(files, comments));
+  const [turned, setTurned] = useState<ReadonlySet<string>>(chosen);
   const [arrived, setArrived] = useState(files.length > 0);
   if (!arrived && files.length > 0) {
     setArrived(true);
-    setExpanded(initiallyExpanded(files, comments));
+    setTurned(chosen());
   }
+  const toggle = useCallback((path: string) => setTurned((set) => turnedOver(set, path)), []);
   useEffect(() => {
-    if (draftPath) setExpanded((set) => (set.has(draftPath) ? set : new Set([...set, draftPath])));
-  }, [draftPath]);
-  return [expanded, setExpanded] as const;
+    if (draftPath) setTurned((set) => (set.has(draftPath) === arriveOpen ? turnedOver(set, draftPath) : set));
+  }, [draftPath, arriveOpen]);
+  return { turned, isOpen: (path: string) => turned.has(path) !== arriveOpen, toggle };
 }
 
 /**
  * The review surface. Highlighting runs in a worker pool; phase 0 measured a
  * 10k-line patch at 28 ms to first paint and 118 ms to settle this way.
- * Files arrive folded to their header row, so a long changeset opens as a list
- * of what changed; clicking a line number starts a comment, and comments
- * render inline.
+ * Files arrive folded to their header row unless the host asks for them open,
+ * so a long changeset opens as a list of what changed; clicking a line number
+ * starts a comment, and comments and the host's notes render inline.
  */
 export function DiffView({
   patch,
   comments = [],
+  notes = [],
+  arrive = "folded",
   commentRanges = false,
   draft = null,
   onRequestComment,
@@ -204,7 +239,7 @@ export function DiffView({
   const dark = useDark();
   const mountedAt = useRef(performance.now());
   const files = useMemo(() => splitPatch(patch), [patch]);
-  const [expanded, setExpanded] = useExpandedFiles(files, comments, draft?.path);
+  const { turned, isOpen, toggle: turn } = useOpenFiles(files, comments, draft?.path, arrive);
   const box = useRef<HTMLDivElement | null>(null);
   const foldAnchor = useRef<{ header: HTMLButtonElement; scroller: HTMLElement; top: number } | null>(null);
   const split = useSplit(box);
@@ -217,7 +252,7 @@ export function DiffView({
     // removed, move the scroll position with it before the next paint.
     const { header, scroller, top } = anchor;
     scroller.scrollTop += header.getBoundingClientRect().top - scroller.getBoundingClientRect().top - top;
-  }, [expanded]);
+  }, [turned]);
 
   useEffect(() => {
     let raf2 = 0;
@@ -234,11 +269,7 @@ export function DiffView({
   const toggle = (path: string, header: HTMLButtonElement) => {
     const scroller = header.closest<HTMLElement>(".diffscroll");
     if (scroller) foldAnchor.current = { header, scroller, top: header.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
-    setExpanded((set) => {
-      const next = new Set(set);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
+    turn(path);
   };
 
   const theme = dark ? "github-dark" : "github-light";
@@ -249,10 +280,11 @@ export function DiffView({
         <Virtualizer className="diffscroll h-full overflow-auto" config={{ overscrollSize: 800 }}>
           {lead}
           {files.map((f) => {
-            const open = expanded.has(f.path);
+            const open = isOpen(f.path);
+            const fileNotes = notes.filter((note) => note.path === f.path);
             return (
               <section key={f.path} className="diff-file" aria-label={f.path}>
-                <FileHeader file={f} open={open} onToggle={(header) => toggle(f.path, header)} commentCount={comments.filter((c) => c.path === f.path).length} />
+                <FileHeader file={f} open={open} onToggle={(header) => toggle(f.path, header)} commentCount={comments.filter((c) => c.path === f.path).length + fileNotes.length} />
                 {open ? (
                   <FileBlock
                     path={f.path}
@@ -260,6 +292,7 @@ export function DiffView({
                     theme={theme}
                     diffStyle={split ? "split" : "unified"}
                     comments={comments.filter((c) => c.path === f.path && c.line !== null)}
+                    notes={fileNotes}
                     commentRanges={commentRanges}
                     draft={draft?.path === f.path ? draft : null}
                     onRequestComment={onRequestComment}
@@ -299,9 +332,10 @@ function FileHeader({ file, open, onToggle, commentCount }: { file: DiffFile; op
       <span className={cn("w-3 shrink-0 text-center font-mono text-xs", statusTone[file.status])} aria-hidden="true">
         {statusLetter[file.status]}
       </span>
-      <span className="min-w-0 truncate font-mono text-sm">
-        {directory ? <span className="text-ink-4">{directory}</span> : null}
-        <span className="text-ink">{name}</span>
+      {/* Where there isn't room for the whole path, the folders give way and the file's own name stays. */}
+      <span className="flex min-w-0 overflow-hidden font-mono text-sm">
+        {directory ? <span className="truncate text-ink-4">{directory}</span> : null}
+        <span className="shrink-0 text-ink">{name}</span>
       </span>
       {commentCount > 0 ? (
         <span className="shrink-0 text-xs text-ink-4">
@@ -337,12 +371,34 @@ function changedLabel(anchor: Pick<ReviewComment, "startLine" | "line">): string
   return `Outdated: ${anchor.startLine !== null ? "these lines" : `line ${anchor.line}`} changed`;
 }
 
+/**
+ * What stands under a file's lines, and what stands over its code because its lines are no longer what it was about:
+ * a comment or a draft whose lines changed would otherwise sit beside whatever now has their numbers, and a note on
+ * a line the changes no longer show has no line to stand under.
+ */
+function useAnnotations(chunk: string, comments: ReviewComment[], notes: DiffNote[], draft: CommentDraft | null) {
+  const outdated = useMemo(() => comments.filter((c) => isOutdated(c, chunk)), [comments, chunk]);
+  const draftOutdated = draft !== null && isOutdated(draft, chunk);
+  const placed = useMemo(() => notes.filter((note) => note.line !== null && hasDiffLine(chunk, { line: note.line, side: note.side })), [notes, chunk]);
+  const annotations = useMemo(() => {
+    const at = (side: DiffSide, line: number, metadata: Annotation) => ({ side: selectionSide(side), lineNumber: line, metadata });
+    const list = [
+      ...placed.map((note) => at(note.side, note.line as number, { comment: null, note })),
+      ...comments.filter((c) => !outdated.includes(c)).map((c) => at(c.side ?? "new", c.line as number, { comment: c, note: null })),
+    ];
+    if (draft && !draftOutdated) list.push(at(draft.side, draft.line, { comment: null, note: null }));
+    return list;
+  }, [placed, comments, outdated, draft, draftOutdated]);
+  return { outdated, draftOutdated, placed, annotations };
+}
+
 function FileBlock({
   path,
   chunk,
   theme,
   diffStyle,
   comments,
+  notes,
   commentRanges,
   draft,
   onRequestComment,
@@ -356,6 +412,7 @@ function FileBlock({
   theme: string;
   diffStyle: "unified" | "split";
   comments: ReviewComment[];
+  notes: DiffNote[];
   commentRanges: boolean;
   draft: CommentDraft | null;
   onRequestComment?: (location: CommentLocation) => void;
@@ -364,21 +421,7 @@ function FileBlock({
   onRemoveComment?: (id: string) => void;
   commentState?: (id: string) => ReviewCommentState;
 }) {
-  // A comment whose lines changed would otherwise sit beside whatever now has their numbers.
-  const outdated = useMemo(() => comments.filter((c) => isOutdated(c, chunk)), [comments, chunk]);
-  // So would a draft whose lines change while it is written.
-  const draftOutdated = draft !== null && isOutdated(draft, chunk);
-  const annotations = useMemo(() => {
-    const list: { side: "deletions" | "additions"; lineNumber: number; metadata: Annotation }[] = comments
-      .filter((c) => !outdated.includes(c))
-      .map((c) => ({
-        side: c.side === "old" ? "deletions" : "additions",
-        lineNumber: c.line as number,
-        metadata: { comment: c },
-      }));
-    if (draft && !draftOutdated) list.push({ side: draft.side === "old" ? "deletions" : "additions", lineNumber: draft.line, metadata: { comment: null } });
-    return list;
-  }, [comments, outdated, draft, draftOutdated]);
+  const { outdated, draftOutdated, placed, annotations } = useAnnotations(chunk, comments, notes, draft);
 
   // What is typed belongs to the draft's lines rather than to its composer, so
   // the composer can move out of the code without losing it. A draft on other
@@ -437,6 +480,11 @@ function FileBlock({
 
   return (
     <>
+      {notes
+        .filter((note) => !placed.includes(note))
+        .map((note) => (
+          <div key={note.id}>{note.content}</div>
+        ))}
       {outdated.map((comment) => (
         <CommentAnnotation key={comment.id} comment={comment} state={commentState?.(comment.id)} onRemove={() => onRemoveComment?.(comment.id)} outdated />
       ))}
@@ -446,7 +494,8 @@ function FileBlock({
         lineAnnotations={annotations}
         selectedLines={selectsRanges ? (dragging ?? (draftOutdated ? null : draftSelection(draft))) : undefined}
         renderAnnotation={(a) => {
-          const comment = a.metadata.comment;
+          const { comment, note } = a.metadata;
+          if (note) return note.content;
           return comment === null ? composer : <CommentAnnotation comment={comment} state={commentState?.(comment.id)} onRemove={() => onRemoveComment?.(comment.id)} />;
         }}
         options={options}

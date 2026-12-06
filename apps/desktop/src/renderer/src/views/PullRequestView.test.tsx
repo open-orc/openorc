@@ -2,15 +2,23 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import type { PullRequestActivity, PullRequestDetail, RpcMethod, RpcParams, RpcResults } from "@openorc/protocol";
-import type { CommentDraft, CommentLocation } from "../components/DiffView";
+import type { PullRequestActivity, PullRequestDetail, PullRequestThread, PullRequestThreads, RpcMethod, RpcParams, RpcResults } from "@openorc/protocol";
+import type { CommentDraft, CommentLocation, DiffNote } from "../components/DiffView";
 import { core } from "../lib/rpc";
 import { invalidateTags, queryClient } from "../lib/client";
 import { PullRequestView } from "./PullRequestView";
 
 /** The diff viewer's own rendering is covered elsewhere; this test drives the comment it asks for. */
 const viewer = vi.hoisted(() => ({
-  props: null as null | { patch: string; lead?: ReactNode; draft: CommentDraft | null; onRequestComment?: (location: CommentLocation) => void; onSubmitDraft?: (body: string) => void },
+  props: null as null | {
+    patch: string;
+    lead?: ReactNode;
+    notes?: DiffNote[];
+    arrive?: "folded" | "open";
+    draft: CommentDraft | null;
+    onRequestComment?: (location: CommentLocation) => void;
+    onSubmitDraft?: (body: string) => void;
+  },
 }));
 vi.mock("../components/DiffView", () => ({
   DiffView: (props: NonNullable<typeof viewer.props>) => {
@@ -47,10 +55,25 @@ const pull = {
   labels: [],
 } as unknown as PullRequestDetail;
 const activity: PullRequestActivity = { commits: [], comments: [], reviews: [], reviewers: [], checks: [], mergeable: true, assignees: [], milestone: null, faces: {}, merged: null };
+const conversation = (id: string, where: Partial<PullRequestThread>): PullRequestThread => ({
+  id,
+  path: "app.ts",
+  line: 1,
+  side: "new",
+  startLine: null,
+  startSide: null,
+  originalLine: 1,
+  outdated: false,
+  resolved: false,
+  comments: [{ id: `${id}-first`, author: "rini", body: `Said in ${id}.`, createdAt: 0, url: `https://github.com/acme/app/pull/7#${id}` }],
+  ...where,
+});
 
 let head: string;
+let threads: PullRequestThreads;
 beforeEach(() => {
   head = "a";
+  threads = { threads: [], faces: {} };
   viewer.props = null;
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
@@ -58,6 +81,7 @@ beforeEach(() => {
     if (method === "pulls.get") return pull as RpcResults[M];
     if (method === "pulls.diff") return { patch: patchAt(head), headSha: commit(head) } as RpcResults[M];
     if (method === "pulls.activity") return activity as RpcResults[M];
+    if (method === "pulls.threads") return threads as RpcResults[M];
     if (method === "pulls.review.get" || method === "projects.get") return null as RpcResults[M];
     return [] as unknown as RpcResults[M];
   });
@@ -101,6 +125,7 @@ it("reviews a pull request of a project only the cloud has as any other: its dif
     if (method === "pulls.get") return pull as RpcResults[M];
     if (method === "pulls.diff") return { patch: patchAt("a"), headSha: commit("a") } as RpcResults[M];
     if (method === "pulls.activity") return activity as RpcResults[M];
+    if (method === "pulls.threads") return threads as RpcResults[M];
     if (method === "projects.get") return { id: "cloud-project", name: "openorc-cloud-test", rootPath: "", gitRemote: "https://github.com/acme/app" } as RpcResults[M];
     if (method === "pulls.review.get") return null as RpcResults[M];
     return [] as unknown as RpcResults[M];
@@ -120,6 +145,7 @@ it("heads a merged pull request with its state's mark and leaves out the review 
     if (method === "pulls.get") return { ...pull, state: "merged", isDraft: false, reviewDecision: "changes_requested" };
     if (method === "pulls.diff") return { patch: patchAt(head), headSha: commit(head) };
     if (method === "pulls.activity") return activity;
+    if (method === "pulls.threads") return threads;
     if (method === "pulls.review.get" || method === "projects.get") return null;
     return [];
   }) as typeof core.call);
@@ -131,4 +157,25 @@ it("heads a merged pull request with its state's mark and leaves out the review 
   await screen.findByText("Merged");
   expect(container.querySelector(".pull-glyph-merged")).not.toBeNull();
   expect(screen.queryByText("Changes requested")).toBeNull();
+});
+
+it("opens every file and hands GitHub's conversations to the changes: under their line, over the file once outdated, and listed apart when the file is no longer changed", async () => {
+  threads = { threads: [conversation("current", { line: 1 }), conversation("stale", { outdated: true, line: null }), conversation("gone", { path: "removed.ts" })], faces: {} };
+  render(
+    <QueryClientProvider client={queryClient}>
+      <PullRequestView projectId="project" number={7} />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId("diff");
+  await waitFor(() => expect(viewer.props!.notes).toHaveLength(3));
+  expect(viewer.props!.arrive).toBe("open");
+  expect(viewer.props!.notes!.map(({ id, path, line, side }) => ({ id, path, line, side }))).toEqual([
+    { id: "current", path: "app.ts", line: 1, side: "new" },
+    { id: "stale", path: "app.ts", line: null, side: "new" },
+    { id: "gone", path: "removed.ts", line: 1, side: "new" },
+  ]);
+  // The one on a file the changes leave out is read above them, under its file's name.
+  const apart = screen.getByText("removed.ts").closest(".pull-thread")!;
+  expect(apart.textContent).toContain("Said in gone.");
+  expect(screen.queryByText("Said in current.")).toBeNull();
 });

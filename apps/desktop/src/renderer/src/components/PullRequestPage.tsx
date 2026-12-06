@@ -1,9 +1,10 @@
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
-import type { PullRequestDetail, PullRequestReview } from "@openorc/protocol";
-import type { CommentDraft } from "./DiffView";
+import { patchFiles, type PullRequestDetail, type PullRequestReview, type PullRequestThreads } from "@openorc/protocol";
+import type { CommentDraft, DiffNote } from "./DiffView";
 import { ExternalLink, RefreshCw } from "./icons";
 import { PullRequestOverview } from "./PullRequestOverview";
 import { PullRequestReviewBar } from "./PullRequestReviewBar";
+import { PullRequestThreadNote } from "./PullRequestThreadNote";
 import { ThreadMedia } from "./ThreadImages";
 import { Button, Empty, IconButton, Tooltip } from "./ui";
 import { invalidateTags, useRpc, useRpcMutation } from "../lib/client";
@@ -33,14 +34,36 @@ function FilesNote({ diff }: { diff: Diff }) {
   return diff.data.patch.trim() ? null : <p className="pull-files-note text-ink-4">This pull request changes no files.</p>;
 }
 
+const NO_THREADS: PullRequestThreads = { threads: [], faces: {} };
+
+/**
+ * The conversations already on GitHub, each where the changes show it: under its line, or over its file's code once
+ * its lines have changed. Those on files the pull request no longer changes are left for the page to list.
+ */
+function useConversations(projectId: string, number: number, patch: string | undefined) {
+  const { threads, faces: theirs } = useRpc("pulls.threads", { projectId, number }).data ?? NO_THREADS;
+  // Someone who answers may be pictured only among the pull request's own people.
+  const known = useRpc("pulls.activity", { projectId, number }).data?.faces;
+  return useMemo(() => {
+    const faces = { ...known, ...theirs };
+    const changed = new Set(patch === undefined ? [] : patchFiles(patch).map((file) => file.path));
+    const note = (thread: PullRequestThreads["threads"][number], named: boolean) => <PullRequestThreadNote projectId={projectId} thread={thread} faces={faces} named={named} />;
+    const notes: DiffNote[] = threads.map((thread) => ({ id: thread.id, path: thread.path, line: thread.outdated ? null : thread.line, side: thread.side, content: note(thread, false) }));
+    // Until the changes are here there is no telling which files they leave out.
+    const elsewhere = patch === undefined ? [] : threads.filter((thread) => !changed.has(thread.path));
+    return { notes, elsewhere: elsewhere.map((thread) => ({ id: thread.id, content: note(thread, true) })) };
+  }, [threads, theirs, known, patch, projectId]);
+}
+
 /**
  * What scrolls as a whole: the pull request's heading, description, activity and standing, then its files with the
- * draft review's comments on them. A comment is on the commit whose diff it was started on, even when the diff
- * refreshes to newer commits while it is being written.
+ * draft review's comments and GitHub's own conversations on them. A comment is on the commit whose diff it was
+ * started on, even when the diff refreshes to newer commits while it is being written.
  */
 function PullRequestSheet({ projectId, pull, review }: { projectId: string; pull: PullRequestDetail; review: PullRequestReview | null }) {
   const key = { projectId, number: pull.number };
   const diff = useRpc("pulls.diff", key);
+  const { notes, elsewhere } = useConversations(projectId, pull.number, diff.data?.patch);
   const models = useModelCatalog();
   const orclings = useOrclings();
   const addComment = useRpcMutation("pulls.review.comment");
@@ -61,6 +84,14 @@ function PullRequestSheet({ projectId, pull, review }: { projectId: string; pull
   const lead: ReactNode = (
     <div className="pull-lead">
       <PullRequestOverview projectId={projectId} pull={pull} review={review} onShowFiles={() => files.current?.scrollIntoView({ block: "start", behavior: "smooth" })} />
+      {elsewhere.length > 0 ? (
+        <section className="pull-section" aria-label="Conversations on files no longer changed">
+          <h2 className="pull-section-name">On files no longer changed</h2>
+          {elsewhere.map((thread) => (
+            <div key={thread.id}>{thread.content}</div>
+          ))}
+        </section>
+      ) : null}
       <h2 ref={files} className="pull-files-name">
         Files changed <span className="text-ink-4 tabular">{pull.changedFiles}</span>
       </h2>
@@ -75,6 +106,8 @@ function PullRequestSheet({ projectId, pull, review }: { projectId: string; pull
             patch={diff.data?.patch ?? ""}
             lead={lead}
             comments={comments}
+            notes={notes}
+            arrive="open"
             commentRanges
             draft={draft?.location ?? null}
             onRequestComment={headSha ? (location) => setDraft({ location, commitId: headSha }) : undefined}

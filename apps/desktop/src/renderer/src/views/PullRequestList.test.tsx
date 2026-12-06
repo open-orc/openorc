@@ -449,3 +449,24 @@ it("lists the pull requests of an organization's project that lives only in the 
     spaceNavigation.setState(before, true);
   }
 });
+
+it("starts reading a pull request's page once the pointer rests on its row, and not for a row only passed over", async () => {
+  const answer = vi.mocked(core.call).getMockImplementation()!;
+  const page = ["pulls.get", "pulls.activity", "pulls.threads", "pulls.diff"];
+  vi.mocked(core.call).mockImplementation(async (method, params) => (page.includes(method) ? (null as never) : answer(method, params)));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <PullRequestList />
+    </QueryClientProvider>,
+  );
+  const passed = await screen.findByRole("button", { name: /Create the welcome flow/ });
+  const rested = screen.getByRole("button", { name: /Polish the picker/ });
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  fireEvent.pointerEnter(passed);
+  fireEvent.pointerLeave(passed);
+  fireEvent.pointerEnter(rested);
+  vi.advanceTimersByTime(200);
+  for (const read of page) expect(vi.mocked(core.call)).toHaveBeenCalledWith(read, { projectId: "studio", number: 2 });
+  expect(vi.mocked(core.call)).not.toHaveBeenCalledWith("pulls.get", { projectId: "studio", number: 1 });
+});

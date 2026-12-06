@@ -8,7 +8,7 @@ import { docHref } from "../../data/docs";
 <DocsLayout slug="pull-requests">
   <section aria-labelledby="open">
     <h2 id="open">Open pull requests</h2>
-    <p><strong>Pull requests</strong> lists your projects' pull requests on GitHub and lets you review them without leaving OpenOrc. It reads everything through your own GitHub CLI, <code>gh</code>. Your review stays a draft in OpenOrc, and nothing reaches GitHub until you submit it.</p>
+    <p><strong>Pull requests</strong> lists your projects' pull requests on GitHub and lets you review them without leaving OpenOrc. It reads GitHub with the sign-in of your own GitHub CLI, <code>gh</code>. Your review stays a draft in OpenOrc, and nothing reaches GitHub until you submit it.</p>
     <p>Click <strong>Pull requests</strong> in the sidebar.</p>
   </section>
 
@@ -55,7 +55,8 @@ import { docHref } from "../../data/docs";
     <p>Pictures and videos attached on GitHub show in the description and in comments. Click a picture to see it full size, and play a video where it stands. OpenOrc loads them through your <code>gh</code> sign-in, so a private repository's attachments show too. A picture hosted anywhere else stays a link, so reading a pull request never calls an address its author chose.</p>
     <p><strong>Activity</strong> has a line for each thing that happened, oldest first: commits pushed, comments, reviews, and the merge. Choose a line to read the comment or review, or to list its commits.</p>
     <p>Beside the description, <strong>Checks</strong> says how the newest commit's checks stand and opens to each one, and it opens by itself while a check has failed or still runs. It also says when the branch conflicts with the one it merges into. Below are the <strong>Reviewers</strong> with what each decided, then the assignees, labels and milestone when the pull request has them. In a narrow window, and in the side panel, these move above the description.</p>
-    <p><strong>Files changed</strong> is the diff as GitHub shows it. <strong>Open on GitHub</strong> opens the pull request in your browser, and <strong>Refresh</strong> loads it again.</p>
+    <p><strong>Files changed</strong> is the diff as GitHub shows it, with every file open. Click a file's name to fold it. <strong>Open on GitHub</strong> opens the pull request in your browser, and <strong>Refresh</strong> loads it again.</p>
+    <p>Conversations already on GitHub show under the lines they are about, with every reply. One that is resolved folds to its first words where it stands, and one about lines that have changed since folds above its file's code; click either to read the rest. Conversations on files the pull request no longer changes are listed before the files, under <strong>On files no longer changed</strong>. To answer a conversation, open it on GitHub from its corner.</p>
   </section>
 
   <section aria-labelledby="draft">

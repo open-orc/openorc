@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Project, PullRequestLabel, PullRequestNarrowing, PullRequestReview, PullRequestStateFilter, PullRequestSummary, ThreadSummary } from "@openorc/protocol";
 import { tagsFor, relativeTime } from "@openorc/client";
@@ -12,7 +12,7 @@ import { Button, Empty, IconButton, StatusDot } from "./ui";
 import { cn } from "../lib/cn";
 import { orclingById, useOrclings } from "../lib/orclings";
 import { formatCount } from "../lib/project-activity";
-import { draftAuthor, matchesPullRequest, pullRequestTone, pullRequestToneLabel, pullRow, type PullRow } from "../lib/pull-requests";
+import { draftAuthor, matchesPullRequest, pullRequestTone, pullRequestToneLabel, pullRow, readPullRequestAhead, type PullRow } from "../lib/pull-requests";
 import { openThread } from "../lib/router";
 import { core } from "../lib/rpc";
 import { useSpaceRpc as useRpc } from "../lib/space-queries";
@@ -62,18 +62,37 @@ function PullMoveCell({ row, onOpen }: { row: PullRow; onOpen: () => void }) {
   );
 }
 
+/** How long the pointer rests on a row before its pull request is read ahead: one passed over on the way down a list is not. */
+const REST_MS = 80;
+
+/** What a row listens for to have `read` under way by the time it is opened: the pointer resting on it, or the keyboard reaching it. */
+function useReadAhead(read: () => void) {
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const leave = () => clearTimeout(resting.current);
+  useEffect(() => leave, []);
+  return {
+    onPointerEnter: () => {
+      leave();
+      resting.current = setTimeout(read, REST_MS);
+    },
+    onPointerLeave: leave,
+    onFocus: read,
+  };
+}
+
 /**
  * One pull request on two lines: its state's glyph and title, over its number, author, branches and labels. Beside them,
  * each in a column the whole list shares, where it stands with the person as a dot and a word, its size, comments and
  * age, then the person's next move when it is theirs. Its link's actions take the age's place on hover.
  */
-function PullRequestRow({ pull, row, tab, onOpen }: { pull: PullRequestSummary; row: PullRow; tab: PullRequestStateFilter; onOpen: () => void }) {
+function PullRequestRow({ pull, row, tab, onOpen, onAhead }: { pull: PullRequestSummary; row: PullRow; tab: PullRequestStateFilter; onOpen: () => void; onAhead: () => void }) {
+  const ahead = useReadAhead(onAhead);
   const tone = pullRequestTone(pull);
   const status = row.status.kind === "reviewing" ? `${row.status.who} is reviewing` : row.status.word;
   const comments = `${pull.comments} ${pull.comments === 1 ? "comment" : "comments"}`;
   return (
     <div className="pull-row-item">
-      <button type="button" onClick={onOpen} className="pull-row" aria-label={`${pull.title}, #${pull.number}, ${status}, ${comments}`}>
+      <button type="button" onClick={onOpen} {...ahead} className="pull-row" aria-label={`${pull.title}, #${pull.number}, ${status}, ${comments}`}>
         <span className="pull-row-mark" data-tip={pullRequestToneLabel[tone]}>
           <PullStateGlyph state={tone} size={15} />
         </span>
@@ -217,7 +236,9 @@ function ProjectSection({ entry, query, tab, named, onOpen }: { entry: ProjectPu
   const id = useId();
   const [collapsed, setCollapsed] = useState(false);
   const rows = (entry.rows ?? []).filter(({ pull }) => matchesPullRequest(pull, query));
-  let body: ReactNode = rows.map(({ pull, row }) => <PullRequestRow key={pull.number} pull={pull} row={row} tab={tab} onOpen={() => onOpen(entry.project.id, pull.number)} />);
+  let body: ReactNode = rows.map(({ pull, row }) => (
+    <PullRequestRow key={pull.number} pull={pull} row={row} tab={tab} onOpen={() => onOpen(entry.project.id, pull.number)} onAhead={() => readPullRequestAhead(entry.project.id, pull.number)} />
+  ));
   if (entry.error) {
     body = (
       <p className="pull-group-note">

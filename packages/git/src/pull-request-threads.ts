@@ -38,15 +38,26 @@ export const THREAD_LISTS: PagedLists<RawThreads> = { threads: (pull) => pull.re
 
 const side = (github: string): PullRequestSide => (github === "LEFT" ? "old" : "new");
 
+/**
+ * Where a conversation about several lines begins, or null for one about a single line. GitHub moves each end of a
+ * range by itself as commits land, so a range can come back ending where it starts, or before: that reads as its last line.
+ */
+function rangeStart(raw: RawThread): { line: number; side: PullRequestSide } | null {
+  if (raw.line === null || raw.startLine === null || !raw.startDiffSide) return null;
+  if (raw.startDiffSide === raw.diffSide && raw.startLine >= raw.line) return null;
+  return { line: raw.startLine, side: side(raw.startDiffSide) };
+}
+
 /** One conversation in the app's own terms. What its reader has written on GitHub and not yet posted is left out. */
 function thread(raw: RawThread): PullRequestThread {
+  const start = rangeStart(raw);
   return {
     id: raw.id,
     path: raw.path,
     line: raw.line,
     side: side(raw.diffSide),
-    startLine: raw.startLine,
-    startSide: raw.startLine !== null && raw.startDiffSide ? side(raw.startDiffSide) : null,
+    startLine: start?.line ?? null,
+    startSide: start?.side ?? null,
     originalLine: raw.originalLine,
     outdated: raw.isOutdated,
     resolved: raw.isResolved,
