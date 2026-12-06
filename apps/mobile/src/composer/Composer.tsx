@@ -2,11 +2,14 @@ import { composerActivity, conversationPlaceholder, type ClientState } from "@op
 import type { QueuedMessage, ThreadSummary } from "@openorc/protocol";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { FootFade } from "../ui/ScrollFade";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDictation } from "../dictation/phone-dictation";
 import { useDictatedSend } from "../dictation/use-composer-dictation";
-import { Square } from "../generated/icons";
+import { ConversationTabs } from "../home/ConversationTabs";
+import { useSplit } from "../layout";
+import { Queue, Square } from "../generated/icons";
 import { SessionRecovery } from "../thread/SessionRecovery";
 import { cn } from "../ui/cn";
 import { Measure } from "../ui/pane";
@@ -59,6 +62,45 @@ function ComposerNotice({ failure, dim }: { failure: string | null | undefined; 
   ) : null;
 }
 
+function promptPlaceholder(to: string | undefined, phone: boolean, input: Pick<ComposerInput, "working" | "canSteer">, settings: Settings, thread: ThreadSummary) {
+  if (to) return `Message ${to}`;
+  if (phone && !input.working) return "Message OpenOrc";
+  return conversationPlaceholder({ firstTaskRun: false, working: input.working, canSteer: input.canSteer, agent: settings.choice?.agent ?? thread.agent });
+}
+
+function SecondaryActions({ composer, companion, threadId }: { composer: ReturnType<typeof useComposer>; companion: boolean; threadId: string }) {
+  const { controls } = composer;
+  const dictating = useDictation((state) => state.take?.owner === threadId);
+  return (
+    <>
+      {controls.stop ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Stop"
+          disabled={composer.stopping}
+          onPress={composer.stop}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
+          className="h-control-sm w-7 items-center justify-center rounded-full active:bg-surface-2"
+        >
+          <Square size={14} className="text-ink-4" />
+        </Pressable>
+      ) : null}
+      {controls.queue && !companion && !dictating ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Queue"
+          disabled={!controls.canSend}
+          onPress={composer.queue}
+          hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          className="h-control-sm w-7 items-center justify-center rounded-full active:bg-surface-2"
+        >
+          <Queue size={16} className={cn("text-ink-2", !controls.canSend && "text-ink-4")} />
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The thread's composer, pinned above the keyboard: queued messages above it, then one r20 plane with the prompt and a
  * bar of attach, model and mode on the left, and activity, Queue, Stop and the send pill on the right. What a send does
@@ -66,68 +108,53 @@ function ComposerNotice({ failure, dim }: { failure: string | null | undefined; 
  */
 export function Composer({ thread, queued, settings, generatingImage, onLayout, to, handle, ...input }: ComposerProps) {
   const insets = useSafeAreaInsets();
+  const phone = !useSplit();
   const notes = useComposerNotes(thread);
   const composer = useComposer({ ...input, threadId: thread.id, notes });
+  const send = useDictatedSend(thread.id, composer.primary);
+  const { primary, primaryEnabled } = composer.controls;
   useImperativeHandle(handle, () => ({ tag: composer.tag, quote: composer.quote }), [composer.tag, composer.quote]);
   const [typing, setTyping] = useState(false);
-  const { controls } = composer;
   const activity = composerActivity({ stopping: composer.stopping, submitting: composer.sending, generatingImage });
   const failure = composer.error ?? settings.error?.message ?? settings.permissionError;
-  // A send asked for while dictating waits for the last words. Stop is the run's, and goes at once. The other way to
-  // send steps aside meanwhile, so the recording has the bar.
-  const send = useDictatedSend(thread.id, composer.primary);
-  const dictating = useDictation((state) => state.take?.owner === thread.id);
+  const restingPhone = phone && !typing;
   return (
     <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
-      <View onLayout={onLayout} className="bg-bg pt-2" style={{ paddingBottom: insets.bottom + 8 }}>
-        <Measure className="gap-2 px-3">
+      <View onLayout={onLayout} className={cn("pt-2", !restingPhone && "bg-bg")} style={{ paddingBottom: insets.bottom + 8 }}>
+        {restingPhone ? <FootFade /> : null}
+        <Measure className={cn("gap-2", restingPhone ? "px-6" : "px-3")}>
           <ThreadQueue thread={thread} queued={queued} canSteer={input.canSteer} typing={typing} onSent={input.onSent} />
           {typing || input.working ? null : <SessionRecovery thread={thread} request={input.request} disabled={input.disabledReason !== null} onSent={input.onSent} />}
           <HandoffCard thread={thread} draft={composer.draft.text} onTag={composer.stage} />
           <ComposerNotice failure={failure} dim={composer.dimReason} />
           <ComposerPlane
+            surface={phone ? "phone" : "plane"}
+            canStop={primary === "stop"}
+            activity={activity}
+            primaryAction={<SendButton state={primary} disabled={!primaryEnabled} onPress={primary === "stop" ? composer.primary : send} onDimPress={composer.explainDim} />}
             composerId={thread.id}
             skillScope={{ kind: "thread", id: thread.id }}
             settings={settings}
             draft={composer.draft}
             uploading={composer.uploading}
-            onFocusChange={setTyping}
-            placeholder={to ? `Message ${to}…` : conversationPlaceholder({ firstTaskRun: false, working: input.working, canSteer: input.canSteer, agent: settings.choice?.agent ?? thread.agent })}
+            onEditingChange={setTyping}
+            placeholder={promptPlaceholder(to, phone, input, settings, thread)}
             onText={composer.setText}
             onRemoveImage={composer.removeImage}
             onAttach={composer.chooseImages}
             attachDimmed={composer.attachDimmed}
             chips={!to}
             tagging={notes && { threadId: notes.threadId, viewerId: notes.viewerId, onPick: composer.pickTag }}
-            quoting={{ onNote: composer.noteQuote, onRemove: composer.removeQuote, onFocusChange: setTyping }}
+            quoting={{ onNote: composer.noteQuote, onRemove: composer.removeQuote }}
           >
-            {activity ? <Text className="text-sm text-ink-4">{activity}</Text> : null}
-            {controls.stop ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Stop"
-                disabled={composer.stopping}
-                onPress={composer.stop}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
-                className="h-control-sm w-7 items-center justify-center rounded-full active:bg-surface-2"
-              >
-                <Square size={14} className="text-ink-4" />
-              </Pressable>
-            ) : null}
-            {controls.queue && !to && !dictating ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={!controls.canSend}
-                onPress={composer.queue}
-                hitSlop={{ top: 8, bottom: 8 }}
-                className="h-control-sm justify-center rounded-full px-2.5 active:bg-surface-2"
-              >
-                <Text className={cn("text-sm text-ink-2", !controls.canSend && "text-ink-4")}>Queue</Text>
-              </Pressable>
-            ) : null}
-            <SendButton state={controls.primary} disabled={!controls.primaryEnabled} onPress={controls.primary === "stop" ? composer.primary : send} onDimPress={composer.explainDim} />
+            <SecondaryActions composer={composer} companion={Boolean(to)} threadId={thread.id} />
           </ComposerPlane>
         </Measure>
+        {restingPhone ? (
+          <View className="mt-1">
+            <ConversationTabs companion={Boolean(to)} />
+          </View>
+        ) : null}
       </View>
     </KeyboardStickyView>
   );

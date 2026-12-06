@@ -2,7 +2,7 @@ import { newThreadChoice, type ModelChoice } from "@openorc/client";
 import { defaultOrclingLook, defaultOrclingPermission, isHarnessId, type ModelExecutionSettings, type OrclingLook, type OrclingLookPart, type OrclingPermission } from "@openorc/protocol";
 import { router, Stack } from "expo-router";
 import { useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { Alert, View } from "react-native";
 import { useRpc, useRpcMutation } from "../client";
 import { SheetPill } from "../changes/SheetParts";
 import { useShareSettings } from "../composer/settings-bridge";
@@ -10,7 +10,7 @@ import { Pencil } from "../generated/icons";
 import { Card, Divider, rowClass } from "../settings/parts";
 import { haptic } from "../ui/haptics";
 import { SheetHeader } from "../ui/SheetHeader";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { LookColors, Options, PartTabs } from "./LookPicker";
 import { NAME_MAX, nameProblem } from "./orcling-edit";
 import { OrclingMotion, seedOf } from "./OrclingMotion";
@@ -76,7 +76,7 @@ function Identity({
               accessibilityLabel="Name"
               autoCorrect={false}
               returnKeyType="done"
-              className="flex-1 p-0 font-sans text-md text-ink"
+              className="flex-1 p-0 text-md text-ink"
             />
           </View>
         </View>

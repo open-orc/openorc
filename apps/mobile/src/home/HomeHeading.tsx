@@ -196,7 +196,7 @@ export function NoResolved({ pending, motion }: { pending: boolean; motion: RowM
   return (
     <Moving motion={motion}>
       <View className="mx-3 h-9 justify-center" style={{ paddingLeft: TITLE_PAD }}>
-        <Text className="text-detail text-ink-4">{pending ? "Loading threads…" : "No resolved threads."}</Text>
+        <Text className="text-detail text-ink-4">{pending ? "Loading…" : "No resolved threads."}</Text>
       </View>
     </Moving>
   );

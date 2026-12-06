@@ -95,10 +95,11 @@ function FactSlots({ thread, cloudLabel }: { thread: ThreadSummary; cloudLabel: 
  * disclosure stands there. When it last moved, where it works and what it is doing are in its label and its menu.
  */
 function RootLine({ thread, lead, working, cloudLabel }: { thread: ThreadSummary; lead: RowLead; working: boolean; cloudLabel: boolean }) {
+  const split = useSplit();
   return (
     <View className="flex-row items-center" style={{ gap: ROOT_GAP }}>
       <RowStatus thread={thread} lead={lead} className="w-5" />
-      <SweepText text={thread.title} className="flex-1 text-xl text-ink" sweeping={working} />
+      <SweepText text={thread.title} className={split ? "flex-1 text-xl text-ink" : "flex-1 text-lg text-ink"} sweeping={working} />
       <FactSlots thread={thread} cloudLabel={cloudLabel} />
     </View>
   );
