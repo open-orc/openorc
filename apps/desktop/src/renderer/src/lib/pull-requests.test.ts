@@ -81,7 +81,9 @@ describe("pullRow", () => {
   const open = { state: "open" as const, isDraft: false, reviewDecision: null };
   it("says a state nobody waits on in quiet words, with no move", () => {
     expect(pullRow({ ...open, reviewDecision: "approved" }, none)).toEqual({ status: { kind: "word", word: "Approved", tone: "ok" }, move: null, yourMove: false });
-    expect(pullRow({ ...open, isDraft: true }, none).status).toEqual({ kind: "word", word: "Draft", tone: "muted" });
+    // A word that only names the state says which, so a tab that lists that state can leave it out.
+    expect(pullRow({ ...open, isDraft: true }, none).status).toEqual({ kind: "word", word: "Draft", tone: "muted", state: "draft" });
+    expect(pullRow(open, none).status).toEqual({ kind: "word", word: "Open", tone: "muted", state: "open" });
     expect(pullRow({ ...open, state: "merged" }, { ...none, askedOfYou: true })).toMatchObject({ status: { word: "Merged" }, move: null });
   });
   it("puts a reviewer at work before any move, and a draft waiting here before the review GitHub asks for", () => {
