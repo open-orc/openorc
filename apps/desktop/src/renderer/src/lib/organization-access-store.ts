@@ -1,17 +1,18 @@
 import type { OrganizationAccess, Space, SpacesStatus } from "@openorc/protocol";
 import { organizationAccessAt } from "@openorc/client";
 
-export interface OrganizationGateSnapshot {
+type AccessCheck = "loading" | "unavailable";
+
+export type OrganizationGateSnapshot = {
   identity: string | null;
-  ready: boolean;
   spaces: readonly Space[];
   access: OrganizationAccess | undefined;
   generation: number;
   error: string | null;
-}
+} & ({ ready: true } | { ready: false; blocked: AccessCheck });
 export interface OrganizationContentState {
   allowed: boolean;
-  blocked: "loading" | "membership" | "unknown" | "frozen" | null;
+  blocked: AccessCheck | "membership" | "unknown" | "frozen" | null;
   space: Space | null;
   access: OrganizationAccess | undefined;
   identity: string | null;
@@ -30,7 +31,7 @@ export interface OrganizationAccessStoreDeps {
 }
 
 export class OrganizationAccessStore {
-  #snapshot: OrganizationGateSnapshot = { identity: null, ready: false, spaces: [], access: undefined, generation: 0, error: null };
+  #snapshot: OrganizationGateSnapshot = { identity: null, ready: false, blocked: "loading", spaces: [], access: undefined, generation: 0, error: null };
   readonly #listeners = new Set<() => void>();
   readonly #protected = new Set<(change: OrganizationProtectionChange) => void>();
   #read = 0;
@@ -88,6 +89,7 @@ export class OrganizationAccessStore {
     const reading = ++this.#read;
     const fence = this.#fence;
     const started = this.deps.now();
+    if (!this.#snapshot.ready) this.#publish({ ...this.#snapshot, blocked: "loading", error: null });
     try {
       const status = await this.deps.read();
       if (this.#disposed || reading !== this.#read || fence !== this.#fence) return;
@@ -104,7 +106,7 @@ export class OrganizationAccessStore {
       return;
     }
     if (status.state !== "ready") {
-      this.reset();
+      this.reset("unavailable");
       return;
     }
     if (!this.#snapshot.ready && status.heardAt < started) {
@@ -172,16 +174,16 @@ export class OrganizationAccessStore {
   suspend(): void {
     ++this.#read;
     ++this.#fence;
-    this.#publish({ ...this.#snapshot, ready: false });
+    this.#publish({ ...this.#snapshot, ready: false, blocked: "loading" });
   }
 
-  reset(): void {
+  reset(blocked: AccessCheck = "loading"): void {
     ++this.#read;
     ++this.#fence;
     this.#heardAt = 0;
     this.#closedAt = 0;
     this.#accountId = null;
-    this.#publish({ identity: null, ready: false, spaces: [], access: undefined, generation: this.#snapshot.generation, error: null });
+    this.#publish({ identity: null, ready: false, blocked, spaces: [], access: undefined, generation: this.#snapshot.generation, error: null });
   }
 
   dispose(): void {
@@ -203,7 +205,7 @@ export function organizationContentState(snapshot: OrganizationGateSnapshot, spa
   const space = snapshot.spaces.find((space) => space.id === spaceId) ?? null;
   let blocked: OrganizationContentState["blocked"] = null;
   if (spaceId !== null && space?.kind !== "personal") {
-    if (!snapshot.ready) blocked = "loading";
+    if (!snapshot.ready) blocked = snapshot.error === null ? snapshot.blocked : "unknown";
     else if (!space) blocked = "membership";
     else if (!snapshot.access) blocked = "unknown";
     else if (snapshot.access.state === "frozen") blocked = "frozen";

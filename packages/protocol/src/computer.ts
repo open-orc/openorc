@@ -66,6 +66,8 @@ export type ComputerCommand = z.infer<typeof ComputerCommand>;
 export interface ComputerResult {
   /** What the agent reads: controls as lines, each step's outcome, and what changed. */
   text: string;
+  /** A step failed. The text still includes the report for the entire command. */
+  isError?: boolean;
   screenshot?: { data: string; mimeType: string };
 }
 

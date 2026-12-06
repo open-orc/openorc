@@ -97,7 +97,7 @@ function WindowAppearanceSettings({ report }: { report: Report }) {
       <Toggle
         label="Transparent sidebar"
         hint="Show the desktop through the left sidebar with a soft blur. This choice is saved for the current palette."
-        checked={transparent}
+        checked={supported && transparent}
         disabled={!supported}
         onChange={(value) => report(setTransparent(value))}
       />

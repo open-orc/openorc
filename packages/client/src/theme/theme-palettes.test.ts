@@ -45,6 +45,7 @@ describe("themePresets", () => {
       "--prose-ink": "#dededc",
       "--accent": "#ffffff",
       "--accent-fg": "#060606",
+      "--accent-soft": "#282828",
       "--working-ink": "var(--accent)",
     });
     for (const mode of ["light", "dark"] as const) {

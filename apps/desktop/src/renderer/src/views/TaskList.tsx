@@ -32,7 +32,7 @@ const views: readonly { value: TasksView; label: string }[] = [
 /** Said above this computer's tasks when the cloud's did not arrive beside them. */
 function CloudTasksNotice({ board, retry }: { board: boolean; retry: () => void }) {
   return (
-    <p role="alert" className={cn("text-bad", board ? "task-board-notice" : "shrink-0 px-3 pb-3 text-sm")}>
+    <p role="alert" className={cn("shrink-0 text-sm text-bad", board ? "px-6 pt-3" : "px-3 pb-3")}>
       Cloud tasks couldn’t load. <TextButton onClick={retry}>Try again</TextButton>
     </p>
   );
@@ -53,14 +53,22 @@ type ShownTasks = {
   rowKey: string | null;
 };
 
-function taskListBody({ error, loading, cloudFailed, retry, ...content }: ShownTasks & { error: Error | null; loading: boolean; cloudFailed: boolean; retry: () => void }): ReactNode {
+function taskListBody({
+  error,
+  loading,
+  cloudLoading,
+  cloudFailed,
+  retry,
+  ...content
+}: ShownTasks & { error: Error | null; loading: boolean; cloudLoading: boolean; cloudFailed: boolean; retry: () => void }): ReactNode {
   if (error)
     return (
       <Empty title="Tasks couldn’t load">
         <Button onClick={retry}>Try again</Button>
       </Empty>
     );
-  if (loading) return <div className="document-skeleton" aria-label="Loading tasks" />;
+  // A list with nothing in view says there are none only once the cloud's tasks have been read too.
+  if (loading || (cloudLoading && !content.board && content.list.length === 0)) return <div className="document-skeleton" aria-label="Loading tasks" />;
   return (
     <>
       {cloudFailed ? <CloudTasksNotice board={Boolean(content.board)} retry={retry} /> : null}
@@ -160,6 +168,7 @@ function TaskListContent({ onNewTask }: { onNewTask: () => void }) {
           {taskListBody({
             error: tasks.error,
             loading: tasks.isLoading,
+            cloudLoading: tasks.cloudLoading,
             cloudFailed: Boolean(tasks.cloudError),
             board: onBoard,
             list,
