@@ -1556,6 +1556,7 @@
 }
 .composer-effort-slider {
   position: relative;
+  container-type: inline-size;
   margin-top: 16px;
   height: var(--control-sm);
   border-radius: var(--radius-pill);
@@ -1565,11 +1566,12 @@
    round end wraps the knob. */
 .composer-effort-fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--effort-center) + var(--control-sm) / 2);
+  inset: 0;
+  --effort-fill-inset: calc(100% - var(--effort-center) - var(--control-sm) / 2);
+  clip-path: inset(0 var(--effort-fill-inset) 0 0 round var(--radius-pill));
   border-radius: var(--radius-pill);
   background: var(--accent);
-  transition: width var(--duration-leave) var(--ease-out);
+  transition: clip-path var(--duration-leave) var(--ease-out);
   pointer-events: none;
 }
 .composer-effort-slider[data-max] .composer-effort-fill {
