@@ -7,6 +7,7 @@ import { usePanelSessions } from "../lib/panel-tabs";
 import { queryClient } from "../lib/client";
 import { Panel } from "./Panel";
 import { ThreadTools } from "./ThreadTools";
+import { mountEditor, placeCaret } from "./composer-editor/testing";
 
 vi.mock("../lib/window", () => ({ useTrafficLights: () => false, useWindowsControls: () => false }));
 vi.mock("../panels/MemoryPanel", () => ({ MemoryPanel: () => <div>Project memory</div> }));
@@ -89,26 +90,37 @@ it("hides the panel when its last New tab page closes", () => {
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
 });
 
+function deferPanelCapture(pane: Element) {
+  const ready = Promise.withResolvers<void>();
+  const skipTransition = vi.fn(() => ready.reject(new DOMException("Transition was skipped", "AbortError")));
+  let update: StartViewTransitionOptions["update"];
+  const capture = vi.fn((options: StartViewTransitionOptions) => {
+    update = options.update;
+    return { ready: ready.promise, skipTransition };
+  });
+  Object.defineProperty(pane, "startViewTransition", { value: capture });
+  const finish = async () => {
+    expect(capture).toHaveBeenCalledOnce();
+    await act(async () => {
+      await update?.();
+      ready.resolve();
+    });
+  };
+  return { finish, skipTransition, rejectReady: ready.reject };
+}
+
 it("snapshots the last tab and its page before unmounting them, and releases the still on a quick reopen", async () => {
   const { container } = mount();
   fireEvent.click(screen.getByRole("button", { name: "Memory" }));
   const memory = await screen.findByText("Project memory");
   const pane = container.querySelector(".panel-pane")!;
-  const skipTransition = vi.fn();
-  let update: StartViewTransitionOptions["update"];
-  const capture = vi.fn((options: StartViewTransitionOptions) => {
-    expect(within(screen.getByRole("tablist")).getByRole("tab", { name: "Memory" })).toBeTruthy();
-    expect(pane.contains(memory)).toBe(true);
-    update = options.update;
-    return { skipTransition };
-  });
-  Object.defineProperty(pane, "startViewTransition", { value: capture });
-  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  const { finish, skipTransition } = deferPanelCapture(pane);
   const close = screen.getByRole("button", { name: "Close Memory" });
   fireEvent.click(close);
   fireEvent.click(close);
-  expect(capture).toHaveBeenCalledOnce();
-  await act(async () => update?.());
+  expect(screen.getByRole("tab", { name: "Memory" })).toBeTruthy();
+  expect(pane.contains(memory)).toBe(true);
+  await finish();
   expect(useLayout.getState().panelOpen).toBe(false);
   expect(memory.isConnected).toBe(false);
   expect(skipTransition).not.toHaveBeenCalled();
@@ -117,18 +129,65 @@ it("snapshots the last tab and its page before unmounting them, and releases the
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
 });
 
-it("returns focus to the owning thread’s panel toggle when Delete closes its last tab", () => {
+it("keeps focus in the message composer when it is clicked during the last tab's capture", async () => {
+  render(<ThreadTools threadId={thread.id} />);
+  const { field } = mountEditor({ value: "Draft" });
+  const { container } = mount();
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  const tab = screen.getByRole("tab");
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "Delete" });
+  fireEvent.click(field);
+  placeCaret(field, 5);
+  expect(document.activeElement).toBe(field);
+  await finish();
+  expect(useLayout.getState().panelOpen).toBe(false);
+  expect(document.activeElement).toBe(field);
+});
+
+it("skips the closing transition when a second tab arrives during capture", async () => {
+  const { container } = mount();
+  const { finish, skipTransition } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+  const memory = screen.getByRole("tab", { name: "Memory" });
+  memory.focus();
+  fireEvent.keyDown(memory, { key: "Delete" });
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  await finish();
+  expect(skipTransition).toHaveBeenCalledOnce();
+  expect(useLayout.getState().panelOpen).toBe(true);
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(screen.getByRole("tab", { name: "New tab", selected: true })).toBeTruthy();
+});
+
+it("reports an unexpected error preparing the closing transition", async () => {
+  const reportError = vi.fn();
+  vi.stubGlobal("reportError", reportError);
+  const { container } = mount();
+  const { finish, rejectReady } = deferPanelCapture(container.querySelector(".panel-pane")!);
+  fireEvent.click(screen.getByRole("button", { name: "Close New tab" }));
+  const error = new DOMException("Capture failed", "InvalidStateError");
+  rejectReady(error);
+  await finish();
+  expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
+});
+
+it.each(["tab", "body"])("returns focus from the %s to the owning thread’s panel toggle when Delete closes its last tab", async (focused) => {
   render(
     <>
       <ThreadTools threadId="other" />
       <ThreadTools threadId={thread.id} />
     </>,
   );
-  mount();
+  const { container } = mount();
+  const { finish } = deferPanelCapture(container.querySelector(".panel-pane")!);
   const owner = screen.getByRole("button", { name: "Hide panel", pressed: true });
   const tab = screen.getByRole("tab");
   tab.focus();
   fireEvent.keyDown(tab, { key: "Delete" });
+  if (focused === "body") tab.blur();
+  expect(document.activeElement).toBe(focused === "body" ? document.body : tab);
+  await finish();
   expect(useLayout.getState().panelOpen).toBe(false);
   expect(document.activeElement).toBe(owner);
   expect(owner.getAttribute("aria-label")).toBe("Show panel");

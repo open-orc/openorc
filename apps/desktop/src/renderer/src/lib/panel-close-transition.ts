@@ -64,6 +64,9 @@ export function usePanelCloseTransition(open: boolean, scope: string) {
         if (source.parentElement?.dataset.open !== "false") still.skipTransition();
       },
     });
+    void still.ready.catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) reportError(error);
+    });
     transition.current = still;
   };
   return { pane, closeWithStill };

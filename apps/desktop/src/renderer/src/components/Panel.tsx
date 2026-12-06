@@ -113,9 +113,10 @@ export function Panel({ context }: { context: PanelContext }) {
     sessions.close(scope, id);
     if (!ownsPanel || !useLayout.getState().panelOpen) return;
     if (tabs.length === 1) {
+      const restoreFocus = pane.current?.contains(document.activeElement) || document.activeElement === document.body;
       const toggle = document.querySelector<HTMLButtonElement>('[aria-controls="work-panel"][aria-pressed="true"]');
       useLayout.getState().setPanel(false);
-      toggle?.focus({ preventScroll: true });
+      if (restoreFocus) toggle?.focus({ preventScroll: true });
       return;
     }
     requestAnimationFrame(() => {
