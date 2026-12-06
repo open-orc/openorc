@@ -19,6 +19,7 @@ import {
   type PullRequestSummary,
   type ReviewComment,
 } from "@openorc/protocol";
+import { prefetchRpc } from "./client";
 import { orclingById } from "./orclings";
 import type { ModelChoice } from "@openorc/client";
 
@@ -30,6 +31,14 @@ export const stateTabs: readonly { value: PullRequestStateFilter; label: string;
   { value: "closed", label: "Closed", empty: "Nothing closed without merging" },
   { value: "any", label: "All", empty: "No pull requests" },
 ];
+
+/** What a pull request's page reads from GitHub when it opens. */
+const PAGE_READS = ["pulls.get", "pulls.activity", "pulls.threads", "pulls.diff"] as const;
+
+/** Starts everything a pull request's page reads, so the page finds each on its way or already there. */
+export function readPullRequestAhead(projectId: string, number: number): void {
+  for (const read of PAGE_READS) void prefetchRpc(read, { projectId, number });
+}
 
 /** Whether a project's remote is on github.com, where every project in the list can be asked about. */
 export function onGitHub(remote: string | null): boolean {

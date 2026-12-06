@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Db, checkpoints, claudeAccounts, orclings, projects, pullReviews, runs, threads } from "@openorc/db";
-import { GhError, GitHubPulls, commitAll, git, type GhRunner, type ReviewSubmission } from "@openorc/git";
+import { GhError, GitHubPulls, commitAll, git, type GhRunner, type GitHubRequest, type ReviewSubmission } from "@openorc/git";
 import { PULL_REVIEW_NEEDS_FOLDER, defaultOrclingLook, type Project, type SystemInfo, type Thread } from "@openorc/protocol";
 import { claudeRunAccount } from "./claude-run-account.js";
 import { PullRequestService, type PullRequestServiceOptions } from "./pull-requests.js";
@@ -34,14 +34,15 @@ async function repository(root: string) {
   return { clone, base, head };
 }
 
+/** GitHub's answer to the read of the pull request, as the signed-in account ada. */
 function detail(head: string, base: string, forkOwner?: string) {
-  return JSON.stringify({
+  const pullRequest = {
     isCrossRepository: forkOwner !== undefined,
     headRepositoryOwner: { login: forkOwner ?? "acme" },
     number: 7,
     title: "Add retries",
     url,
-    author: { login: "ada" },
+    author: { __typename: "User", login: "ada" },
     state: "OPEN",
     isDraft: false,
     headRefName: "feat/retries",
@@ -51,11 +52,27 @@ function detail(head: string, base: string, forkOwner?: string) {
     additions: 1,
     deletions: 0,
     changedFiles: 1,
-    reviewDecision: "",
-    labels: [],
+    reviewDecision: null,
+    totalCommentsCount: 0,
+    labels: { nodes: [] },
     body: "Retry the listener three times.",
     headRefOid: head,
     baseRefOid: base,
+  };
+  return { data: { viewer: { login: "ada" }, repository: { pullRequest } } };
+}
+
+/** What a GraphQL request was asked with. */
+const variables = (request: GitHubRequest) => (request.body as { variables: Record<string, unknown> }).variables;
+
+/**
+ * GitHub with one pull request on it and an empty list: `pull` answers a read of the pull request, and everything
+ * else that reaches GitHub directly is a list. What was asked is kept in `requests`.
+ */
+function github(gh: GhRunner, pull: () => object, requests: GitHubRequest[] = []): GitHubPulls {
+  return new GitHubPulls(gh, async (request) => {
+    requests.push(request);
+    return JSON.stringify("number" in variables(request) ? pull() : { data: { repository: { pullRequests: { nodes: [] } } } });
   });
 }
 
@@ -100,10 +117,8 @@ function setup(
   const project = projects.insert(db, { name: "App", rootPath: source.clone, gitRemote: "https://github.com/acme/app.git", defaultBranch: "main", settings: {} });
   const posted = overrides.posted ?? [];
   const gh: GhRunner = async (_cwd, args, input) => {
-    if (args[0] === "pr" && args[1] === "view") return detail(overrides.head?.() ?? source.head, source.base, overrides.fork?.owner);
     if (args[0] === "repo" && args[1] === "view") return "https://github.com/acme/app\n";
     if (overrides.fork && args[0] === "api" && args[1] === `repos/{owner}/{repo}/collaborators/${overrides.fork.owner}/permission`) return `${overrides.fork.permission}\n`;
-    if (args[0] === "api" && args[1] === "user") return "ada\n";
     if (args[0] === "api" && args[1] === "--method") {
       posted.push({ args, ...(input === undefined ? {} : { input }) });
       await overrides.posting;
@@ -150,7 +165,7 @@ function setup(
   const readyCheckout = vi.fn(async () => undefined);
   const service = new PullRequestService(db, {
     dataDir: path.join(root, `data-${project.id}`),
-    github: new GitHubPulls(gh),
+    github: github(gh, () => detail(overrides.head?.() ?? source.head, source.base, overrides.fork?.owner)),
     system: { info: async () => ({ gh: { installed: true, path: "/usr/bin/gh" } }) as SystemInfo },
     threads: { start, update, queueFollowUp },
     runs: {
@@ -607,14 +622,14 @@ describe("a project only OpenOrc Cloud has", () => {
   };
   const cloudService = () => {
     const calls: { cwd: string; args: string[] }[] = [];
+    const requests: GitHubRequest[] = [];
     const gh: GhRunner = async (cwd, args) => {
       calls.push({ cwd, args });
-      if (args[0] === "api") return args[1] === "user" ? "ada\n" : JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } });
-      return detail("h".repeat(40), "b".repeat(40));
+      throw new GhError(`unexpected gh ${args.join(" ")}`);
     };
     const service = new PullRequestService(Db.memory(), {
       dataDir: root,
-      github: new GitHubPulls(gh),
+      github: github(gh, () => detail("h".repeat(40), "b".repeat(40)), requests),
       system: { info: async () => ({ gh: { installed: true, path: "/usr/bin/gh" } }) as SystemInfo },
       threads: { start: vi.fn(), update: vi.fn(), queueFollowUp: vi.fn() },
       workspaces: { readyCheckout: vi.fn() },
@@ -624,16 +639,20 @@ describe("a project only OpenOrc Cloud has", () => {
       cloudProject: (id) => (id === cloudProject.id ? cloudProject : null),
       invalidate: vi.fn(),
     });
-    return { service, calls };
+    return { service, calls, requests };
   };
 
   it("reads its pull requests on GitHub by the repository's name, with no draft review and no agent review here", async () => {
-    const { service, calls } = cloudService();
+    const { service, calls, requests } = cloudService();
     const key = { projectId: cloudProject.id, number: 7 };
     expect(await service.list(cloudProject.id, "open")).toEqual([]);
     expect(await service.get(key)).toMatchObject({ number: 7 });
-    expect(calls.filter((call) => call.args[0] === "pr").map((call) => call.args.slice(call.args.indexOf("--repo"), call.args.indexOf("--repo") + 2))).toEqual([["--repo", "acme/app"]]);
-    expect(calls.find((call) => call.args[1] === "graphql")!.args).toEqual(expect.arrayContaining(["owner=acme", "repo=app"]));
+    // Both are asked of github.com by the repository's name; gh is never asked which repository a folder holds.
+    expect(requests.map((request) => [request.host, variables(request).owner, variables(request).repo])).toEqual([
+      ["github.com", "acme", "app"],
+      ["github.com", "acme", "app"],
+    ]);
+    expect(calls).toEqual([]);
     expect(service.review(key)).toBeNull();
     await expect(service.start(key, { agent: "claude", model: "claude-opus-5-5", effort: null, fastMode: false })).rejects.toThrow(PULL_REVIEW_NEEDS_FOLDER);
     expect(() => service.comment({ ...key, commitId: "h".repeat(40), ...yours })).toThrow(PULL_REVIEW_NEEDS_FOLDER);
@@ -658,12 +677,12 @@ describe("a project only OpenOrc Cloud has", () => {
     const calls: { cwd: string; args: string[] }[] = [];
     const gh: GhRunner = async (cwd, args) => {
       calls.push({ cwd, args });
-      if (args[0] === "api") return args.includes("POST") ? JSON.stringify({ html_url: `${url}#pullrequestreview-1` }) : "ada\n";
-      return detail("h".repeat(40), "b".repeat(40));
+      if (args[0] === "api" && args.includes("POST")) return JSON.stringify({ html_url: `${url}#pullrequestreview-1` });
+      throw new GhError(`unexpected gh ${args.join(" ")}`);
     };
     const service = new PullRequestService(Db.memory(), {
       dataDir: root,
-      github: new GitHubPulls(gh),
+      github: github(gh, () => detail("h".repeat(40), "b".repeat(40))),
       system: { info: async () => ({ gh: { installed: true, path: "/usr/bin/gh" } }) as SystemInfo },
       threads: { start: vi.fn(), update: vi.fn(), queueFollowUp: vi.fn() },
       workspaces: { readyCheckout: vi.fn() },

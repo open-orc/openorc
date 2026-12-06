@@ -14,6 +14,7 @@ export function createPullRequestHandlers({ pullRequests, media }: Dependencies)
     "pulls.get": (key) => pullRequests.get(key),
     "pulls.diff": (key) => pullRequests.diff(key),
     "pulls.activity": (key) => pullRequests.activity(key),
+    "pulls.threads": (key) => pullRequests.threads(key),
     "pulls.media": (input) => media.get(input),
     // A project only OpenOrc Cloud has keeps its draft there; one with a folder here, in this Mac's ledger.
     "pulls.review.get": (key) => pullRequests.drafts(key.projectId)?.get(key) ?? pullRequests.review(key),

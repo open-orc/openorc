@@ -202,7 +202,6 @@ export interface PullRequestCheck {
   durationMs: number | null;
 }
 
-/** What has happened on a pull request and how it stands, as its page on GitHub tells it. */
 /**
  * GitHub's own addresses for pictures and films: what people attach to a comment, a file read raw from a repository,
  * and its content hosts. The host ends at the first slash, so nothing can be tucked in before it.
@@ -221,6 +220,7 @@ export interface PullRequestMedia {
   url: SignedFileUrl;
 }
 
+/** What has happened on a pull request and how it stands, as its page on GitHub tells it. */
 export interface PullRequestActivity {
   commits: PullRequestCommit[];
   comments: PullRequestComment[];
@@ -239,6 +239,38 @@ export interface PullRequestActivity {
 }
 
 export type PullRequestSide = "old" | "new";
+
+/** One thing said in a conversation on a pull request's changes. `url` is its place on GitHub. */
+export interface PullRequestThreadComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: number;
+  url: string;
+}
+
+/** A conversation on GitHub about a line of a pull request's changes, a range of lines, or a whole file. */
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  /** The line it is on in the changes as they are now, a range's last. Null for one about a whole file, and for an outdated one. */
+  line: number | null;
+  side: PullRequestSide;
+  startLine: number | null;
+  startSide: PullRequestSide | null;
+  /** The line it was written on, which an outdated one is told by. */
+  originalLine: number | null;
+  /** Whether its lines have changed since it began. */
+  outdated: boolean;
+  resolved: boolean;
+  comments: PullRequestThreadComment[];
+}
+
+/** The conversations on a pull request's changes, oldest first, and where GitHub serves the picture of each person in them. */
+export interface PullRequestThreads {
+  threads: PullRequestThread[];
+  faces: Record<string, string>;
+}
 
 /** A comment in a draft review, on one line or a range of lines in a single hunk, as GitHub's review comments are. */
 export interface PullRequestDraftComment {
@@ -339,8 +371,9 @@ export const pullRequestRpcParams = {
   "pulls.get": z.object(PullRequestRef).strict(),
   /** The pull request's changes as one unified diff, as GitHub shows them, and the head commit they are for. */
   "pulls.diff": z.object(PullRequestRef).strict(),
-  /** Its commits, checks, reviewers, posted reviews and comments, read from GitHub in one request. */
+  /** Its commits, checks, reviewers, posted reviews and comments. */
   "pulls.activity": z.object(PullRequestRef).strict(),
+  "pulls.threads": z.object(PullRequestRef).strict(),
   "pulls.media": z.object({ projectId: z.string().min(1), url: z.string().max(2048) }).strict(),
   /** The local draft review, or null when there is none. */
   "pulls.review.get": z.object(PullRequestRef).strict(),
@@ -387,6 +420,7 @@ export interface PullRequestRpcResults {
   "pulls.get": PullRequestDetail;
   "pulls.diff": { patch: string; headSha: string };
   "pulls.activity": PullRequestActivity;
+  "pulls.threads": PullRequestThreads;
   "pulls.media": PullRequestMedia;
   "pulls.review.get": PullRequestReview | null;
   "pulls.review.comment": PullRequestDraftComment;

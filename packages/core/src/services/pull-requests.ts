@@ -29,6 +29,7 @@ import {
   type PullRequestReviewAuthor,
   type PullRequestReviewEvent,
   type PullRequestSummary,
+  type PullRequestThreads,
   type RpcParams,
   type Run,
   type RunMode,
@@ -194,6 +195,11 @@ export class PullRequestService {
 
   async activity(key: PullReviewKey): Promise<PullRequestActivity> {
     return this.github.activity(await this.repository(key.projectId), key.number);
+  }
+
+  /** The conversations already on GitHub about its changes. */
+  async threads(key: PullReviewKey): Promise<PullRequestThreads> {
+    return this.github.threads(await this.repository(key.projectId), key.number);
   }
 
   /** Who keeps the draft of a project only OpenOrc Cloud has: OpenOrc Cloud. Null for a project with a folder here. */

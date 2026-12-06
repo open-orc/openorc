@@ -918,6 +918,33 @@ function pageStates({ mode, now, project, orclings, patch }: { mode: string; now
         faces: {},
         merged: null,
       };
+    if (method === "pulls.threads")
+      return {
+        threads: [
+          {
+            id: "thread-1",
+            path: "src/Welcome.tsx",
+            line: 8,
+            side: "new",
+            startLine: null,
+            startSide: null,
+            originalLine: 8,
+            outdated: false,
+            resolved: false,
+            comments: [
+              {
+                id: "said-1",
+                author: "theo",
+                body: "Could this say what comes after connecting? People should know a conversation is next.",
+                createdAt: hours(2),
+                url: `${pulls[0]!.url}#discussion_r1`,
+              },
+              { id: "said-2", author: "rini", body: "Good call. I’ll name both steps.", createdAt: hours(1), url: `${pulls[0]!.url}#discussion_r2` },
+            ],
+          },
+        ],
+        faces: {},
+      };
     if (method === "pulls.review.get") return null;
     if (method === "memory.list") return memories;
     if (method === "memory.search") return memories.filter((entry) => entry.title.toLowerCase().includes(String(params.query).toLowerCase()));

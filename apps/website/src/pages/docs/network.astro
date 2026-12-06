@@ -95,8 +95,20 @@ import { docHref } from "../../data/docs";
           <tr>
             <td>GitHub CLI</td>
             <td>GitHub, through <code>gh</code></td>
-            <td>Using the Pull requests pages or creating a pull request, and every 5 minutes for each thread with an open pull request</td>
+            <td>Creating a pull request, posting a review, and every 5 minutes for each thread with an open pull request</td>
             <td>The check stops once the pull request is merged or closed</td>
+          </tr>
+          <tr>
+            <td>Pull requests pages</td>
+            <td><code>api.github.com</code>, or your GitHub Enterprise Server, signed with the token <code>gh</code> holds. People's pictures come from <code>avatars.githubusercontent.com</code>.</td>
+            <td>Opening the Pull requests pages or a pull request, and resting the pointer on a pull request's row, which starts reading its page</td>
+            <td>Stay off the Pull requests pages</td>
+          </tr>
+          <tr>
+            <td>Pull request attachments</td>
+            <td><code>github.com</code> and <code>githubusercontent.com</code></td>
+            <td>Opening a pull request whose description or comments hold pictures or videos. Each is fetched once and kept on this computer.</td>
+            <td>Stay off the Pull requests pages</td>
           </tr>
           <tr>
             <td>Reviewer app</td>
@@ -252,7 +264,15 @@ import { docHref } from "../../data/docs";
     <p>
       Everything else happens when you ask: pushing, creating a pull request, listing and reading pull requests on the <a href={docHref("pull-requests")}>Pull requests</a> pages, fetching a pull request to review it, and posting a review.
       Before creating a pull request from a thread, OpenOrc checks that your branch is pushed using the remote branches Git already knows about, without going online.</p>
-    <p class="docs-source">Source: <code>packages/core/src/services/workspace.ts</code>, <code>lifecycle.ts</code>, <code>review.ts</code>, <code>packages/git/src/github.ts</code>, <code>github-app.ts</code></p>
+    <p>
+      The <a href={docHref("pull-requests")}>Pull requests</a> pages ask GitHub's API directly, at <code>api.github.com</code> or your GitHub Enterprise Server. Each request is signed with the token <code>gh auth token</code> gives for that host, which goes to that host's API and nowhere else. OpenOrc asks <code>gh</code> for
+      the token again every few seconds, so after <code>gh auth switch</code> the pages use the new account. Where the direct connection gets no answer, behind a proxy only <code>gh</code> is set up for, the same request goes through <code>gh</code>.
+    </p>
+    <p>
+      Resting the pointer on a pull request's row starts reading its page, so it opens without a wait. Pictures and videos in a pull request's text are fetched only from GitHub's own hosts, once each, and kept in <code>pull-media</code> in the data folder. Your token is sent to <code>github.com</code> alone, never to the
+      hosts the files themselves come from.
+    </p>
+    <p class="docs-source">Source: <code>packages/core/src/services/workspace.ts</code>, <code>lifecycle.ts</code>, <code>review.ts</code>, <code>packages/git/src/github.ts</code>, <code>github-api.ts</code>, <code>github-app.ts</code>, <code>packages/core/src/services/pull-request-media.ts</code></p>
   </section>
 
   <section aria-labelledby="local">

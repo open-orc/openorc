@@ -133,6 +133,7 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "pulls.get": ["pulls"],
   "pulls.diff": ["pulls"],
   "pulls.activity": ["pulls"],
+  "pulls.threads": ["pulls"],
   // An attachment never changes once it is on GitHub.
   "pulls.media": [],
   "pulls.review.get": ["pull-reviews"],
