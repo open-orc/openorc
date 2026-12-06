@@ -20,6 +20,7 @@ export interface OrganizationContentState {
   error: string | null;
 }
 export interface OrganizationProtectionChange {
+  previousIdentity: string | null;
   reason: "frozen" | "membership" | "account" | "authority";
   spaceIds: string[];
   removed: string[];
@@ -34,6 +35,14 @@ export class OrganizationAccessStore {
   #snapshot: OrganizationGateSnapshot = { identity: null, ready: false, blocked: "loading", spaces: [], access: undefined, generation: 0, error: null };
   readonly #listeners = new Set<() => void>();
   readonly #protected = new Set<(change: OrganizationProtectionChange) => void>();
+  #membership: SpacesStatus | null = null;
+  #lastMember: string | null = null;
+  readonly #membershipListeners = new Set<(status: SpacesStatus, previous: string | null) => void>();
+  subscribeMembership(listener: (status: SpacesStatus, previous: string | null) => void) {
+    this.#membershipListeners.add(listener);
+    if (this.#membership) listener(this.#membership, this.#lastMember);
+    return () => this.#membershipListeners.delete(listener);
+  }
   #read = 0;
   #fence = 0;
   #heardAt = 0;
@@ -80,6 +89,7 @@ export class OrganizationAccessStore {
    */
   close(spaceId: string): void {
     if (this.#disposed) return;
+    if (this.#membership?.state === "ready") this.#members({ ...this.#membership, spaces: this.#membership.spaces.filter((space) => space.id !== spaceId) });
     this.#publish({ ...this.#snapshot, spaces: this.#snapshot.spaces.filter((space) => space.id !== spaceId) });
   }
 
@@ -101,12 +111,14 @@ export class OrganizationAccessStore {
   }
 
   #accept(status: SpacesStatus, started: number): void {
+    this.#membership = null;
     if (status.state === "loading") {
       this.#publish({ ...this.#snapshot, error: status.error });
       return;
     }
     if (status.state !== "ready") {
       this.reset("unavailable");
+      if (status.state === "signed-out") this.#members(status);
       return;
     }
     if (!this.#snapshot.ready && status.heardAt < started) {
@@ -119,9 +131,17 @@ export class OrganizationAccessStore {
     if (!same) this.#closedAt = 0;
     this.#heardAt = status.heardAt;
     this.#accountId = status.userId;
+    if (status.reach === "live") this.#members(status);
     let access = organizationAccessAt(status.organizationAccess, this.deps.now());
     if (same && this.#closedAt > status.heardAt && admits(access)) access = this.#snapshot.access;
     this.#publish({ identity, ready: true, spaces: status.spaces, access, error: status.error, generation: this.#snapshot.generation });
+  }
+
+  #members(status: SpacesStatus): void {
+    this.#membership = status;
+    const previous = this.#lastMember;
+    this.#lastMember = status.state === "ready" ? gateIdentity(status) : null;
+    for (const listener of this.#membershipListeners) listener(status, previous);
   }
 
   #expire(): boolean {
@@ -172,12 +192,14 @@ export class OrganizationAccessStore {
 
   /** No membership departure is inferred while the window has stopped listening for changes. */
   suspend(): void {
+    this.#membership = null;
     ++this.#read;
     ++this.#fence;
     this.#publish({ ...this.#snapshot, ready: false, blocked: "loading" });
   }
 
   reset(blocked: AccessCheck = "loading"): void {
+    this.#membership = null;
     ++this.#read;
     ++this.#fence;
     this.#heardAt = 0;
@@ -191,12 +213,13 @@ export class OrganizationAccessStore {
     this.#disposed = true;
     this.#listeners.clear();
     this.#protected.clear();
+    this.#membershipListeners.clear();
     if (this.#timer) clearTimeout(this.#timer);
   }
 }
 
 /** The account a gate snapshot speaks for, as its `identity` names it. */
-export const gateIdentity = (status: { apiOrigin: string; userId: string }): string => JSON.stringify([status.apiOrigin, status.userId]);
+export const gateIdentity = (status: { apiOrigin: string; userId: string }): string => JSON.stringify([new URL(status.apiOrigin).origin, status.userId]);
 const admits = (access: OrganizationAccess | undefined): boolean => access?.state === "active" || access?.state === "grace";
 const authority = (snapshot: OrganizationGateSnapshot): string =>
   JSON.stringify([snapshot.identity, snapshot.ready, admits(snapshot.access), snapshot.spaces.map((space) => [space.id, space.kind, space.kind === "organization" ? space.role : null])]);
@@ -215,11 +238,11 @@ export function organizationContentState(snapshot: OrganizationGateSnapshot, spa
 
 function protectionChange(before: OrganizationGateSnapshot, next: OrganizationGateSnapshot): OrganizationProtectionChange | null {
   const previous = before.spaces.filter((space) => space.kind === "organization");
-  if (!previous.length) return null;
+  if (!previous.length && !(before.identity && before.identity !== next.identity)) return null;
   const removed = previous.filter((space) => !next.spaces.some((now) => now.id === space.id)).map((space) => space.id);
   let reason: OrganizationProtectionChange["reason"] = "authority";
   if (before.identity !== next.identity) reason = "account";
   else if (removed.length) reason = "membership";
   else if (next.access?.state === "frozen") reason = "frozen";
-  return { reason, spaceIds: previous.map((space) => space.id), removed, generation: next.generation };
+  return { previousIdentity: before.identity, reason, spaceIds: previous.map((space) => space.id), removed, generation: next.generation };
 }

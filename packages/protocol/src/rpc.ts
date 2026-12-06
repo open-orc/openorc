@@ -690,6 +690,7 @@ export interface RpcResults
   "workspace.cleanup": Task;
   "workspace.removalImpact": RemovalImpact;
   "workspace.usage": { bytes: number };
+  "runs.delivery": boolean;
   "runs.start": Run;
   "runs.send": null;
   "runs.interrupt": null;

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { AcpAdapter, ClaudeAdapter, CodexAdapter, PiAdapter, RunHandle } from "@openorc/agents";
-import { claudeAccounts, projects, runs, settings, tasks, threads } from "@openorc/db";
+import { claudeAccounts, listEvents, projects, runs, settings, tasks, threads } from "@openorc/db";
 import { commitAll, git } from "@openorc/git";
 import { WORKSPACE_ID, isHarnessId, type RunSpec, type TaskButton, type ThreadChoice } from "@openorc/protocol";
 import { OpenOrc } from "../openorc.js";
@@ -96,6 +96,11 @@ it("runs a button in the task's thread as Start does, and another in a separate 
   const work = await call("tasks.runButton", { taskId, buttonId: "start" });
   expect(tasks.get(core.db, taskId)).toMatchObject({ status: "in_progress", executionThreadId: work.threadId });
   await vi.waitFor(() => expect(spec(work.threadId)?.prompt).toMatch(/^Implement this task\.\n\nTask: Edit labels as chips/));
+  core.ledger.flush();
+  const recorded = listEvents(core.db, spec(work.threadId)!.runId).find((event) => event.type === "message.completed" && event.role === "user");
+  if (recorded?.type !== "message.completed") throw new Error("Missing recorded task prompt");
+  await expect(call("runs.delivery", { taskId, messageId: recorded.messageId })).resolves.toBe(true);
+  await expect(call("runs.delivery", { taskId, messageId: "another-message" })).resolves.toBe(false);
   await finished(work.threadId);
 
   const side = await call("tasks.runButton", { taskId, buttonId: "review" });

@@ -18,6 +18,8 @@ export type OwnerReach = z.infer<typeof OwnerReach>;
  */
 export const ThreadOwner = z.object({
   brain: Brain,
+  /** The cloud member and space that supplied this row. */
+  member: z.object({ accountId: z.string(), spaceId: z.string() }).optional(),
   reach: OwnerReach,
   /** When the owner last answered for this row; older than now when it came from the last answer kept. */
   heardAt: z.number(),

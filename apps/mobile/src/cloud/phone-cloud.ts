@@ -155,6 +155,7 @@ export class PhoneCloud {
     if (!hosted) return;
     this.#hosted = null;
     this.#server = null;
+    this.#told();
     await hosted.account.signOut().catch(() => undefined);
     hosted.close();
     this.#record = null;

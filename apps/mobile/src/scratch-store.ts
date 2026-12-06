@@ -1,5 +1,6 @@
 /** What the app keeps as text by key: MMKV on the phone, a map in tests. */
 export interface KeyValue {
+  getAllKeys?(): string[];
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
   remove(key: string): void;
@@ -16,6 +17,15 @@ export class ScratchStore implements KeyValue {
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly kept: KeyValue) {}
+
+  getAllKeys(): string[] {
+    const keys = new Set(this.kept.getAllKeys?.());
+    for (const [key, value] of this.scratched ?? []) {
+      if (value === null) keys.delete(key);
+      else keys.add(key);
+    }
+    return [...keys];
+  }
 
   getString(key: string): string | undefined {
     const scratched = this.scratched?.get(key);

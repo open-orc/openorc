@@ -1,4 +1,4 @@
-import { liveHeadline, workEntries } from "@openorc/client";
+import { liveHeadline, withOutgoing, workEntries, type Outgoing } from "@openorc/client";
 import { describe, expect, it } from "vitest";
 import { emptyRowMemo, endMark, fixedHeight, isNews, newestRow, transcriptRows, unsentRows, withWaitingApprovals, type Row, type TurnNames } from "./rows";
 import type { NotePlaces } from "./note-places";
@@ -396,8 +396,8 @@ describe("transcriptRows", () => {
       { type: "turn.completed", turnId: "t2", status: "cancelled", durationMs: 26_000 },
     );
     const rows = transcriptRows(run.blocks, activity(run), "r", emptyRowMemo());
-    expect(outline(rows).slice(4)).toEqual(["prompt:ask-2", "prompt:steer", "reply:reply-2:0", "end:r:1/ask-2", "presence"]);
-    expect(rows.find((row) => row.key === "end:r:1/ask-2")).toMatchObject({ outcome: "cancelled", durationMs: 26_000, text: "Sentence one. Sentence two." });
+    expect(outline(rows).slice(4)).toEqual(["prompt:ask-2", "prompt:steer", "reply:reply-2:0", "end:prompt/ask-2", "presence"]);
+    expect(rows.find((row) => row.key === "end:prompt/ask-2")).toMatchObject({ outcome: "cancelled", durationMs: 26_000, text: "Sentence one. Sentence two." });
   });
 
   it("sets a turn that answers a prompt sent as a turn of its own 28 below it, as the desktop does", () => {
@@ -601,6 +601,68 @@ describe("transcriptRows", () => {
     expect(outline(rows).filter((key) => key !== "presence")).toEqual(["prompt:ask-1", "notice:moved"]);
     expect(rows.some((row) => row.kind === "work")).toBe(false);
   });
+});
+
+it("keeps the live end, tool completion and reply with the original prompt when a steer fails", () => {
+  const { frame } = runStore();
+  const run = frame(...finishedTurn.slice(0, 4));
+  const steer: Outgoing<null> = {
+    id: "steer",
+    text: "also this",
+    attachments: [],
+    at: 1110,
+    failedAt: 1111,
+    error: "offline",
+    now: true,
+    place: "conversation",
+    message: { text: "also this", attachments: [] },
+    draft: null,
+    task: undefined,
+  };
+  const rows = (current: typeof run) => transcriptRows(withOutgoing(current, [steer])!.blocks, activity(current), "r", emptyRowMemo());
+  const liveRows = rows(run);
+  const end = liveRows.find((row) => row.kind === "end");
+  expect(end).toMatchObject({ key: "end:r:0/status-start", live: true });
+  expect(outline(liveRows).indexOf("prompt:steer")).toBeGreaterThan(outline(liveRows).indexOf(end!.key));
+  const completed = rows(frame(...finishedTurn.slice(4)));
+  expect(outline(completed)).toEqual(["prompt:ask-1", expect.stringMatching(/^work:/), "reply:reply-1:0", "end:r:0/status-start", "prompt:steer", "presence"]);
+});
+
+it("keeps the running turn live when a message that did not go waits above the message it runs for", () => {
+  const { frame } = runStore();
+  frame(...finishedTurn);
+  const run = frame(
+    { type: "turn.started", turnId: "t2" },
+    { type: "message.completed", messageId: "ask-2", role: "user", text: "The next message, which went" },
+    { type: "tool.started", toolCallId: "ls2", name: "commandExecution", input: { command: "sleep 30" }, parentToolCallId: null },
+  );
+  // It failed after the first turn ended and before the next message was sent.
+  const failed: Outgoing<null> = {
+    id: "user-failed",
+    text: "This one did not go",
+    attachments: [],
+    at: 1_140,
+    place: "conversation",
+    now: false,
+    message: { text: "This one did not go", attachments: [] },
+    task: undefined,
+    draft: null,
+    error: "The Mac went away.",
+    failedAt: 1_150,
+  };
+  const rows = transcriptRows(withOutgoing(run, [failed])!.blocks, activity(run), "r", emptyRowMemo());
+  expect(outline(rows)).toEqual([
+    "prompt:ask-1",
+    "work:r:0/status-start",
+    "reply:reply-1:0",
+    "end:r:0/status-start",
+    "prompt:user-failed",
+    "prompt:ask-2",
+    "work:prompt/ask-2",
+    "end:prompt/ask-2",
+    "presence",
+  ]);
+  expect(rows.filter((row) => "live" in row && row.live).map((row) => row.key)).toEqual(["work:prompt/ask-2", "end:prompt/ask-2"]);
 });
 
 describe("withWaitingApprovals", () => {

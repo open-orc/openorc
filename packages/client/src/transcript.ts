@@ -23,8 +23,10 @@ export type Block = { at?: number; turnKey?: string; runId?: string; seq?: numbe
       at?: number;
       attachments?: string[];
       runId?: string;
-      /** Sent from this window and shown at once; the core has not recorded it yet. */
+      /** Sent from this device and shown at once; the core has not recorded it yet. */
       pending?: boolean;
+      /** Why a message sent from this device did not go; it waits for Retry or Edit. */
+      failed?: string;
       /**
        * Said while a turn ran. A notice, such as who stopped it, reads under that turn's head, never as its opening; a
        * person's message steers that turn.

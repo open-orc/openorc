@@ -33,6 +33,7 @@ export interface Calls {
   on(threadId: string): Requests;
   /** The row, or a rejection in words when the account no longer has it. */
   row(threadId: string): WireThread;
+  sender(threadId: string): string | null;
   /** A teammate's thread the person only reads: its starter writes to it, until the server lets teammates write. */
   readOnly(threadId: string): boolean;
   /** Reads the rows again, and resolves once they are heard. */
@@ -71,6 +72,7 @@ async function post(
   threadId: string,
   message: {
     id?: string | undefined;
+    sender?: string | undefined;
     text: string;
     attachments?: readonly string[] | undefined;
     settings?: TurnSettings;
@@ -81,7 +83,9 @@ async function post(
   },
 ): Promise<void> {
   const row = calls.row(threadId);
-  const fileIds = await messageFileIds(calls.on(threadId), message.attachments);
+  const receiver = calls.on(threadId);
+  if (message.sender && message.sender !== calls.sender(threadId)) throw new Refused("The sending account changed.");
+  const fileIds = await messageFileIds(receiver, message.attachments);
   if (message.settings?.agent && !isHostedAgent(message.settings.agent)) throw new Refused(`${message.settings.agent} doesn't run on OpenOrc Cloud.`);
   // A turn this message starts finds the sender's own skills: one that could not be sent keeps the message here.
   await calls.bring(threadId, turnSettings(row, message.settings).agent);
@@ -97,7 +101,7 @@ async function post(
     ...(message.after && { delivery: "after" }),
     ...(message.task && { task: message.task }),
   };
-  const reply = await calls.on(threadId).request(ROUTES.send(threadId), body);
+  const reply = await receiver.request(ROUTES.send(threadId), body);
   if (!reply.sent) return refuse(calls, reply.refusal, turnSettings(row, message.settings));
   await calls.refresh();
 }
@@ -118,17 +122,24 @@ export async function start(calls: Calls, params: RpcParams<"runs.start">): Prom
     mode: params.mode,
     permissionMode: params.permissionMode,
   };
-  await post(calls, params.threadId, { id: params.messageId, text: params.prompt, attachments: params.attachments, settings, task: params.task });
+  await post(calls, params.threadId, { sender: params.sender, id: params.messageId, text: params.prompt, attachments: params.attachments, settings, task: params.task });
 }
 
 /** runs.send: into the running turn, or the next turn of a resting agent. The server tells which. */
 export function send(calls: Calls, params: RpcParams<"runs.send">): Promise<void> {
-  return post(calls, threadOf(params.runId), { id: params.messageId, text: params.text, attachments: params.attachments, task: params.task, expectedTurnId: params.expectedTurnId });
+  return post(calls, threadOf(params.runId), {
+    sender: params.sender,
+    id: params.messageId,
+    text: params.text,
+    attachments: params.attachments,
+    task: params.task,
+    expectedTurnId: params.expectedTurnId,
+  });
 }
 
 /** threads.queue: for after the running turn. Answers the queue as it now stands. */
 export async function queue(calls: Calls, params: RpcParams<"threads.queue">): Promise<QueuedMessage[]> {
-  await post(calls, params.id, { id: params.requestKey, text: params.text, attachments: params.attachments, after: true, task: params.task });
+  await post(calls, params.id, { sender: params.sender, id: params.requestKey, text: params.text, attachments: params.attachments, after: true, task: params.task });
   return toQueued(calls.row(params.id));
 }
 
