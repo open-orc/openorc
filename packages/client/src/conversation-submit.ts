@@ -244,7 +244,7 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
       });
       break;
     case "queue":
-      await calls.queue.mutateAsync({ id: plan.threadId, text, attachments, requestKey: message.requestId ?? request.task?.requestId ?? randomId(), ...task });
+      await calls.queue.mutateAsync({ id: plan.threadId, text, attachments, requestKey: messageId ?? randomId(), ...task });
       break;
     case "start":
       await calls.start.mutateAsync(startParams(request, plan, text, attachments, messageId));

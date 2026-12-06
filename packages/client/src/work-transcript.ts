@@ -28,6 +28,14 @@ function startsTurn(current: WorkTurn, block: Block): "turn" | "steer" | null {
 }
 
 /**
+ * What a turn is known by from frame to frame. A turn a person's message opens goes by that message, whose id holds from
+ * the moment it shows as sent until it is recorded, when it also gains its turn: the turn on screen stays the same one.
+ */
+function turnId(block: Block): string {
+  return block.kind === "message" && block.role === "user" ? `prompt/${block.id}` : `${block.turnKey ?? "turn"}/${block.id}`;
+}
+
+/**
  * Persisted turn identity wins; user messages and terminal events also cover older transcripts. A steer reads where it
  * was sent while the turn runs. If the turn ends before the agent answers it, it joins the part it steered, whose head
  * then carries the turn's outcome instead of a head of its own over nothing.
@@ -47,7 +55,7 @@ export function workTurns(blocks: Block[]): WorkTurn[] {
       continue;
     }
     if (!current) {
-      current = { id: `${block.turnKey ?? "turn"}/${block.id}`, blocks: [] };
+      current = { id: turnId(block), blocks: [] };
       turns.push(current);
     }
     current.blocks.push(block);
