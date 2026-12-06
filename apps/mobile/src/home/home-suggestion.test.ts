@@ -18,8 +18,14 @@ it("picks the newest ask for the reader and counts the other actionable chats", 
   const second = row("second", { lastActivityAt: 12 });
   const other = row("shared", { lastActivityAt: 30, owner: { brain: "hosted", reach: "live", heardAt: 1, startedBy: { name: "Teammate", image: null } } });
   const inbox = [{ kind: "thread" as const, thread: first, reason: "approval" as const, detail: "Build the project", runId: "first-run" }];
-  expect(homeSuggestion([other, second, first], [], inbox, 35)).toMatchObject({ thread: { id: "first" }, label: "Needs your approval", detail: "Build the project", waiting: 2 });
+  expect(homeSuggestion([other, second, first], [], inbox, 35)).toMatchObject({ thread: { id: "first" }, label: "Needs you", detail: "Build the project", waiting: 2 });
   expect(homeSuggestion([first], [], [{ ...inbox[0]!, runId: "previous" }], 35)?.detail).toBeUndefined();
+});
+
+it("shows the pending question even when the inbox calls it an approval", () => {
+  const thread = row("question");
+  const detail = "Which database should I use?";
+  expect(homeSuggestion([thread], [], [{ kind: "thread", thread, reason: "approval", detail, runId: "question-run" }], 35)).toMatchObject({ thread, label: "Needs you", detail });
 });
 
 it("uses recent work when there is no ask, leaving Home quiet when nothing is eligible", () => {
