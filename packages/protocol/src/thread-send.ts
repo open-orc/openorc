@@ -7,6 +7,10 @@ import { OnlineTaskSendContext } from "./online-task-execution.js";
 import { SpaceId } from "./spaces.js";
 
 export const threadSendRpcParams = {
+  /** Read-only recovery lookup. An outstanding delivery settles before the answer. */
+  "runs.delivery": z
+    .object({ threadId: z.string().optional(), taskId: z.string().optional(), messageId: z.string().min(1).max(100), sender: z.string().optional() })
+    .refine((p) => Boolean(p.threadId) !== Boolean(p.taskId)),
   /** Hold a message until the current turn ends, then send it. */
   "threads.queue": z.object({
     id: z.string(),

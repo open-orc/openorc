@@ -44,6 +44,7 @@ export interface Outbox<D> {
   remove(key: string, id: string): void;
   forget(matches: (key: string) => boolean): void;
   recover(key: string, id: string, action: (message: Outgoing<D>) => void | Promise<void>): void;
+  watchPending(key: string, accepted: (id: string) => Promise<boolean>): () => void;
   serve(key: string, actions: OutboxActions): () => void;
   retry(key: string, id: string): void;
   edit(key: string, id: string): void;
@@ -56,18 +57,29 @@ export interface OutboxStore<D> {
   remove(key: string, id: string): void;
   subscribe?(key: string, change: () => void): () => void;
   /** Desktop windows share recovery actions as well as storage. Closing a window releases its lock. */
-  exclusive?(key: string, id: string, action: () => Promise<void>): void;
+  exclusive?(key: string, id: string, action: () => Promise<void>, wait?: boolean): void;
 }
 
 const NONE: readonly never[] = [];
 
+function savedRows<D>(store: OutboxStore<D> | undefined, key: string): readonly Outgoing<D>[] {
+  return (
+    store?.read(key).map((row) => {
+      if (row.error !== "Delivery hasn’t been confirmed." || row.failedAt !== undefined) return row;
+      const { error: _legacy, ...pending } = row;
+      return pending;
+    }) ?? NONE
+  );
+}
+
 export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
   const lists = new Map<string, readonly Outgoing<D>[]>();
   const listeners = new Map<string, Set<() => void>>();
-  const memoryOnly = new WeakSet<Outgoing<D>>();
+  // These rows belong to this renderer until its send settles or its failed write can be recovered.
+  const owned = new WeakSet<Outgoing<D>>();
   const notify = (key: string) => listeners.get(key)?.forEach((listener) => listener());
   const read = (key: string) => {
-    if (!lists.has(key)) lists.set(key, store?.read(key) ?? NONE);
+    if (!lists.has(key)) lists.set(key, savedRows(store, key));
     return lists.get(key) ?? NONE;
   };
   const keep = (key: string, message: Outgoing<D>) => {
@@ -76,15 +88,15 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
       return message;
     } catch {
       const local = { ...message, error: message.error + " The original message is still saved." };
-      memoryOnly.add(local);
+      owned.add(local);
       return local;
     }
   };
   const refresh = (key: string) => {
     if (!store) return;
-    const saved = store.read(key);
+    const saved = savedRows(store, key);
     const savedIds = new Set(saved.map((row) => row.id));
-    const pending = read(key).filter((message) => message.landedAt !== undefined || (savedIds.has(message.id) && (message.error === undefined || memoryOnly.has(message))));
+    const pending = read(key).filter((message) => message.landedAt !== undefined || (savedIds.has(message.id) && owned.has(message)));
     const ids = new Set(pending.map((message) => message.id));
     const kept = saved.filter((message) => !ids.has(message.id));
     lists.set(
@@ -115,8 +127,8 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
     },
     add(key, message, deliver) {
       const previous = read(key);
-      // The sender displays the optimistic row. A new renderer opens its durable copy as recoverable.
-      store?.put(key, message.error !== undefined ? message : { ...message, place: "conversation", error: "Delivery hasn’t been confirmed." });
+      store?.put(key, message);
+      if (deliver) owned.add(message);
       lists.set(key, [...previous.filter((each) => each.id !== message.id), message]);
       if (deliver && store?.exclusive) store.exclusive(key, message.id, deliver);
       else if (deliver) void deliver();
@@ -134,10 +146,12 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
       }
       if (next.error !== undefined) next = keep(key, next);
       else if (next.landedAt !== undefined) store?.remove(key, id);
-      lists.set(
-        key,
-        list.map((each) => (each === previous ? next : each)),
-      );
+      else {
+        store?.put(key, next);
+        owned.add(next);
+      }
+      const updated = list.map((each) => (each === previous ? next : each));
+      lists.set(key, updated);
       notify(key);
     },
     remove,
@@ -148,10 +162,54 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
         notify(key);
       }
     },
+    watchPending(key, accepted) {
+      return watchPending(this, store, owned, key, accepted);
+    },
     ...composerActions(store, (key, id) => {
       if (store?.subscribe) refresh(key);
       return read(key).find((each) => each.id === id);
     }),
+  };
+}
+
+function watchPending<D>(outbox: Outbox<D>, store: OutboxStore<D> | undefined, owned: WeakSet<Outgoing<D>>, key: string, accepted: (id: string) => Promise<boolean>) {
+  if (!store) return () => {};
+  const checking = new Set<string>();
+  let open = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = (row: Outgoing<D>) => row.error === undefined && row.landedAt === undefined && !owned.has(row);
+  const scan = () => {
+    for (const row of outbox.read(key)) {
+      if (!pending(row) || checking.has(row.id)) continue;
+      checking.add(row.id);
+      const stillPending = () => open && savedRows(store, key).some((saved) => saved.id === row.id && pending(saved));
+      const check = async () => {
+        try {
+          if (!stillPending()) return;
+          const received = await accepted(row.id);
+          if (!stillPending()) return;
+          if (received) outbox.remove(key, row.id);
+          else outbox.change(key, row.id, (item) => ({ ...item, place: "conversation", error: "The message wasn’t received." }));
+        } catch {
+          // An unavailable Mac has not answered the question. Try again while the composer is open.
+          if (open) {
+            clearTimeout(timer);
+            timer = setTimeout(scan, 3000);
+          }
+        } finally {
+          checking.delete(row.id);
+        }
+      };
+      if (store.exclusive) store.exclusive(key, row.id, check, true);
+      else void check();
+    }
+  };
+  const stop = outbox.subscribe(key, scan);
+  scan();
+  return () => {
+    open = false;
+    clearTimeout(timer);
+    stop();
   };
 }
 
@@ -257,7 +315,7 @@ const SETTLE_MS = 2000;
 /** How long a send behind another waits to see that one take hold before planning on what it sees. */
 const CATCH_UP_MS = 3000;
 
-type Submitter = { submit(request: SubmitRequest, message: OutgoingMessage): Promise<SubmitPlan["kind"]> };
+type Submitter = { status(request: Omit<SubmitRequest, "now">, id: string): Promise<boolean>; submit(request: SubmitRequest, message: OutgoingMessage): Promise<SubmitPlan["kind"]> };
 /** Where a message goes instead of to the conversation's agent, such as to an Orcling it asks by name. */
 export type Route = (message: OutgoingMessage) => Promise<void>;
 
@@ -304,6 +362,7 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, newId
   if (scope.current?.key !== key) scope.current = { key, chain: Promise.resolve(), inFlight: 0, landed: false, current };
   const delivery = scope.current;
   delivery.current = current;
+  useEffect(() => outbox.watchPending(key, (id) => delivery.current.submitter.status(delivery.current.request, id)), [delivery, key, outbox]);
 
   const restore = useCallback((message: Outgoing<D>, failure: string | null) => restoreDraft(outbox, key, message, failure, delivery.current.giveBack), [delivery, key, outbox]);
   const deliver = useCallback(

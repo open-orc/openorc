@@ -32,7 +32,7 @@ type Call = { request: SubmitRequest; message: OutgoingMessage; reject(error: Er
 function sends() {
   const calls: Call[] = [];
   const submit = (request: SubmitRequest, message: OutgoingMessage) => new Promise<SubmitPlan["kind"]>((_resolve, reject) => calls.push({ request, message, reject }));
-  return { calls, submitter: { submit } };
+  return { calls, submitter: { submit, status: async () => false } };
 }
 afterEach(() => {
   cleanup();

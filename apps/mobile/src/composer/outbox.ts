@@ -1,6 +1,6 @@
 import { createOutbox, type Outgoing } from "@openorc/client";
 import { createContext, useContext } from "react";
-import { cloud, queryClient, shownMacId, storage } from "../client";
+import { cloud, link, queryClient, shownMacId, storage } from "../client";
 import type { Draft } from "./drafts";
 
 import type { SpacesStatus, ThreadSummary } from "@openorc/protocol";
@@ -25,7 +25,9 @@ export function currentPhoneScope(threadId: string) {
     );
   }
   if (cloud.holds && thread?.owner?.brain === "hosted") return null;
-  return phoneScope(shownMacId(), threadId, thread?.owner, status);
+  if (thread?.owner?.brain !== "hosted") return localPhoneKey(shownMacId(), threadId);
+  const connection = link.getState();
+  return phoneScope(shownMacId(), threadId, thread?.owner, status, connection.kind === "connected" ? connection.serial : undefined);
 }
 
 export const reconcilePhoneOutbox = (status: SpacesStatus, mac: string | null) => purge((scope) => Boolean(departed(scope, status, mac)));
@@ -52,15 +54,21 @@ export function forgetUnownedPhoneDraft(macId: string | null, threadId: string) 
 }
 
 function purge(matches: (scope: string) => boolean) {
-  for (const key of storage.getAllKeys()) {
-    if ((key.startsWith("draft.") || key.startsWith("unsent.")) && matches(key.slice(key.indexOf(".") + 1))) storage.remove(key);
+  for (const key of [...storage.getAllKeys(), ...sessionValues.keys()]) {
+    const scope = key.slice(key.indexOf(".") + 1);
+    if ((key.startsWith("draft.") || key.startsWith("unsent.")) && matches(scope)) composerStorage(scope).remove(key);
   }
   outbox.forget(matches);
 }
 
+// Previous Macs identify the link session and account, but cannot identify a durable hosted scope.
+const sessionValues = new Map<string, string>();
+const sessionStorage = { getString: (key: string) => sessionValues.get(key), set: (key: string, value: string) => sessionValues.set(key, value), remove: (key: string) => sessionValues.delete(key) };
+export const composerStorage = (scope: string) => (scope.startsWith("session:") ? sessionStorage : storage);
+
 function kept(scope: string): Outgoing<Draft>[] {
   try {
-    const saved: unknown = JSON.parse(storage.getString("unsent." + scope) ?? "[]");
+    const saved: unknown = JSON.parse(composerStorage(scope).getString("unsent." + scope) ?? "[]");
     return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
@@ -68,8 +76,8 @@ function kept(scope: string): Outgoing<Draft>[] {
 }
 
 function save(scope: string, messages: Outgoing<Draft>[]) {
-  if (messages.length) storage.set("unsent." + scope, JSON.stringify(messages));
-  else storage.remove("unsent." + scope);
+  if (messages.length) composerStorage(scope).set("unsent." + scope, JSON.stringify(messages));
+  else composerStorage(scope).remove("unsent." + scope);
 }
 
 /** MMKV has one synchronous writer on the phone. Each operation updates one ID in the current stored value. */

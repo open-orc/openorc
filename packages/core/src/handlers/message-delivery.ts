@@ -5,7 +5,7 @@ import type { Handlers } from "./types.js";
 type Delivery = Pick<Handlers, "runs.start" | "runs.send" | "threads.queue">;
 
 /** All three composer RPCs claim the same delivery. Only an acceptance survives the call or a core restart. */
-export function withMessageDelivery<T extends Delivery>(db: Db, handlers: T): T {
+export function withMessageDelivery<T extends Delivery>(db: Db, handlers: T): T & Pick<Handlers, "runs.delivery"> {
   const pending = new Map<string, { text: string; files: string; result: Promise<Run | null> }>();
   function once(scope: string, id: string, text: string, attachments: string[] | undefined, deliver: () => Promise<Run | null>) {
     const key = JSON.stringify([scope, id]);
@@ -35,6 +35,28 @@ export function withMessageDelivery<T extends Delivery>(db: Db, handlers: T): T 
 
   return {
     ...handlers,
+    "runs.delivery": async ({ threadId, taskId, messageId, sender }) => {
+      if (sender) throw new Error("The sending account changed.");
+      const thread = threadId ?? (taskId && tasks.get(db, taskId)?.executionThreadId) ?? null;
+      const task = taskId ? `task:${taskId}` : null;
+      for (const scope of [task, thread]) {
+        const active = pending.get(JSON.stringify([scope, messageId]));
+        if (active) await active.result.catch(() => undefined);
+      }
+      return Boolean(
+        db
+          .stmt(
+            `
+        SELECT 1 FROM message_deliveries WHERE scope IN (?, ?) AND message_id = ?
+        UNION ALL SELECT 1 FROM thread_queue WHERE thread_id = ? AND request_key = ?
+        UNION ALL SELECT 1 FROM thread_messages WHERE thread_id = ? AND id = ? AND role = 'user'
+        UNION ALL SELECT 1 FROM events WHERE run_id IN (SELECT id FROM runs WHERE thread_id = ? OR task_id = ?)
+          AND kind = 'message.completed' AND json_extract(payload, '$.role') = 'user' AND json_extract(payload, '$.messageId') = ?
+        LIMIT 1`,
+          )
+          .get(thread, task, messageId, thread, messageId, thread, messageId, thread, taskId ?? null, messageId),
+      );
+    },
     "runs.start": async (params) => {
       if (params.sender) throw new Error("The sending account changed.");
       const { messageId, threadId, taskId } = params;

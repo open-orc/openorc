@@ -1,7 +1,6 @@
 import type { Quote } from "@openorc/client";
 import { useCallback, useState } from "react";
-import { storage } from "../client";
-import { currentPhoneScope } from "./outbox";
+import { composerStorage, currentPhoneScope } from "./outbox";
 import type { DraftReply, DraftTag } from "./note-draft";
 
 /** An image in a draft: where the Mac saved it, and the resized copy the phone shows. */
@@ -26,7 +25,7 @@ const keyOf = (scope: string) => "draft." + scope;
 
 function read(scope: string): Draft {
   try {
-    const saved = storage.getString(keyOf(scope));
+    const saved = composerStorage(scope).getString(keyOf(scope));
     return saved ? { ...EMPTY, ...(JSON.parse(saved) as Partial<Draft>) } : EMPTY;
   } catch {
     return EMPTY;
@@ -34,8 +33,8 @@ function read(scope: string): Draft {
 }
 
 function write(scope: string, draft: Draft): void {
-  if (draft.text || draft.images.length || draft.quotes?.length) storage.set(keyOf(scope), JSON.stringify(draft));
-  else storage.remove(keyOf(scope));
+  if (draft.text || draft.images.length || draft.quotes?.length) composerStorage(scope).set(keyOf(scope), JSON.stringify(draft));
+  else composerStorage(scope).remove(keyOf(scope));
 }
 
 /** Adds words to a thread's draft from outside its composer, after what is written there, as a task's button set not to send does. */
@@ -55,7 +54,7 @@ export function useDraft(scope: string, threadId: string): [Draft, (update: (dra
   const update = useCallback(
     (change: (draft: Draft) => Draft) => {
       // The saved draft is the one to change: an image or a send can land after the reader swiped back.
-      if (scope.startsWith("online:") && currentPhoneScope(threadId) !== scope) return;
+      if ((scope.startsWith("online:") || scope.startsWith("session:")) && currentPhoneScope(threadId) !== scope) return;
       const next = change(read(scope));
       write(scope, next);
       setDraft(next);

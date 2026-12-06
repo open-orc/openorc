@@ -277,3 +277,27 @@ it("never restores a departing member’s text in another member’s composer on
     cache.clear();
   }
 });
+
+it("sends through an older Mac with a session-only hosted draft and recovery", async () => {
+  const { queryClient: cache } = mac.phone!.module;
+  cache.setQueryData(["threads.get", { id: "t1" }], { owner: { brain: "hosted", reach: "live" } });
+  cache.setQueryData(["spaces.status", {}], { state: "ready", reach: "live", userId: "riley", spaces: [] });
+  try {
+    const scope = currentPhoneScope("t1");
+    expect(scope).toBeTruthy();
+    mac.phone!.saved.set("draft.mac-1.t1", JSON.stringify({ text: "unattributed", images: [] }));
+    const composer = renderHook(() => useComposer(input()), { wrapper: mac.phone!.wrapper });
+    expect(composer.result.current.draft.text).toBe("");
+    act(() => composer.result.current.setText("old peer"));
+    act(() => composer.result.current.primary());
+    await waitFor(() => expect(mac.starts[0]?.text).toBe("old peer"));
+    await act(async () => mac.starts[0]!.fail(new Error("offline")));
+    expect([...mac.phone!.saved.values()].join("")).not.toContain("old peer");
+    act(() => outbox.edit(scope!, outbox.read(scope!)[0]!.id));
+    expect(composer.result.current.draft.text).toBe("old peer");
+    cache.setQueryData(["spaces.status", {}], { state: "ready", reach: "live", userId: "mara", spaces: [] });
+    expect(currentPhoneScope("t1")).not.toBe(scope);
+  } finally {
+    cache.clear();
+  }
+});

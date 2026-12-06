@@ -258,11 +258,19 @@ describe("compaction and delivery recovery", () => {
       core.handle({ type: "rpc", id: 2, method: "runs.start", params: { threadId: thread.id, prompt: params.text, messageId: id, agent: "codex", mode: "act", permissionMode: "trusted" } });
     const queue = () => core.handle({ type: "rpc", id: 3, method: "threads.queue", params: { id: thread.id, text: params.text, requestKey: id } });
     expect(await retry()).toMatchObject({ type: "rpc.error", message: "offline" });
+    const known = () => core.handle({ type: "rpc", id: 4, method: "runs.delivery", params: { threadId: thread.id, messageId: id } });
+    expect(await known()).toMatchObject({ type: "rpc.result", result: false });
     const inFlight = retry();
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const response = known();
+    const heard = vi.fn();
+    void response.then(heard);
     const joined = [retry(), start(), queue()];
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(heard).not.toHaveBeenCalled();
     accept();
     for (const reply of await Promise.all([inFlight, ...joined, retry()])) expect(reply.type).toBe("rpc.result");
+    expect(await response).toMatchObject({ type: "rpc.result", result: true });
     expect(await start()).toMatchObject({ type: "rpc.result", result: { id: run.id } });
     expect(await queue()).toMatchObject({ type: "rpc.result", result: [] });
     expect(send).toHaveBeenCalledTimes(2);
@@ -281,6 +289,7 @@ describe("compaction and delivery recovery", () => {
     const pending = core.threads.compact(thread.id);
     core.threads.queue(thread.id, "Queued while compacting", [], "user-before-reload");
     expect(core.threads.get(thread.id)?.queued[0]?.requestKey).toBe("user-before-reload");
+    expect(await core.handle({ type: "rpc", id: 5, method: "runs.delivery", params: { threadId: thread.id, messageId: "user-before-reload" } })).toMatchObject({ result: true });
     expect(send).not.toHaveBeenCalled();
     finish();
     await pending;

@@ -258,7 +258,10 @@ export async function sendMessage(calls: SubmitCalls, randomId: () => string, re
 /** The one way to send. `pending` and `error` cover every call a send can make. */
 export function useSubmitWith(useRpcMutation: ClientQueries["useRpcMutation"], randomId: () => string) {
   const calls = { start: useRpcMutation("runs.start"), send: useRpcMutation("runs.send"), queue: useRpcMutation("threads.queue") };
+  const lookup = useRpcMutation("runs.delivery");
   return {
+    status: ({ target, sender }: Omit<SubmitRequest, "now">, messageId: string) =>
+      lookup.mutateAsync({ ...(target.kind === "thread" ? { threadId: target.threadId } : { taskId: target.taskId }), messageId, ...(sender && { sender }) }),
     submit: (request: SubmitRequest, message: OutgoingMessage) => sendMessage(calls, randomId, request, message),
     pending: calls.start.isPending || calls.send.isPending || calls.queue.isPending,
     error: calls.start.error ?? calls.send.error ?? calls.queue.error,

@@ -8,7 +8,7 @@ import { outbox, type SentDraft } from "../lib/outbox";
 import { keepReturnedFiles } from "../lib/returned-files";
 import { readDraft, writeDraft } from "../lib/drafts";
 
-type Submitter = { submit(request: SubmitRequest, message: OutgoingMessage): Promise<SubmitPlan["kind"]> };
+type Submitter = { status(request: Omit<SubmitRequest, "now">, id: string): Promise<boolean>; submit(request: SubmitRequest, message: OutgoingMessage): Promise<SubmitPlan["kind"]> };
 
 const NO_QUEUE: QueuedMessage[] = [];
 const newId = () => crypto.randomUUID();

@@ -87,6 +87,11 @@ async function together(threadId: string, ready: (state: ThreadCollaboration) =>
   return state!;
 }
 const sentTo = (threadId: string) => stand.sent.filter((each) => each.threadId === threadId);
+async function delivery(threadId: string, messageId: string) {
+  const thread = await phone.call("threads.get", { id: threadId });
+  const sender = senderOf(phoneScope("paired", threadId, thread?.owner, await phone.call("spaces.status", {}))!)!;
+  return phone.call("runs.delivery", { threadId, sender, messageId });
+}
 const stops = (threadId: string) => stand.requests.filter((request) => request.method === "POST" && request.path === `/hosted/threads/${threadId}/stop`).length;
 
 it("joins a teammate's running turn it saw, as the person's own message, with the Mac asleep", async () => {
@@ -97,6 +102,7 @@ it("joins a teammate's running turn it saw, as the person's own message, with th
   await call("runs.send", { runId: hostedRunId(threadId), text: "Keep the annual toggle on top.", expectedTurnId: live.id });
   const sent = sentTo(threadId).slice(before);
   expect(sent).toHaveLength(1);
+  await expect(delivery(threadId, String(sent[0]!.body.id))).resolves.toBe(true);
   expect(sent[0]!.body).toMatchObject({ text: "Keep the annual toggle on top.", expectedTurnId: live.id });
 });
 
@@ -134,6 +140,8 @@ it("queues for after a running turn and takes its own waiting message back", asy
   const queued = (await call("threads.queue", { id: threadId, text: "Then the header." })) as { id: string; text: string }[];
   const mine = queued.find((each) => each.text === "Then the header.");
   expect(mine).toBeDefined();
+  await expect(delivery(threadId, mine!.id)).resolves.toBe(true);
+  await expect(delivery(threadId, crypto.randomUUID())).resolves.toBe(false);
   expect(sentTo(threadId).at(-1)!.body).toMatchObject({ text: "Then the header.", delivery: "after" });
   const left = (await call("threads.unqueue", { id: threadId, messageId: mine!.id })) as { id: string }[];
   expect(left.some((each) => each.id === mine!.id)).toBe(false);

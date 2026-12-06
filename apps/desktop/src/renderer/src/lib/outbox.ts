@@ -47,7 +47,7 @@ export const recoveryStore: OutboxStore<SentDraft> = {
       const raw = localStorage.getItem(key);
       try {
         const row: Outgoing<SentDraft> | null = raw ? JSON.parse(raw) : null;
-        if (row && typeof row.error === "string" && key === recordKey(scope, row.id)) records.push(row);
+        if (row && typeof row.id === "string" && row.message && row.draft && key === recordKey(scope, row.id)) records.push(row);
       } catch {
         // A damaged record must not hide other messages in this conversation.
       }
@@ -64,8 +64,8 @@ export const recoveryStore: OutboxStore<SentDraft> = {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   },
-  exclusive(scope, id, action) {
-    if (navigator.locks) void navigator.locks.request(recordKey(scope, id), { ifAvailable: true }, (lock) => (lock ? action() : undefined));
+  exclusive(scope, id, action, wait) {
+    if (navigator.locks) void navigator.locks.request(recordKey(scope, id), { ifAvailable: !wait }, (lock) => (lock ? action() : undefined));
     else void action();
   },
 };

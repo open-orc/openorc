@@ -25,10 +25,11 @@ const request: Omit<SubmitRequest, "now"> = {
 
 type Call = { request: SubmitRequest; message: OutgoingMessage; reply: { resolve(kind: SubmitPlan["kind"]): void; reject(error: Error): void } };
 
-function setup(queued: QueuedMessage[] = [], outbox = createOutbox<string>()) {
+function setup(queued: QueuedMessage[] = [], outbox = createOutbox<string>(), status = vi.fn(async (_request: Omit<SubmitRequest, "now">, _id: string) => false)) {
   const calls: Call[] = [];
   const giveBack = vi.fn();
   const submitter = {
+    status,
     submit: (sent: SubmitRequest, message: OutgoingMessage) => new Promise<SubmitPlan["kind"]>((resolve, reject) => calls.push({ request: sent, message, reply: { resolve, reject } })),
   };
   let ids = 0;
@@ -207,7 +208,8 @@ it("restores a held Retry after quitting, then removes it when history records t
   first.hook.unmount();
 
   const reopened = setup([], createOutbox(store));
-  expect(reopened.hook.result.current.shown?.blocks).toMatchObject([{ id: "user-id-1", failed: "offline" }]);
+  expect(reopened.hook.result.current.shown?.blocks).toMatchObject([{ id: "user-id-1", pending: true }]);
+  expect(reopened.hook.result.current.shown?.blocks[0]).not.toHaveProperty("failed");
   reopened.hook.rerender({ current: request, run: { ...recorded("user-id-1", "before quit"), blockIndex: new Map() } });
   expect(reopened.hook.result.current.shown?.blocks).toHaveLength(1);
   expect(reopened.outbox.read("home")).toEqual([]);
@@ -285,4 +287,53 @@ it("leaves the composer owning its draft if the first recovery write fails", () 
   expect(() => first.hook.result.current.send({ ...request, now: false }, { text: "quota", attachments: [] }, "quota")).toThrow("Quota exceeded");
   expect(first.outbox.read("home")).toEqual([]);
   expect(first.calls).toHaveLength(0);
+});
+
+it.each([true, false])("withholds Edit and Retry in another renderer until the core settles the pending ID (accepted %s)", async (accepted) => {
+  const store = textStore();
+  const first = setup([], createOutbox(store));
+  act(() => first.hook.result.current.send({ ...request, now: true }, { text: "slow send", attachments: [] }, "original draft"));
+  await vi.waitFor(() => expect(first.calls).toHaveLength(1));
+  let settle!: (value: boolean) => void;
+  const status = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        settle = resolve;
+      }),
+  );
+  const other = setup([], createOutbox(store), status);
+  expect(other.hook.result.current.shown?.blocks[0]).not.toHaveProperty("failed");
+  act(() => {
+    other.outbox.edit("home", "user-id-1");
+    other.outbox.retry("home", "user-id-1");
+  });
+  expect(other.giveBack).not.toHaveBeenCalled();
+  expect(other.calls).toHaveLength(0);
+  await vi.waitFor(() => expect(status).toHaveBeenCalledWith(expect.objectContaining({ target: request.target }), "user-id-1"));
+  await act(async () => settle(accepted));
+  if (accepted) expect(store.kept.size).toBe(0);
+  else {
+    act(() => other.outbox.edit("home", "user-id-1"));
+    expect(other.giveBack).toHaveBeenCalledWith("original draft", null);
+  }
+});
+
+it("keeps a previous build’s unconfirmed send pending when its Mac cannot answer", async () => {
+  const store = textStore();
+  store.put("home", { ...sent("user-legacy", 5), error: "Delivery hasn’t been confirmed." });
+  const offline = vi.fn(async () => {
+    throw new Error("Mac offline");
+  });
+  const first = setup([], createOutbox(store), offline);
+  await vi.waitFor(() => expect(offline).toHaveBeenCalled());
+  expect(first.hook.result.current.shown?.blocks[0]).not.toHaveProperty("failed");
+  act(() => first.outbox.edit("home", "user-legacy"));
+  expect(first.giveBack).not.toHaveBeenCalled();
+  first.hook.unmount();
+  setup(
+    [],
+    createOutbox(store),
+    vi.fn(async () => true),
+  );
+  await vi.waitFor(() => expect(store.kept.size).toBe(0));
 });
