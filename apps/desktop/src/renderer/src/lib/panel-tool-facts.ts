@@ -10,7 +10,7 @@ import { useSpaceRpc } from "./space-queries";
 type Place = "here" | "cloud" | null;
 
 function useChangedFiles(threadId: string, place: Place): number | undefined {
-  const here = useRpc("review.threadChanges", { threadId }, { enabled: place === "here", refetchInterval: 8000 });
+  const here = useRpc("review.threadChanges", { threadId }, { enabled: place === "here" });
   const off = useHostedChangesReason(threadId, place === "cloud");
   const cloud = useRpc("hosted.review.changes", { threadId }, { enabled: place === "cloud" && off === null });
   if (place === "here") return here.data?.totals.files;
@@ -20,8 +20,8 @@ function useChangedFiles(threadId: string, place: Place): number | undefined {
 
 /** A thread's commits, or the ones its branch holds that origin lacks, as Commits lists them. */
 function useCommitCount(threadId: string, place: Place): number | undefined {
-  const log = useRpc("git.threadLog", { threadId }, { enabled: place === "here", refetchInterval: 8000 });
-  const push = useRpc("git.threadPushState", { threadId }, { enabled: place === "here", refetchInterval: 8000 });
+  const log = useRpc("git.threadLog", { threadId }, { enabled: place === "here" });
+  const push = useRpc("git.threadPushState", { threadId }, { enabled: place === "here" });
   const cloud = useRpc("hosted.review.commits", { threadId }, { enabled: place === "cloud" });
   if (place === "cloud") return cloud.data?.total;
   return log.data ? log.data.length || (push.data?.unpushedCount ?? 0) : undefined;
@@ -32,9 +32,12 @@ function useOpenPullRequests(projectId: string, enabled: boolean): number | unde
   return useSpaceRpc("pulls.counts", { projectId, ...everyPullRequestCounted }, { enabled: enabled && system.data?.gh.installed === true }).data?.open;
 }
 
-/** The simulators and emulators running on this Mac. Nothing is listed while device support is off. */
+/**
+ * The simulators and emulators running on this Mac. Nothing is listed while device support is off. Only the setting is
+ * wanted from the status, which also probes this computer, so it is asked once and again only when the core says it changed.
+ */
 function useRunningDevices(enabled: boolean): number | undefined {
-  const support = useRpc("devices.status", {}, { enabled });
+  const support = useRpc("devices.status", {}, { enabled, staleTime: Infinity, gcTime: Infinity });
   const on = support.data?.settings.enabled;
   const list = useRpc("devices.list", {}, { enabled: enabled && on === true });
   if (on === false) return 0;
@@ -54,8 +57,8 @@ export function useToolFacts(context: PanelContext, tools: readonly PanelTab[]):
   const changes = useChangedFiles(threadId, place("changes"));
   const commits = useCommitCount(threadId, place("commits"));
   const pulls = useOpenPullRequests(context.project.id, offered("pulls"));
-  const plans = useConversationPlans(threadId, offered("plan"));
-  const tasks = useRpc("tasks.list", { threadId }, { enabled: offered("tasks") });
+  const plans = useConversationPlans(threadId, place("plan") === "here");
+  const tasks = useRpc("tasks.list", { threadId }, { enabled: place("tasks") === "here" });
   const device = useRunningDevices(offered("device"));
   if (!thread) return null;
   return {
