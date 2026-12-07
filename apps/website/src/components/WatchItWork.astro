@@ -81,7 +81,7 @@ const scenes = [
     for (const panel of panels) new MutationObserver(readLamps).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     // A task's row of tabs scrolls sideways where it is wider than its column, and so does a scene's row of threads.
     for (const track of stage.querySelectorAll<HTMLElement>(".hs-task-tabs .hs-track")) markEnds(track);
-    for (const scene of stage.querySelectorAll<HTMLElement>(".hero-scene")) followThreads(scene, readLamps);
+    const first = panels.map((panel) => followThreads(panel.querySelector<HTMLElement>(".hero-scene")!, readLamps));
     markAbove(stage);
     const players = new Map<number, ScenePlayer>();
     // A scene's player starts the first time the scene is asked to play; until then it rests as the server drew it.
@@ -94,7 +94,12 @@ const scenes = [
     };
 
     panels.forEach((panel, index) => panel.querySelector(".watch-replay")?.addEventListener("click", () => player(index).replay()));
-    if (tabs && initTabs(watch, (index) => player(index).start())) {
+    // A picked scene plays from its first moment, with its row of threads back on the first thread.
+    const pick = (index: number) => {
+      player(index).start();
+      first[index]?.();
+    };
+    if (tabs && initTabs(watch, pick)) {
       tabs.hidden = false;
       followKnob(tabs);
     }
