@@ -14,6 +14,8 @@ import {
   conversationSteerReason,
   processFit,
   RESTART_PROMPT,
+  startSendBlock,
+  useThreadStart,
   type SubmitRequest,
 } from "@openorc/client";
 import {
@@ -75,7 +77,7 @@ import { useThreadControls } from "./useThreadControls";
 import { ConversationDraftBoundary } from "./ConversationDraftBoundary";
 import { useTaskComposerDraft } from "../lib/task-composer-draft";
 import { forgetHostedIntent, withHostedIntent } from "../lib/hosted-send-intent";
-import { OutboxKey } from "../lib/outbox";
+import { OutboxKey, starts } from "../lib/outbox";
 
 export type ConversationScope = { kind: "task"; task: Task } | { kind: "thread"; thread: ThreadSummary };
 
@@ -241,15 +243,28 @@ function TranscriptContext({
   );
 }
 
+/**
+ * The conversation's runs, and its thread as the Mac holds it. A thread whose start the Mac refused it holds not at all:
+ * nothing of it is read or saved there, and `startBlock` says why its composer sends nothing.
+ */
+function useConversationRuns(scope: ConversationScope) {
+  const startBlock = startSendBlock(useThreadStart(starts, scope.kind === "thread" ? scope.thread.id : ""));
+  const held = scope.kind === "thread" && !startBlock ? scope.thread : null;
+  const runsQuery = useRpc(scope.kind === "task" ? "runs.listForTask" : "runs.listForThread", scope.kind === "task" ? { taskId: scope.task.id } : { threadId: held?.id ?? "" }, {
+    enabled: scope.kind === "task" || Boolean(held),
+  });
+  return { runsQuery, held, startBlock };
+}
+
 function IndividualConversation({ scope, project, draftKey: capturedKey, hostedFiles }: { scope: ConversationScope; project: Project; draftKey?: string; hostedFiles?: HostedFileScope | null }) {
-  const runsQuery = useRpc(scope.kind === "task" ? "runs.listForTask" : "runs.listForThread", scope.kind === "task" ? { taskId: scope.task.id } : { threadId: scope.thread.id });
+  const { runsQuery, held, startBlock } = useConversationRuns(scope);
   const runs = runsQuery.data ?? [];
   const firstTaskRun = scope.kind === "task" && runs.length === 0;
   const [selectedWorkspace, setWorkspace] = useState<WorkspaceMode | null>(null);
   const workspaceMode = conversationWorkspaceMode({ scope, firstTaskRun, selected: selectedWorkspace });
   const thread = scope.kind === "thread" ? scope.thread : null;
   const conversation = { kind: scope.kind, id: scope.kind === "thread" ? scope.thread.id : scope.task.id };
-  const { checkout, changes: composerChanges, git, commits } = useCheckout(thread, project);
+  const { checkout, changes: composerChanges, git, commits } = useCheckout(held, project);
   const accounts = useThreadAccounts(thread, project);
 
   const activeRun: Run | undefined = runs[runs.length - 1];
@@ -265,7 +280,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const voice = useRunVoices(orclings.voice, runs, thread);
   const together = useThreadVoices(thread);
   const draftKey = capturedKey ?? conversationDraftKey(conversation.id);
-  const { prompt, setPrompt, clearDraft, error: draftError } = useConversationDraft({ draftKey, threadId: thread?.id ?? null, initialText: thread?.draft ?? "" });
+  const { prompt, setPrompt, clearDraft, error: draftError } = useConversationDraft({ draftKey, threadId: held?.id ?? null, initialText: thread?.draft ?? "" });
   const taskDraft = useTaskComposerDraft({ scope: hostedFiles ?? null, threadId: thread?.id ?? null, draftKey, prompt, setPrompt });
   const submitter = useSubmit();
   const [sends, setSends] = useState(0);
@@ -344,7 +359,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
         <TranscriptContext voice={voice} marks={marks} footers={footers} answersBlocked={answersBlocked} together={together.voices} notes={notes} thread={thread} composer={composer}>
           <OutboxKey.Provider value={draftKey}>
             <Transcript
-              working={working}
+              working={working || optimistic.sending}
               media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
               run={heard}
               scrollKey={conversation.id}
@@ -414,7 +429,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
                 </>
               }
               allowEmpty={firstTaskRun}
-              disabledReason={taskDraft.blocked ?? sendDisabledReason ?? orclings.disabledReason ?? cloud.blocked}
+              disabledReason={taskDraft.blocked ?? startBlock ?? sendDisabledReason ?? orclings.disabledReason ?? cloud.blocked}
               live={live && activeRun ? { runId: activeRun.id, working } : null}
               queueing={Boolean(thread && working)}
               liveByDefault

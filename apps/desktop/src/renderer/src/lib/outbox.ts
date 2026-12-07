@@ -1,8 +1,8 @@
-import { createOutbox, type Outgoing, type OutboxStore } from "@openorc/client";
+import { createOutbox, createThreadStarts, type Outgoing, type OutboxStore } from "@openorc/client";
 import type { OnlineTaskThreadDraft, SpacesStatus } from "@openorc/protocol";
 import { createContext } from "react";
 import { gateIdentity } from "./organization-access-store";
-import { readDraft, removeDraft } from "./drafts";
+import { conversationDraftKey, readDraft, removeDraft } from "./drafts";
 
 /**
  * What the composer held for a message on its way: its words, the paths of its files and the task prepared with it,
@@ -71,6 +71,9 @@ export const recoveryStore: OutboxStore<SentDraft> = {
 };
 
 export const outbox = createOutbox(recoveryStore);
+
+/** The threads this window is starting, each shown from what it sent until the Mac holds it. */
+export const starts = createThreadStarts(outbox, () => crypto.randomUUID(), conversationDraftKey);
 
 type StorageKeys = { keys(): string[]; removeItem(key: string): void };
 

@@ -1,4 +1,4 @@
-import { createOutbox, type Outgoing } from "@openorc/client";
+import { createOutbox, createThreadStarts, type Outgoing } from "@openorc/client";
 import { createContext, useContext } from "react";
 import { cloud, link, queryClient, shownMacId, storage } from "../client";
 import type { Draft } from "./drafts";
@@ -89,6 +89,13 @@ export const outbox = createOutbox<Draft>({
       kept(scope).filter((each) => each.id !== id),
     ),
 });
+
+/** The threads this phone is starting on its Mac, each shown from what it sent until the Mac holds it. */
+export const starts = createThreadStarts(
+  outbox,
+  () => crypto.randomUUID(),
+  (threadId) => localPhoneKey(shownMacId(), threadId),
+);
 
 export const OutboxKey = createContext<string | null>(null);
 

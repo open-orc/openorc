@@ -1,7 +1,6 @@
 import { audit, checkpoints, conversation, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
 import { diffStat, git, pinObject, switchFiles, treeHash, workspaceTransfer } from "@openorc/git";
 import {
-  THREAD_EXISTS,
   WORKSPACE_ID,
   executionModeUnavailable,
   forkUnavailable,
@@ -19,12 +18,12 @@ import {
   type ThreadSummary,
   type WorkspaceMode,
 } from "@openorc/protocol";
-import { randomUUID } from "node:crypto";
 import { realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Logger } from "../transport.js";
 import { checkpointRefs, unpinProjectRefs } from "./checkpoint-refs.js";
 import { executionFolder } from "./conversation-folder.js";
+import { PendingThreads, newThreadId } from "./pending-threads.js";
 import { inUnvettedCopy } from "./review-copies.js";
 import type { RunService } from "./runs.js";
 import { ThreadAgentTools } from "./thread-agent-tools.js";
@@ -62,6 +61,8 @@ export class ThreadService {
   private readonly agentTools: ThreadAgentTools;
   private readonly sessions: ThreadSessions;
   readonly rewinds: ThreadRewinds;
+  /** Threads a start named, until the start ends: calls about one wait for it. */
+  readonly pending = new PendingThreads();
 
   constructor(
     private readonly db: Db,
@@ -167,7 +168,7 @@ export class ThreadService {
     const project = input.projectId === WORKSPACE_ID ? { ...home, rootPath: await directory(input.workingDirectory ?? home.rootPath) } : home;
     const workspaceMode = input.checkout ? "worktree" : (input.workspaceMode ?? "current");
     await this.workspaces.assertNewThreadWorkspace(project, workspaceMode, Boolean(input.checkout));
-    const id = this.newThreadId(input.id);
+    const id = newThreadId(this.db, input.id);
     const title = input.title?.trim() || titleFromPrompt(input.prompt);
     const destination = this.workspaces.threadPath({ id, title, workspaceMode, worktreePath: input.checkout?.path ?? null }, project);
     const started = await this.writers.withLease(
@@ -215,6 +216,7 @@ export class ThreadService {
             mode: input.mode,
             permissionMode: input.permissionMode,
             prompt: input.prompt,
+            promptMessageId: input.promptMessageId,
             ...(input.promptRole ? { promptRole: input.promptRole } : {}),
             resume: false,
             workspaceLease,
@@ -234,12 +236,6 @@ export class ThreadService {
     // Delivery takes its own lease on the worktree, so it starts once this one is released.
     if (!started.run) void this.messageQueue.drainQueue(started.thread.id);
     return started;
-  }
-
-  /** The id its owner chose, unless a thread has it already, or a new one. */
-  private newThreadId(chosen: string | undefined): string {
-    if (chosen && threads.get(this.db, chosen)) throw new Error(THREAD_EXISTS);
-    return chosen ?? randomUUID();
   }
 
   /** Admit a conversation without starting a provider: routing questions are real conversation turns. */

@@ -34,6 +34,7 @@ export function createThreadLaunchHandlers({
     "threads.exportPlan": ({ id, planId, filename }) => threadService.exportPlan(id, planId, filename),
     "threads.start": ({
       id,
+      messageId,
       projectId,
       workingDirectory,
       agent,
@@ -55,6 +56,8 @@ export function createThreadLaunchHandlers({
       assertStartsHere({ hosted });
       if (executionTarget?.kind === "orcling") {
         return orclings.startThread(executionTarget.orclingId, {
+          ...(id ? { id } : {}),
+          promptMessageId: messageId,
           projectId,
           claudeAccountId,
           mode,
@@ -79,6 +82,7 @@ export function createThreadLaunchHandlers({
         ...(workspaceMode ? { workspaceMode } : {}),
         ...(baseRef ? { baseRef } : {}),
         prompt,
+        promptMessageId: messageId,
         attachments,
         title,
       });

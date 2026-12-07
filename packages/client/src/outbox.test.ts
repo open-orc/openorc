@@ -68,8 +68,12 @@ it("keeps a message that did not go where it shows, sends it again under the sam
   expect(hook.result.current.shown!.blocks).toMatchObject([{ text: "see this", failed: "offline" }]);
   expect(giveBack).not.toHaveBeenCalled();
 
+  const retriedAt = Date.now() + 60_000;
+  vi.spyOn(Date, "now").mockReturnValue(retriedAt);
   act(() => outbox.retry("home", "user-id-1"));
+  vi.restoreAllMocks();
   expect(hook.result.current.shown!.blocks[0]).not.toHaveProperty("failed");
+  expect(hook.result.current.shown!.blocks[0], "sent again now, so its turn counts from the retry").toMatchObject({ at: retriedAt });
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   expect(calls[1]!.message.messageId).toBe("user-id-1");
   await act(async () => calls[1]!.reply.reject(new Error("still offline")));

@@ -87,11 +87,14 @@ interface RunLaunchDependencies {
   installation: (agent: AgentKind) => number;
 }
 
+/** What a start that failed before its run said first, recorded under the id its starter already shows it by. */
+export type StartFailureInput = { prompt: string; attachments?: string[] | undefined; promptRole?: "user" | "system"; promptMessageId?: string | undefined };
+
 export class RunLaunch {
   constructor(private readonly deps: RunLaunchDependencies) {}
 
   /** Keep an admitted thread recoverable when setup fails before a provider run exists. */
-  recordStartFailure(thread: Thread, input: { prompt: string; attachments?: string[] | undefined; promptRole?: "user" | "system" }, error: unknown): void {
+  recordStartFailure(thread: Thread, input: StartFailureInput, error: unknown): void {
     if (runs.listForThread(this.deps.db, thread.id).length) return;
     const runId = randomUUID(),
       ts = Date.now();
@@ -115,7 +118,7 @@ export class RunLaunch {
       type: "message.completed",
       runId,
       ts,
-      messageId: `initial-${runId}`,
+      messageId: input.promptMessageId ?? `initial-${runId}`,
       role: input.promptRole ?? "user",
       text: input.prompt,
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),

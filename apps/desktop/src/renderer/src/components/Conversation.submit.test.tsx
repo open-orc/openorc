@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentEvent, AgentKind, PermissionPreset, Project, Run, RunMode, ThreadSummary } from "@openorc/protocol";
@@ -7,7 +7,7 @@ import { conversationDraftKey, readDraft } from "../lib/drafts";
 import { core } from "../lib/rpc";
 import type { ComposerProps } from "./Composer";
 import { Conversation } from "./Conversation";
-import { outbox } from "../lib/outbox";
+import { outbox, starts } from "../lib/outbox";
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -204,6 +204,45 @@ it("keeps a queued message in the conversation's saved draft when the queue refu
   expect(readDraft(key, { text: "" }).text).toBe("keep these words");
   expect(readDraft(`${key}.attachments`, { attachments: [] as { path: string }[] }).attachments.map((file) => file.path)).toEqual(["/a/shot.png"]);
   expect(outbox.read("conversation.thread")).toEqual([]);
+});
+
+it("shows a thread this window is starting from what it sent, with Retry and Edit on its first message the start's own", async () => {
+  const sent: unknown[] = [];
+  let refuse: (error: Error) => void = () => undefined;
+  const reopen = vi.fn();
+  const draft = { text: "Fix the flaky test", attachments: [] };
+  const id = starts.start({
+    params: { projectId: "project", agent: "codex", model: "gpt-5", mode: "act", permissionMode: "trusted", workspaceMode: "current", prompt: draft.text },
+    choice: { agent: "codex", model: "gpt-5", effort: null, fastMode: false },
+    draft,
+    line: { launch: (params) => new Promise((_started, refused) => (sent.push(params), (refuse = refused))), exists: async () => false, forget: () => undefined },
+    giveBack: () => undefined,
+    reopen,
+  });
+  const shown = { thread: starts.read(id)!.thread };
+  const view = await open(shown);
+  expect(screen.getByText("Fix the flaky test")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+  refuse(new Error("Codex is not signed in."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy());
+  shown.thread = starts.read(id)!.thread;
+  view.heard();
+  expect(composer.props?.disabledReason).toBe("This thread didn’t start. Retry or edit its first message.");
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(sent, "the start again, under the same ids").toEqual([sent[0], sent[0]]);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+  refuse(new Error("Codex is not signed in."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(reopen).toHaveBeenCalledWith({ threadId: id, projectId: "project", draft });
+  expect(outbox.read(conversationDraftKey(id))).toEqual([]);
+  expect(
+    vi.mocked(core.call).mock.calls.filter(([method]) => sends.has(method)),
+    "no composer sent it",
+  ).toEqual([]);
 });
 
 it("offers the other signed-in Claude accounts after a usage limit, and goes on with the one chosen", async () => {

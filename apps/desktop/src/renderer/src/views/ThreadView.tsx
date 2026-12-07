@@ -67,7 +67,16 @@ function AccessibleThread({ threadId, first, last, focused, onClose }: ThreadVie
     <ClaudeAccountScope id={t.claudeAccountId ?? "claude-cli"}>
       {!isSubagentThread(t) && t.owner?.brain !== "hosted" ? <RevealEmittedPlan key={threadId} threadId={threadId} focused={focused} /> : null}
       <main className="workspace-main well flex-1 min-w-0 flex flex-col">
-        <ThreadHeader thread={t} renaming={renaming} onRenamingChange={setRenaming} onRename={(title) => update.mutate({ id: t.id, patch: { title } })} first={first} last={last} onClose={onClose} />
+        <ThreadHeader
+          thread={t}
+          refused={Boolean(thread.starting?.failed)}
+          renaming={renaming}
+          onRenamingChange={setRenaming}
+          onRename={(title) => update.mutate({ id: t.id, patch: { title } })}
+          first={first}
+          last={last}
+          onClose={onClose}
+        />
         {/* Header controls own their thread explicitly; only conversation interaction activates a pane. */}
         <div className="thread-pane-content flex-1 min-h-0" onPointerDownCapture={activate} onFocusCapture={activate}>
           <Conversation key={t.id} scope={{ kind: "thread", thread: t }} project={p} />

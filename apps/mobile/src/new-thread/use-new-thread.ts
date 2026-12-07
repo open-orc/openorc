@@ -1,17 +1,21 @@
-import { newThreadChoice, newThreadStartInput, newThreadWorkspaceMode, projectGitView, targetModel } from "@openorc/client";
-import { WORKSPACE_ID, type RpcParams, type WorkspaceMode } from "@openorc/protocol";
+import { newThreadChoice, newThreadStartInput, newThreadWorkspaceMode, projectGitView, targetModel, type ModelChoice, type NewThreadPlace, type TakenBack } from "@openorc/client";
+import { START_IDS, WORKSPACE_ID, type RpcParams, type WorkspaceMode } from "@openorc/protocol";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { link, useRpc, useRpcMutation } from "../client";
+import { call, client, link, useRpc, useRpcMutation } from "../client";
 import { composerControls } from "../composer/composer-state";
+import type { Draft } from "../composer/drafts";
 import { useDimReason } from "../composer/dim-reason";
 import { useNewThreadClaudeAccount } from "../composer/claude-account";
 import type { ComposerSettings } from "../composer/settings-bridge";
 import { useEmptiedPrompt } from "../composer/keyboard-leftover";
 import { useCloudFiles } from "../cloud/cloud-files";
+import { starts } from "../composer/outbox";
+import { useShares } from "../connection/use-shares";
 import { useImageAttach } from "../composer/use-image-attach";
 import { failureMessage } from "../failure";
 import { haptic } from "../ui/haptics";
-import { useSheetDraft, useSheetPermission } from "./drafts";
+import { returnToSheet, useSheetDraft, useSheetPermission } from "./drafts";
 import type { ProjectChoice } from "../projects";
 import type { CloudStart } from "./NewThreadStarting";
 import { startBlocker, unstarted, type SheetDraft } from "./new-thread-state";
@@ -68,21 +72,28 @@ export function useNewThread(project: ProjectChoice) {
   const blocker = startBlocker(draft, { permissionReady: permission.ready }) ?? reach;
   const controls = startControls(draft, uploading, starting, blocker);
   const dim = useDimReason(controls.canSend ? null : blocker);
+  // A Mac that takes the phone's ids opens the thread the moment it is started; an older one answers first.
+  const opensAtOnce = useShares(START_IDS) === true && !project.cloud;
 
   /** Starts the thread and resolves with its id, or with null when nothing could go or the Mac refused. */
   const submit = async (): Promise<string | null> => {
-    if (!controls.canSend || inFlight.current) return null;
-    inFlight.current = true;
-    setStarting(true);
+    if (!controls.canSend || inFlight.current || !settings.choice) return null;
     const sent = { prompt: draft.prompt.trim(), attachments: draft.images.map((image) => image.path) };
     // As the thread's composer does: the prompt empties at once, and comes back if the Mac refuses.
     const taken = { prompt: draft.prompt, images: draft.images };
     setDraft((current) => ({ ...current, prompt: "", images: [] }));
     field.emptied();
     setError(null);
+    const preferred = appSettings?.defaultWorkspaceMode;
+    if (opensAtOnce) {
+      haptic.confirm();
+      return startOnMac(project.id, { ...draft, claudeAccountId }, { permissionMode: permission.permission, ...sent }, { choice: settings.choice, taken, preferred });
+    }
+    inFlight.current = true;
+    setStarting(true);
     if (project.cloud) setCloudStart({ text: sent.prompt, attachments: sent.attachments, at: Date.now() });
     try {
-      const { thread } = await start.mutateAsync(await startInput(project, { ...draft, claudeAccountId }, { permissionMode: permission.permission, ...sent }, appSettings?.defaultWorkspaceMode));
+      const { thread } = await start.mutateAsync(await startInput(project, { ...draft, claudeAccountId }, { permissionMode: permission.permission, ...sent }, preferred));
       haptic.confirm();
       return thread.id;
     } catch (error) {
@@ -161,20 +172,53 @@ export function useDefaultChoice(draft: SheetDraft, setDraft: ReturnType<typeof 
   return appSettings.data;
 }
 
+type Sent = Pick<RpcParams<"threads.start">, "permissionMode" | "prompt" | "attachments">;
+
 /**
  * What a start sends: in a cloud project, OpenOrc Cloud in its space, with no Claude account of the Mac's; else the
  * Mac's place for it, as the desktop's New thread chooses one.
  */
-async function startInput(
-  project: ProjectChoice,
-  draft: SheetDraft,
-  sent: Pick<RpcParams<"threads.start">, "permissionMode" | "prompt" | "attachments">,
-  preferred: WorkspaceMode | undefined,
-): Promise<RpcParams<"threads.start">> {
-  const { claudeAccountId, ...rest } = draft;
+async function startInput(project: ProjectChoice, draft: SheetDraft, sent: Sent, preferred: WorkspaceMode | undefined): Promise<RpcParams<"threads.start">> {
+  const { claudeAccountId: _account, ...rest } = draft;
   if (project.cloud) return { ...newThreadStartInput(rest, { ...sent, workspaceMode: "hosted" }), spaceId: project.cloud.spaceId };
-  const workspaceMode = newThreadWorkspaceMode({ canBranch: await canBranch(project.id), chosen: null, preferred });
+  return macStart(draft, sent, await macPlace(project.id, preferred));
+}
+
+function macStart(draft: SheetDraft, sent: Sent, workspaceMode: NewThreadPlace): RpcParams<"threads.start"> {
+  const { claudeAccountId, ...rest } = draft;
   return newThreadStartInput({ ...rest, ...(claudeAccountId ? { claudeAccountId } : {}) }, { ...sent, workspaceMode });
+}
+
+/** Where a start on the Mac works, as the desktop's New thread decides it: its own worktree where preferred and possible. */
+async function macPlace(projectId: string, preferred: WorkspaceMode | undefined): Promise<NewThreadPlace> {
+  return newThreadWorkspaceMode({ canBranch: await canBranch(projectId), chosen: null, preferred });
+}
+
+/**
+ * A start on the Mac that opens at once: the thread shows from what was sent, under ids made here, while the Mac's git
+ * is read for its place and the Mac starts it. Until then it shows the place preferred. It lands once the phone has
+ * drawn the thread as the Mac holds it then. A start the Mac refuses keeps its message, with Retry and Edit, while the
+ * thread's screen is open; refused with it closed, what it took goes back into the sheet.
+ */
+function startOnMac(projectId: string, draft: SheetDraft, sent: Sent, held: { choice: ModelChoice; taken: Pick<SheetDraft, "prompt" | "images">; preferred: WorkspaceMode | undefined }): string {
+  const { choice, taken, preferred } = held;
+  return starts.start({
+    params: macStart(draft, sent, newThreadWorkspaceMode({ canBranch: projectId !== WORKSPACE_ID, chosen: null, preferred })),
+    choice,
+    draft: { text: taken.prompt, images: taken.images },
+    line: {
+      launch: async ({ id, messageId }) => client.mutate("threads.start", { ...macStart(draft, sent, await macPlace(projectId, preferred)), id, messageId }),
+      exists: async (id) => Boolean(await call("threads.get", { id })),
+      forget: client.forgetThread,
+    },
+    giveBack: (back) => returnToSheet(back.projectId, { prompt: back.draft.text, images: back.draft.images }),
+    reopen: reopenSheet,
+  });
+}
+
+/** Edit on a start the Mac refused: New thread opens on its project, holding what was given back. */
+function reopenSheet({ projectId }: TakenBack<Draft>): void {
+  router.replace({ pathname: "/new", params: { projectId } });
 }
 
 /**

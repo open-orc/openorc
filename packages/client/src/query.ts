@@ -105,6 +105,18 @@ function useRpcMutationOf<M extends RpcMethod>(q: QueryState, method: M) {
   });
 }
 
+/**
+ * A write as `useRpcMutation` makes one, for work that outlives the screen that began it: the reads it changes are read
+ * again at once, and it resolves once the screens have drawn them, so nothing shows what was true before it.
+ */
+async function mutateOf<M extends RpcMethod>(q: QueryState, method: M, params: RpcParams<M>): Promise<RpcResults[M]> {
+  const result = await q.connection.call(method, params);
+  const changed = new Set(invalidatesFor(method, params));
+  await q.client.invalidateQueries({ predicate: (query) => ((query.meta?.["tags"] as string[] | undefined) ?? []).some((tag) => changed.has(tag)) });
+  await drawn();
+  return result;
+}
+
 /** The query cache over one connection: reads keyed by method and params, tagged so writes and pushes refresh them. */
 export function createQueries(connection: CoreConnection, invalidationBatchMs: number) {
   const q: QueryState = {
@@ -120,6 +132,9 @@ export function createQueries(connection: CoreConnection, invalidationBatchMs: n
     useRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>, options?: RpcQueryOptions<M>) => useRpcOf(q, method, params, options),
     useRpcs: <M extends RpcMethod>(method: M, paramsList: readonly RpcParams<M>[], options?: RpcQueryOptions<M>) => useRpcsOf(q, method, paramsList, options),
     useRpcMutation: <M extends RpcMethod>(method: M) => useRpcMutationOf(q, method),
+    mutate: <M extends RpcMethod>(method: M, params: RpcParams<M>) => mutateOf(q, method, params),
+    /** Drops every read about a thread as if none was made: what was read of it while the Mac held no such thread. */
+    forgetThread: (threadId: string) => void q.client.resetQueries({ predicate: (query) => readsThread(query, threadId) }),
     /** A read as useRpc would hold it: from the cache when there, otherwise loaded into it. */
     ensureRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.ensureQueryData<RpcResults[M]>(rpcQuery(q, method, params, {})),
     /** A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is. */

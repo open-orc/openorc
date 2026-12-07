@@ -344,7 +344,8 @@ export {
   isSignal,
 } from "./work-steps.js";
 export { lastRecordedTurn, workDuration, workParts, workTiming, workTurns } from "./work-transcript.js";
-export { createOutbox, queuedWithOutgoing, queueing, useOutbox, useOutgoing, withOutgoing, type Outbox, type OutboxStore, type Outgoing, type Route } from "./outbox.js";
+export { createOutbox, queuedWithOutgoing, queueing, sending, useOutbox, useOutgoing, withOutgoing, type Outbox, type OutboxStore, type Outgoing, type Route } from "./outbox.js";
+export { createThreadStarts, startSendBlock, useThreadStart, type StartLine, type TakenBack, type ThreadStart, type ThreadStarts } from "./thread-starts.js";
 export { useChildThreadPages, cachedChildPage, cachedListPage } from "./thread-child-pages.js";
 export {
   ORCLING_ACCESSORIES,
