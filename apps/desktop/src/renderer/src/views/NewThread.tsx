@@ -1,6 +1,6 @@
 import { useSpaceProjects } from "../lib/space-queries";
-import { newThreadWorkspaceMode, offeredAccount, projectAccountChoice, targetModel, type NewThreadDraft } from "@openorc/client";
-import { WORKSPACE_ID, executionMode, type AppSettings, type ClaudeAccounts, type ModelOption, type Project, type SystemInfo } from "@openorc/protocol";
+import { newThreadWorkspaceMode, offeredAccount, projectAccountChoice, targetModel, type NewThreadDraft, type TakenBack } from "@openorc/client";
+import { WORKSPACE_ID, executionMode, type AppSettings, type ClaudeAccounts, type ModelOption, type Project, type RpcParams, type SystemInfo } from "@openorc/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Composer } from "../components/Composer";
 import { FolderPlus } from "../components/icons";
@@ -35,13 +35,14 @@ import { useNewThreadLocation } from "../lib/new-thread-location";
 import { useNewThreadPreparation } from "../lib/new-thread-preparation";
 import { useNewThreadFiles } from "../lib/new-thread-files";
 import { orclingById, useOrclings } from "../lib/orclings";
+import type { SentDraft } from "../lib/outbox";
 import { branchingReason, loadProjectGit, useProjectGit } from "../lib/project-git";
-import { openThread, useRouter } from "../lib/router";
+import { newThread, openThread, useRouter } from "../lib/router";
 import { useComposerSuggestions } from "../lib/connector-mentions";
 import { projectScope } from "../lib/skill-commands";
 import { useUi } from "../lib/ui";
-import { startNewThread } from "./new-thread-start";
-import { startSpaceThread } from "../lib/space-start";
+import { returnToNewThread, startHere, startNewThread } from "./new-thread-start";
+import { macStartLine, startSpaceThread } from "../lib/space-start";
 import { spaceNavigation, useSpaceNavigation } from "../lib/space-navigation";
 
 /** How long a project switch waits for the reads that size the screen before it swaps without them. */
@@ -144,6 +145,13 @@ function listedPlace(projects: Project[] | undefined, projectId: string, spaceId
   return { cloudOnly: Boolean(spaceId && listed && !listed.rootPath), macFolder: Boolean(listed?.rootPath) };
 }
 
+/** Edit on a start the Mac refused: its words and files go back into New thread, which opens where its thread was. */
+function reopenNewThread({ threadId, projectId, draft }: TakenBack<SentDraft>): void {
+  returnToNewThread(projectId, draft);
+  useRouter.getState().closeThreadPane(threadId);
+  newThread(projectId);
+}
+
 function NewThreadProject({
   projectId,
   projects,
@@ -243,19 +251,13 @@ function NewThreadProject({
     const { generation, key } = spaceNavigation.getState();
     if (disabledReason) throw new Error(disabledReason);
     if (!choice || !selected || target.kind === "unavailable") throw new Error("Choose a project and execution target first.");
+    const draft = { ...runDraft, claudeAccountId, ...(cloudAccounts && { cloudAccountId: cloudAccounts.current }) };
+    const sent = { draft, project: selected, isWorkspace, workspaceMode, permissionMode: permission, text, attachments };
+    // On this Mac the thread opens at once, under an id made here, while the Mac starts it.
+    if (!onCloud) return openThread(startHere({ ...sent, choice, line: macStartLine(spaceId, key), reopen: reopenNewThread }));
     // On OpenOrc Cloud the thread is the server's to make: until it is, the start shows as the thread it becomes.
-    const starting = startNewThread({
-      draft: { ...runDraft, claudeAccountId, ...(cloudAccounts && { cloudAccountId: cloudAccounts.current }) },
-      project: selected,
-      isWorkspace,
-      workspaceMode,
-      permissionMode: permission,
-      text,
-      attachments,
-      files,
-      launch: (params) => startSpaceThread(macStart.macWork ? { ...params, macWork: macStart.macWork } : params, start.mutateAsync, spaceId, key),
-    });
-    const threadId = await cloudStart.run(onCloud, { text, attachments, agent: choice.agent }, starting);
+    const launch = (params: RpcParams<"threads.start">) => startSpaceThread(macStart.macWork ? { ...params, macWork: macStart.macWork } : params, start.mutateAsync, spaceId, key);
+    const threadId = await cloudStart.run({ text, attachments, agent: choice.agent }, startNewThread({ ...sent, files, launch }));
     if (mounted.current && spaceNavigation.getState().generation === generation && useRouter.getState().route.view === "newthread") openThread(threadId);
   };
 

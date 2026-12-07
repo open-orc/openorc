@@ -56,6 +56,7 @@ export function ThreadHeaderPlaceholder({ loading, first, last, onClose }: Place
  */
 export function ThreadHeader({
   thread: t,
+  refused,
   renaming,
   onRenamingChange,
   onRename,
@@ -64,11 +65,14 @@ export function ThreadHeader({
   onClose,
 }: Placement & {
   thread: Thread;
+  /** A start the Mac refused: its header names it, with nothing that acts on a thread the Mac lacks. */
+  refused: boolean;
   renaming: boolean;
   onRenamingChange: (renaming: boolean) => void;
   onRename: (title: string) => void;
 }) {
   const lastPane = useRouter((s) => s.threadIds.at(-1) === t.id);
+  const renamable = !isSubagentThread(t) && !refused;
   // Before a split pane's title the parent reads as a crumb; among the first pane's facts, as a fact of its own.
   const lineage = (fact: boolean) => (
     <>
@@ -93,20 +97,20 @@ export function ThreadHeader({
         <>
           {first ? facts : null}
           <ClosePane onClose={onClose} />
-          <ThreadMenu thread={t} renaming={renaming} {...(isSubagentThread(t) ? {} : { onRename: () => onRenamingChange(true) })} />
-          {!isSubagentThread(t) ? <ThreadTools threadId={t.id} /> : null}
+          {refused ? null : <ThreadMenu thread={t} renaming={renaming} {...(renamable ? { onRename: () => onRenamingChange(true) } : {})} />}
+          {renamable ? <ThreadTools threadId={t.id} /> : null}
         </>
       }
     >
       {first ? (
         <ThreadTabs
           title={renaming ? <ThreadTitle title={t.title} editing onEditingChange={onRenamingChange} onSave={onRename} /> : undefined}
-          {...(isSubagentThread(t) ? {} : { onRename: () => onRenamingChange(true) })}
+          {...(renamable ? { onRename: () => onRenamingChange(true) } : {})}
         />
       ) : (
         <>
           {lineage(false)}
-          {isSubagentThread(t) ? <span className="truncate text-sm">{t.title}</span> : <ThreadTitle title={t.title} editing={renaming} onEditingChange={onRenamingChange} onSave={onRename} />}
+          {renamable ? <ThreadTitle title={t.title} editing={renaming} onEditingChange={onRenamingChange} onSave={onRename} /> : <span className="truncate text-sm">{t.title}</span>}
           {facts}
         </>
       )}

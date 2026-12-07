@@ -1,7 +1,7 @@
 import { PermissionPreset, type ThreadSummary } from "@openorc/protocol";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { shownMacId, storage, client } from "../client";
-import { decodeSheetDraft, type SheetDraft } from "./new-thread-state";
+import { decodeSheetDraft, unstarted, type SheetDraft } from "./new-thread-state";
 import { threadModelChoice } from "@openorc/client";
 
 const draftKey = (projectId: string) => `newthread.${shownMacId() ?? "none"}.${projectId}`;
@@ -47,6 +47,13 @@ export function useSheetDraft(projectId: string): [SheetDraft, (update: (draft: 
     [projectId, key],
   );
   return [draft, update];
+}
+
+/** What a start the Mac refused took goes back into its project's draft, after anything written there since. */
+export function returnToSheet(projectId: string, taken: Pick<SheetDraft, "prompt" | "images">): void {
+  const key = draftKey(projectId);
+  storage.set(key, JSON.stringify(unstarted(taken, readDraft(projectId, storage.getString(key)))));
+  draftListeners.forEach((listener) => listener());
 }
 
 /**

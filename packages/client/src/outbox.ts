@@ -28,6 +28,11 @@ export interface Outgoing<D> {
   failedAt?: number;
   /** When the Mac took it. */
   landedAt?: number;
+  /**
+   * Retry and Edit of its own, which answer in place of any composer's, as a thread's first message is its start's. Its
+   * sender alone can send it again, so it is held here and never saved.
+   */
+  own?: OutboxActions;
 }
 
 /** What Retry and Edit on a message that did not go do, served by the conversation's composer while it is open. */
@@ -72,19 +77,29 @@ function savedRows<D>(store: OutboxStore<D> | undefined, key: string): readonly 
   );
 }
 
+/** A conversation's rows once its store changed: those held here that are still this renderer's, then the rest as saved. */
+function withSaved<D>(held: readonly Outgoing<D>[], saved: readonly Outgoing<D>[], owned: WeakSet<Outgoing<D>>): readonly Outgoing<D>[] {
+  const savedIds = new Set(saved.map((row) => row.id));
+  const pending = held.filter((message) => message.own || message.landedAt !== undefined || (savedIds.has(message.id) && owned.has(message)));
+  const ids = new Set(pending.map((message) => message.id));
+  return [...pending, ...saved.filter((message) => !ids.has(message.id))].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+}
+
 export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
   const lists = new Map<string, readonly Outgoing<D>[]>();
   const listeners = new Map<string, Set<() => void>>();
   // These rows belong to this renderer until its send settles or its failed write can be recovered.
   const owned = new WeakSet<Outgoing<D>>();
   const notify = (key: string) => listeners.get(key)?.forEach((listener) => listener());
+  // Where a message is saved: nowhere, for one with actions of its own.
+  const storeOf = (message: Outgoing<D>) => (message.own ? undefined : store);
   const read = (key: string) => {
     if (!lists.has(key)) lists.set(key, savedRows(store, key));
     return lists.get(key) ?? NONE;
   };
   const keep = (key: string, message: Outgoing<D>) => {
     try {
-      store?.put(key, message);
+      storeOf(message)?.put(key, message);
       return message;
     } catch {
       const local = { ...message, error: message.error + " The original message is still saved." };
@@ -94,15 +109,7 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
   };
   const refresh = (key: string) => {
     if (!store) return;
-    const saved = savedRows(store, key);
-    const savedIds = new Set(saved.map((row) => row.id));
-    const pending = read(key).filter((message) => message.landedAt !== undefined || (savedIds.has(message.id) && owned.has(message)));
-    const ids = new Set(pending.map((message) => message.id));
-    const kept = saved.filter((message) => !ids.has(message.id));
-    lists.set(
-      key,
-      [...pending, ...kept].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
-    );
+    lists.set(key, withSaved(read(key), savedRows(store, key), owned));
     notify(key);
   };
   const remove = (key: string, id: string) => {
@@ -127,10 +134,11 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
     },
     add(key, message, deliver) {
       const previous = read(key);
-      store?.put(key, message);
+      const saved = storeOf(message);
+      saved?.put(key, message);
       if (deliver) owned.add(message);
       lists.set(key, [...previous.filter((each) => each.id !== message.id), message]);
-      if (deliver && store?.exclusive) store.exclusive(key, message.id, deliver);
+      if (deliver && saved?.exclusive) saved.exclusive(key, message.id, deliver);
       else if (deliver) void deliver();
       notify(key);
     },
@@ -139,15 +147,16 @@ export function createOutbox<D>(store?: OutboxStore<D>): Outbox<D> {
       const previous = list.find((each) => each.id === id);
       if (!previous) return;
       let next = change(previous);
+      const saved = storeOf(next);
       // Another window may have reconciled this Retry with history while the transport was still pending.
-      if (next.error !== undefined && store && !store.read(key).some((row) => row.id === id)) {
+      if (next.error !== undefined && saved && !saved.read(key).some((row) => row.id === id)) {
         remove(key, id);
         return;
       }
       if (next.error !== undefined) next = keep(key, next);
-      else if (next.landedAt !== undefined) store?.remove(key, id);
+      else if (next.landedAt !== undefined) saved?.remove(key, id);
       else {
-        store?.put(key, next);
+        saved?.put(key, next);
         owned.add(next);
       }
       const updated = list.map((each) => (each === previous ? next : each));
@@ -216,6 +225,7 @@ function watchPending<D>(outbox: Outbox<D>, store: OutboxStore<D> | undefined, o
 /** Recovery is served by the newest mounted composer for the scope. Check ownership again once the window holds the lock. */
 function composerActions<D>(store: OutboxStore<D> | undefined, find: (key: string, id: string) => Outgoing<D> | undefined): Pick<Outbox<D>, "recover" | "serve" | "edit" | "retry"> {
   const served = new Map<string, OutboxActions[]>();
+  const actions = (key: string, id: string) => find(key, id)?.own ?? served.get(key)?.at(-1);
   return {
     recover(key, id, action) {
       const owner = served.get(key)?.at(-1);
@@ -235,8 +245,8 @@ function composerActions<D>(store: OutboxStore<D> | undefined, find: (key: strin
         else served.delete(key);
       };
     },
-    retry: (key, id) => served.get(key)?.at(-1)?.retry(id),
-    edit: (key, id) => served.get(key)?.at(-1)?.edit(id),
+    retry: (key, id) => actions(key, id)?.retry(id),
+    edit: (key, id) => actions(key, id)?.edit(id),
   };
 }
 
@@ -307,8 +317,13 @@ export function queuedWithOutgoing(queued: QueuedMessage[], outgoing: readonly O
 const matchesMessage = (recorded: string, id: string) => recorded === id || recorded === `user-${id}`;
 const queuedAs = (entry: QueuedMessage, id: string) => matchesMessage(entry.requestKey ?? entry.id, id) || entry.id === id;
 
+const onItsWay = (message: Outgoing<unknown>) => message.landedAt === undefined && message.error === undefined;
+
 /** Whether any message here is still on its way into the queue, while the queue's own controls wait for it. */
-export const queueing = (outgoing: readonly Outgoing<unknown>[]) => outgoing.some((message) => message.place === "queue" && message.landedAt === undefined && message.error === undefined);
+export const queueing = (outgoing: readonly Outgoing<unknown>[]) => outgoing.some((message) => message.place === "queue" && onItsWay(message));
+
+/** Whether a message is on its way into the conversation, which shows its agent at work from the moment it is sent. */
+export const sending = (outgoing: readonly Outgoing<unknown>[]) => outgoing.some((message) => message.place === "conversation" && onItsWay(message));
 
 /** How long a message the Mac took waits for its recorded copy before giving way, as one that went into the queue never shows. */
 const SETTLE_MS = 2000;
@@ -436,7 +451,9 @@ export function useOutbox<D>(outbox: Outbox<D>, { key, submitter, request, newId
       outbox.serve(key, {
         retry(id) {
           outbox.recover(key, id, (message) => {
-            const { error: _error, failedAt: _failedAt, ...again } = message;
+            // Sent again now, as the Mac will record it: the turn it starts counts from here.
+            const { error: _error, failedAt: _failedAt, ...failed } = message;
+            const again = { ...failed, at: Date.now() };
             outbox.change(key, id, () => again);
             return enqueue(again);
           });

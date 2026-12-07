@@ -55,7 +55,8 @@ vi.mock("../lib/client", async (original) => ({
       : { mutateAsync: vi.fn(), mutate: (params: unknown) => mutated.push([method, params]), reset: vi.fn(), isPending: false, error: null },
   usePermissionSelection: () => ({ permission: "review", ready: true, select: vi.fn(), error: null }),
 }));
-vi.mock("../lib/rpc", () => ({ core: { call: async () => null, onReady: () => () => {}, onPush: () => () => {} } }));
+// A start on this Mac goes from the window's port, as it outlives the screen; it reaches the same stand-in.
+vi.mock("../lib/rpc", () => ({ core: { call: async (method: string, params: unknown) => (method === "threads.start" ? start(params) : null), onReady: () => () => {}, onPush: () => () => {} } }));
 vi.mock("../lib/skill-commands", async (original) => ({
   projectScope: (await original<typeof import("../lib/skill-commands")>()).projectScope,
   useSkillCommands: (scope: unknown) => (reads.push(["skills.list", { scope }]), { commands: [], onCommandsWanted: () => {} }),
@@ -261,14 +262,16 @@ describe("NewThread", () => {
     expect(screen.getByRole("button", { name: "Choose the folder for this conversation" }).getAttribute("data-tip")).toBe("Works in /chosen/folder");
   });
 
-  it("starts a recovered draft from the keyboard and opens the accepted thread", async () => {
+  it("starts a recovered draft from the keyboard and opens its thread at once, under the id the start names", async () => {
     saveModelDraft("p1", "Recovered request");
     render(<NewThread projectId="p1" />);
     const message = screen.getByRole("textbox", { name: "Message" });
     expect(messageOf(message)).toBe("Recovered request");
     fireEvent.keyDown(message, { key: "Enter", code: "Enter" });
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", agent: "codex", model: "codex-model", prompt: "Recovered request" })));
-    await waitFor(() => expect(useRouter.getState().route).toEqual({ view: "thread", threadId: "thread-1" }));
+    const [sent] = start.mock.calls[0] as [{ id: string; messageId: string }];
+    expect(sent.messageId).toEqual(expect.any(String));
+    expect(useRouter.getState().route).toEqual({ view: "thread", threadId: sent.id });
     expect(readNewThreadDraft("p1").prompt).toBe("");
   });
 

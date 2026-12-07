@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ClaudeAdapter, CodexAdapter, RunHandle } from "@openorc/agents";
-import { claudeAccounts, memories, projects, runs, settings, tasks, threads } from "@openorc/db";
+import { claudeAccounts, listEvents, memories, projects, runs, settings, tasks, threads } from "@openorc/db";
 import { commitAll, git } from "@openorc/git";
 import { DEFAULT_CLAUDE_ACCOUNT, THREAD_EXISTS, type ModelOption, type Project, type RpcParams, type RunSpec } from "@openorc/protocol";
 import { OpenOrc } from "./openorc.js";
@@ -139,6 +139,43 @@ it("starts a thread under the id its owner chose, and refuses that id once it is
   expect(threads.list(core.db, { projectId: project.id }).filter((each) => each.id === named.id)).toHaveLength(1);
 });
 
+it("holds reads of a thread its starter already shows until the start ends, and keeps its first message under the starter's id", async () => {
+  const id = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
+  const starting = call("threads.start", {
+    id,
+    messageId: "user-shown",
+    projectId: project.id,
+    agent: "codex",
+    model: "fixture-codex",
+    mode: "act",
+    permissionMode: "trusted",
+    workspaceMode: "current",
+    prompt: "Shown at once",
+  });
+  const [thread, history] = await Promise.all([call("threads.get", { id }), call("runs.listForThread", { threadId: id })]);
+  expect(thread, "never read as missing or before its first turn").toMatchObject({ id, hasStarted: true, activity: "running" });
+  expect(history).toHaveLength(1);
+  const { run } = await starting;
+  expect(listEvents(core.db, run!.id)).toContainEqual(expect.objectContaining({ type: "message.completed", role: "user", messageId: "user-shown", text: "Shown at once" }));
+});
+
+it("lets reads of a thread whose start failed before it existed go, finding no thread", async () => {
+  const id = "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9";
+  const starting = call("threads.start", {
+    id,
+    messageId: "user-shown",
+    projectId: "no-such-project",
+    agent: "codex",
+    model: "fixture-codex",
+    mode: "act",
+    permissionMode: "trusted",
+    prompt: "Shown at once",
+  });
+  const reading = call("threads.get", { id });
+  await expect(starting).rejects.toThrow();
+  expect(await reading).toBeNull();
+});
+
 it("deletes a finished thread while another thread is running in the main checkout", async () => {
   const working = await parent();
   const question = await parent({ prompt: "What does this project do?" });
@@ -164,10 +201,12 @@ it("keeps a thread while its own provider is starting in the main checkout", asy
       connect = () => resolve(server);
     }),
   );
-  const id = "82c5d658-aaf0-4393-85cf-a1199655b720";
-  const starting = parent({ id });
+  // A start that names no id, as an agent's own does: a call about its thread does not wait for the start to end.
+  const starting = parent();
+  let id = "";
   try {
     await vi.waitFor(() => expect(connecting).toHaveBeenCalled());
+    id = threads.list(core.db, { projectId: project.id })[0]!.id;
     await expect(call("threads.delete", { id })).rejects.toThrow(/starting/);
   } finally {
     connect();

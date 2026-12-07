@@ -595,13 +595,15 @@ export class OpenOrc {
    * posts the reply on the port the request came from, because every window counts request ids from 1. A phone's
    * request names its origin, which the handler's audit rows can read for as long as it runs.
    */
-  async handle(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
-    if (!answeredEarly(this.db, request)) await this.started;
-    // A window's call may be about a thread OpenOrc Cloud holds.
-    if (!origin) return this.places.handle(request);
-    // A phone's stays on this Mac, unless its session shares cloud threads: then it asks what a phone may, as itself.
-    if (!origin.cloud) return this.dispatch(request, origin);
-    return requestOrigin.run(origin, () => this.phonePlaces.handle(request));
+  handle(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
+    // A thread whose window or phone made its id can be asked about before it exists: the call waits for it.
+    return this.threads.pending.hold(request, async () => {
+      if (!answeredEarly(this.db, request)) await this.started;
+      // A window's call may be about a thread OpenOrc Cloud holds.
+      if (!origin) return this.places.handle(request);
+      // A phone's stays on this Mac, unless its session shares cloud threads: then it asks what a phone may, as itself.
+      return origin.cloud ? requestOrigin.run(origin, () => this.phonePlaces.handle(request)) : this.dispatch(request, origin);
+    });
   }
 
   /** OpenOrc Cloud's threads first, by lookup; then this Mac. */

@@ -30,7 +30,7 @@ import { RunBriefs } from "./run-briefs.js";
 import { keptModelCache, RunCatalog } from "./run-catalog.js";
 import { RunEvents } from "./run-events.js";
 import { deliverable, steerable, steerBlocker, takesQueued, type RunInput } from "./run-input.js";
-import { RunLaunch } from "./run-launch.js";
+import { RunLaunch, type StartFailureInput } from "./run-launch.js";
 import { RunLive } from "./run-live.js";
 import { RunNotifications, runScopeKeys, runScopeTitle } from "./run-notifications.js";
 import { RunProcess } from "./run-process.js";
@@ -524,7 +524,7 @@ export class RunService {
   }
 
   /** Keep an admitted thread recoverable when setup fails before a provider run exists. */
-  recordStartFailure(thread: Thread, input: { prompt: string; attachments?: string[] | undefined; promptRole?: "user" | "system" }, error: unknown): void {
+  recordStartFailure(thread: Thread, input: StartFailureInput, error: unknown): void {
     this.subagents.assertExecutable({ threadId: thread.id });
     this.launcher.recordStartFailure(thread, input, error);
   }

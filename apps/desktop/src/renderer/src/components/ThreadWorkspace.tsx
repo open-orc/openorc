@@ -17,7 +17,7 @@ const dropPreviewReason = (id: string, visibleThreadIds: readonly string[]): str
 function useSharedPanel(ids: readonly string[]) {
   const requested = useLayout((s) => (s.panelThreadId && ids.includes(s.panelThreadId) ? s.panelThreadId : null));
   const thread = useSpaceThread(requested ?? "", { enabled: Boolean(requested) });
-  const owner = thread.data && !isSubagentThread(thread.data) ? requested : null;
+  const owner = thread.data && !isSubagentThread(thread.data) && !thread.starting?.failed ? requested : null;
   const open = useLayout((s) => s.panelOpen) && owner !== null;
   const side = useLayout((s) => s.panelSide);
   return { owner, before: open && side === "left", after: open && side === "right" };

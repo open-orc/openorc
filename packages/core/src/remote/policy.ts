@@ -237,8 +237,6 @@ export const remoteGuards: { [M in RemoteMethod]: Guard<M> } = {
   "threads.movePreview": allow,
   "threads.start": (params, context) => {
     if (params.workingDirectory !== undefined) return "Choose a folder for this conversation on your Mac.";
-    // A phone never names a new thread's id.
-    if (params.id !== undefined) return NOT_FROM_PHONE;
     return phoneTitle(params.title) ?? storedImages(params.attachments, context);
   },
   "threads.update": threadUpdate,
@@ -442,7 +440,7 @@ export type RemoteAdmission = { ok: true } | { ok: false; message: string };
  */
 const personGuards: Partial<{ [M in RemoteMethod]: Guard<M> }> = {
   "threads.update": allow,
-  "threads.start": ({ id: _id, ...params }, context) => remoteGuards["threads.start"]({ ...params, attachments: undefined }, context) ?? storedFiles(params.attachments, context),
+  "threads.start": (params, context) => remoteGuards["threads.start"]({ ...params, attachments: undefined }, context) ?? storedFiles(params.attachments, context),
   "runs.start": (params, context) => storedFiles(params.attachments, context),
   "runs.send": (params, context) => storedFiles(params.attachments, context),
   "threads.queue": (params, context) => storedFiles(params.attachments, context),

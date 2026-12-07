@@ -18,6 +18,8 @@ export const {
   useRpc,
   useRpcs,
   useRpcMutation,
+  mutate,
+  forgetThread,
   ensureRpc,
   prefetchRpc,
   invalidateTags,

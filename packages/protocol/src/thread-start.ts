@@ -14,8 +14,12 @@ export const THREAD_EXISTS = "That conversation already exists.";
 /** Creates the thread and starts its first turn in one step. */
 export const ThreadStartParams = z
   .object({
-    /** The thread's id, when its starter chooses it. A phone's start with one is refused, and so is one naming a thread that exists. */
+    /**
+     * The thread's id and its first message's, when the starter chooses them, so it can show the thread and the message
+     * before the Mac holds them. A start naming a thread that exists is refused.
+     */
     id: z.string().uuid().optional(),
+    messageId: z.string().min(1).max(100).optional(),
     claudeAccountId: ClaudeAccountId.optional(),
     /** On OpenOrc Cloud, which of the person's accounts the thread runs on; none, their default. */
     cloudAccountId: z.string().min(1).max(200).optional(),

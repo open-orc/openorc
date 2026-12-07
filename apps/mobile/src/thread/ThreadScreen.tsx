@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { conversationActivity, processFit, threadWriteBlock, useOutgoing, withOutgoing, type SubmitRequest } from "@openorc/client";
+import { conversationActivity, processFit, sending, startSendBlock, threadWriteBlock, useOutgoing, useThreadStart, withOutgoing, type SubmitRequest, type ThreadStart } from "@openorc/client";
 import { isSubagentThread, placeOf, type OrclingChatSummary, type Run, type ThreadCollaboration, type ThreadSummary } from "@openorc/protocol";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -10,7 +10,7 @@ import { client, useLinkState, useRpc } from "../client";
 import { useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
-import { outbox, OutboxKey, forgetUnownedPhoneDraft, currentPhoneScope, usePhoneConversationKey } from "../composer/outbox";
+import { outbox, OutboxKey, forgetUnownedPhoneDraft, currentPhoneScope, starts, usePhoneConversationKey } from "../composer/outbox";
 import { useShareSettings } from "../composer/settings-bridge";
 import { useOwnCloud } from "../cloud/use-own-cloud";
 import { useCoverHome } from "../home/home-cover";
@@ -89,9 +89,11 @@ function LoadFailed({ retry }: { retry: () => void }) {
  */
 function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActivity, composerInset, listRef, followKey }: PaneProps) {
   const { merged: recorded, liveTranscript, hasOlder, loadOlder, shown } = client.useConversationTranscript({ runs, threadId, forkedAtRunId: thread?.forkedAtRunId });
-  // This phone's messages on their way show after what the Mac recorded, until its copy takes their place.
+  // This phone's messages on their way show after what the Mac recorded, until its copy takes their place, and the agent
+  // shows at work from the moment one is sent.
   const outgoing = useOutgoing(outbox, usePhoneConversationKey(threadId), recorded);
   const merged = useMemo(() => withOutgoing(recorded, outgoing), [recorded, outgoing]);
+  const sent = sending(outgoing);
   const waiting = useWaitingApprovals(threadId, shown);
   const notes = useThreadNotes(thread);
   const seeNotes = useNoteReading(threadId);
@@ -108,8 +110,8 @@ function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActi
   return (
     <Transcript
       blocks={blocks}
-      live={Boolean(working || merged.turnOpen)}
-      working={working}
+      live={Boolean(working || sent || merged.turnOpen)}
+      working={working || sent}
       runId={merged.runId}
       hasOlder={hasOlder}
       loadOlder={loadOlder}
@@ -146,13 +148,20 @@ function ConversationPane({ chat, ...props }: PaneProps & { chat: OrclingChatSum
   return <OrclingChatPane chat={chat} thread={thread} runs={runs} loading={loading} onActivity={onActivity} composerInset={composerInset} listRef={listRef} followKey={followKey} />;
 }
 
-/** The thread the screen shows, and its runs; a retired team's conversation reads as none. */
+/**
+ * The thread the screen shows, and its runs; a retired team's conversation reads as none. One this phone is starting
+ * shows as its start describes it until the Mac holds it; `starting` says so, and why the Mac refused it. A refused
+ * start has no runs to read: the Mac holds no thread.
+ */
 function useOpenThread(id: string) {
   const threadQuery = useRpc("threads.get", { id });
-  const thread = threadQuery.data?.teamInstanceId ? null : (threadQuery.data ?? null);
-  const runsQuery = useRpc("runs.listForThread", { threadId: id });
+  const held = threadQuery.data?.teamInstanceId ? null : (threadQuery.data ?? null);
+  const start = useThreadStart(starts, id);
+  const starting = held ? null : start;
+  const thread = held ?? starting?.thread ?? null;
+  const runsQuery = useRpc("runs.listForThread", { threadId: id }, { enabled: !starting?.failed });
   const runs = thread ? (runsQuery.data ?? NO_RUNS) : NO_RUNS;
-  return { threadQuery, thread, runsQuery, runs, activeRun: runs.at(-1) };
+  return { threadQuery, thread, starting, runsQuery, runs, activeRun: runs.at(-1) };
 }
 
 /** The list under the composer: its ref, the room the composer and keyboard take, and a count that follows each send. */
@@ -252,6 +261,11 @@ function ThreadProviders({ contexts, children }: { contexts: ThreadContexts; chi
   );
 }
 
+/** What the header offers on its thread: nothing on one whose start the Mac refused, as nothing acts on a thread the Mac lacks. */
+function headerActions(starting: ThreadStart | null, menu: ReactElement | null, rename: () => void) {
+  return starting?.failed ? { menu: null, rename: undefined } : { menu, rename };
+}
+
 /**
  * The conversation: a thread of this Mac or of OpenOrc Cloud, its transcript and its composer. Covering Home keeps the
  * list's own reads asleep; the header's More menu organizes a thread of this Mac; marking it unread goes back to Home,
@@ -277,7 +291,7 @@ export function ThreadScreen() {
 }
 
 function ThreadContents({ id, opened, canCompose }: { id: string; opened: ReturnType<typeof useOpenThread>; canCompose: boolean }) {
-  const { threadQuery, thread, runsQuery, runs, activeRun } = opened;
+  const { threadQuery, thread, starting, runsQuery, runs, activeRun } = opened;
   const { settings, cloud } = useThreadSettings(id, thread, activeRun);
   const contexts = useThreadContexts(id, thread, runs, cloud);
   const { together, noteReply, files } = contexts;
@@ -294,10 +308,11 @@ function ThreadContents({ id, opened, canCompose }: { id: string; opened: Return
   useThreadOnScreen(linkState.kind === "unpaired" ? null : linkState.mac.id, id);
   const { canSteer } = processFit({ live, activeRun, choice: settings.choice, mode: settings.mode, permission: settings.permission, compacting: false });
   const room = useTranscriptRoom();
+  const header = headerActions(starting, menu, actions.rename);
 
   return (
     <View className="flex-1 bg-bg">
-      <ConversationHeader chat={chat} title={thread ? () => <ThreadTitle thread={thread} onRename={actions.rename} /> : null} menu={menu} />
+      <ConversationHeader chat={chat} title={thread ? () => <ThreadTitle thread={thread} onRename={header.rename} /> : null} menu={header.menu} />
       <ThreadProviders contexts={contexts}>
         {thread ? (
           <ConversationPane
@@ -335,7 +350,7 @@ function ThreadContents({ id, opened, canCompose }: { id: string; opened: Return
               working={working}
               generatingImage={generatingImage}
               canSteer={canSteer}
-              disabledReason={sendBlocked(linkState, settings, runsQuery, thread, ownCloud) ?? threadWriteBlock(thread)}
+              disabledReason={startSendBlock(starting) ?? sendBlocked(linkState, settings, runsQuery, thread, ownCloud) ?? threadWriteBlock(thread)}
               onLayout={room.onComposerLayout}
               onSent={room.follow}
               to={chat?.name}
