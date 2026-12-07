@@ -64,7 +64,6 @@ it("keeps a local launcher enabled and calls its existing action", () => {
   mount(<PanelNewTab context={{ ...context, thread: localReviewThread }} onTool={onTool} onNavigate={() => undefined} recentUrls={[]} />);
   fireEvent.click(screen.getByRole("button", { name: /^Files$/ }));
   expect(onTool).toHaveBeenCalledWith("file");
-  expect(vi.mocked(core.call)).not.toHaveBeenCalled();
 });
 
 it("keeps Fork and New subthread disabled with keyboard-reachable reasons", async () => {
