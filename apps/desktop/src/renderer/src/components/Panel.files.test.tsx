@@ -105,6 +105,8 @@ beforeEach(() => {
     if (method === "files.read") return disk.read((params as RpcParams<"files.read">).path) as RpcResults[M];
     if (method === "files.write") return disk.write(params as RpcParams<"files.write">) as RpcResults[M];
     if (method === "projects.git") return "none" as RpcResults[M];
+    if (method === "review.threadChanges") return { totals: { files: 0, insertions: 0, deletions: 0 }, files: [] } as unknown as RpcResults[M];
+    if (method === "devices.status") return { settings: { enabled: false, agentAccess: false } } as unknown as RpcResults[M];
     return [] as unknown as RpcResults[M];
   });
   usePanelSessions.setState({ sessions: {} });

@@ -77,6 +77,7 @@ function PanelBody({ context, workspace, open }: { context: PanelContext; worksp
       <PanelNavigation key={`${tab.id}:${tab.index}`} {...navigation} address="" onNavigate={onNavigate} />
       <div className="flex-1 min-h-0">
         <PanelNewTab
+          key={tab.id}
           context={context}
           recentUrls={recentUrls}
           onTool={(tool) => {

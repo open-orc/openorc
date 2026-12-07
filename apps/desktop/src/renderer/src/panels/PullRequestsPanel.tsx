@@ -6,13 +6,9 @@ import { PullRequestActions, PullRequestPage } from "../components/PullRequestPa
 import { pullRequestsUnavailable, PullRequestRows, usePullEntries } from "../components/PullRequestRows";
 import { Empty, IconButton, Tooltip } from "../components/ui";
 import { cn } from "../lib/cn";
-import { noPullRequestFilters, pullRequestNarrowing, stateTabs } from "../lib/pull-requests";
+import { everyPullRequest, everyPullRequestCounted, stateTabs } from "../lib/pull-requests";
 import { useSpaceRpc as useRpc } from "../lib/space-queries";
 
-/** The Pull requests page's own first view of a project, so the two share what they have read. */
-const everything = pullRequestNarrowing(noPullRequestFilters);
-/** What GitHub counts by: the same filters, whatever their order. */
-const { sort: _sort, ...counted } = everything;
 const noneOpen = stateTabs.find((tab) => tab.value === "open")!.empty;
 
 /**
@@ -45,9 +41,9 @@ function OnePullRequest({ projectId, number, onBack }: { projectId: string; numb
 function OpenPullRequests({ project, onOpen }: { project: Project; onOpen: (pull: number) => void }) {
   const system = useRpc("system.info", {});
   const reason = pullRequestsUnavailable({ ghInstalled: system.data?.gh.installed, projects: [project] });
-  const { reads, refreshing, entries } = usePullEntries([project], "open", everything, !reason);
+  const { reads, refreshing, entries } = usePullEntries([project], "open", everyPullRequest, !reason);
   // GitHub's own count: the rows are only the first page of them.
-  const counts = useRpc("pulls.counts", { projectId: project.id, ...counted }, { enabled: !reason });
+  const counts = useRpc("pulls.counts", { projectId: project.id, ...everyPullRequestCounted }, { enabled: !reason });
   const count = counts.data?.open;
   return (
     <div className="pull-panel">

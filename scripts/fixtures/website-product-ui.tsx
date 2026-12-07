@@ -1133,6 +1133,8 @@ function panelRpc(method: string, params: Record<string, unknown>, now: number):
             ],
     };
   if (method === "files.search") return ["src/Welcome.tsx", "src/ui.tsx", "package.json", "README.md"];
+  if (method === "review.threadChanges") return { comparison: "base", baseSha: null, totals: { files: 1, insertions: 8, deletions: 2 }, files: [], unlisted: 0 };
+  if (method === "devices.status") return { settings: { enabled: false, agentAccess: false }, helpers: { phase: "off" }, platforms: [], tools: [], blocked: null };
   return undefined;
 }
 void main();

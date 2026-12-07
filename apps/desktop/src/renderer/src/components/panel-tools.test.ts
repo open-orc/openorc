@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Task, ThreadSummary } from "@openorc/protocol";
-import { panelDirectory, tabsFor } from "./panel-tools";
+import { arrangeTools, panelDirectory, tabsFor, toolCount } from "./panel-tools";
 
 const project = { id: "project", rootPath: "/repo" } as Project;
 const task = { id: "task", worktreePath: null } as Task;
@@ -29,5 +29,30 @@ describe("a thread's own tools", () => {
     expect(tabsFor({ kind: "thread", thread: summary, project: { ...project, gitRemote: null } })).not.toContain("pulls");
     const detached = tabsFor({ kind: "thread", thread: { ...summary, worktreePath: "/w/pr-7" }, project: { ...project, gitRemote: "https://github.com/acme/studio" } });
     expect(detached.slice(-2)).toEqual(["pulls", "device"]);
+  });
+});
+
+describe("a thread's New tab page", () => {
+  const tools = tabsFor({
+    kind: "thread",
+    thread: { id: "thread", worktreePath: null, branch: null, orclingId: null } as ThreadSummary,
+    project: { ...project, gitRemote: "git@github.com:acme/studio.git" },
+  });
+
+  it("leads with the tools always at hand, and keeps the rest under More until the thread has something in them", () => {
+    expect(arrangeTools(tools, {})).toEqual({ shown: ["overview", "terminal", "file"], more: ["changes", "plan", "tasks", "checkpoints", "commits", "pulls", "memory", "instructions", "device"] });
+    const busy = arrangeTools(tools, { changes: 4, plan: 0, tasks: 2, commits: 1, pulls: 0 });
+    expect(busy.shown).toEqual(["overview", "terminal", "file", "changes", "tasks", "commits"]);
+    expect(busy.more).toEqual(["plan", "checkpoints", "pulls", "memory", "instructions", "device"]);
+  });
+
+  it("says how much Changes, Tasks and Pull requests hold", () => {
+    const facts = { changes: 1, tasks: 2, pulls: 5, commits: 3 };
+    expect((["changes", "tasks", "pulls", "commits"] as const).map((tool) => toolCount(tool, facts))).toEqual(["1 file", "2", "5", null]);
+  });
+
+  it("shows any other panel's tools whole", () => {
+    const own = tabsFor({ kind: "project", project });
+    expect(arrangeTools(own, null)).toEqual({ shown: own, more: [] });
   });
 });

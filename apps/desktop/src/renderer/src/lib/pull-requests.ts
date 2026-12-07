@@ -195,6 +195,12 @@ export function pullRequestNarrowing(filters: PullRequestFilters): PullRequestNa
   };
 }
 
+/** The Pull requests page's own first view of a project, so a thread's panel shares what the page has read. */
+export const everyPullRequest = pullRequestNarrowing(noPullRequestFilters);
+const { sort: _sort, ...everyPullRequestCounted } = everyPullRequest;
+/** What GitHub counts that view by: the same filters, whatever their order. */
+export { everyPullRequestCounted };
+
 function filtersOf(narrowing: PullRequestNarrowing): PullRequestFilters {
   return {
     authors: narrowing.authors ?? [],
