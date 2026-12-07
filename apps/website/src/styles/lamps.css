@@ -1,0 +1,138 @@
+/*
+ * Lamps, the home page's lights in the dark theme (scripts/lamps.ts). A lamp lies behind the top edge of a sheet of
+ * glass, over a label the sheet shows, and is as long as that label. The markup gives each lit sheet its two rooms:
+ *
+ *   .lamp-set > .lamp-air            the lamp's light, free in the air around the sheet
+ *   .lamp-set > .lamp-sheet          the sheet
+ *   .lamp-sheet > .lamp-glass        the lamp's light inside the sheet's glass, frosted, ending with the sheet
+ *
+ * In the light theme the lamps rest.
+ */
+
+/* A lamp is drawn once, 200 long, in a box 1800 by 880 with the lamp across its middle. Each lamp is that box
+   scaled to its own length: 9 lengths wide, reaching 2.2 lengths above the edge and as far below it. So a short lamp
+   is a small lamp, and every lamp has the same shape.
+   A lamp's light shows in two places: free in the air around its sheet, and frosted inside the sheet's glass. */
+.lamp-set {
+  position: relative;
+}
+.lamp-sheet {
+  position: relative;
+  isolation: isolate;
+}
+.lamp-air,
+.lamp-glass {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+/* The light inside the glass ends with the glass, which passes most of it. */
+.lamp-glass {
+  overflow: clip;
+  border-radius: inherit;
+  opacity: 0.72;
+}
+.lamp {
+  position: absolute;
+  top: 0;
+  left: var(--lamp-x);
+  width: calc(var(--lamp-length) * 9);
+  aspect-ratio: 1800 / 880;
+  translate: -50% -50%;
+}
+/* Lamps are lit once their sheet has been seen in the dark. */
+.lamp-set:not([data-lit]) .lamp {
+  opacity: 0;
+}
+/* Two strengths of the same lamp: the full one of a thread in front, and the small one of a card. Each is a layer
+   that fades as its lamp goes on or off, holding a picture that breathes while the thread works. */
+.lamp > span {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 700ms var(--ease-out);
+}
+.lamp > span::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  transition: opacity 700ms var(--ease-out);
+}
+/* In the air: the lamp's heart, a thin strip along the edge, over its glow. */
+.lamp-air .lamp > span::before {
+  background-position: center;
+  background-size:
+    100% 5%,
+    100% 100%;
+}
+.lamp-air .lamp-pilot::before {
+  background-image: url("../assets/lamps/pilot-heart.webp"), url("../assets/lamps/pilot-air.webp");
+}
+.lamp-air .lamp-full::before {
+  background-image: url("../assets/lamps/full-heart.webp"), url("../assets/lamps/full-air.webp");
+}
+/* In the glass: the frosted light, which lies below the edge only. */
+.lamp-glass .lamp > span::before {
+  background-position: bottom;
+  background-size: 100% 50%;
+}
+.lamp-glass .lamp-pilot::before {
+  background-image: url("../assets/lamps/pilot-glass.webp");
+}
+.lamp-glass .lamp-full::before {
+  background-image: url("../assets/lamps/full-glass.webp");
+}
+.lamp[data-strength="full"] > .lamp-full {
+  opacity: 1;
+}
+.lamp[data-strength="pilot"] > .lamp-pilot {
+  opacity: 0.7;
+}
+/* A small lamp comes up while the pointer is on its sheet. */
+@media (hover: hover) {
+  .lamp-set:hover .lamp[data-strength="pilot"] > .lamp-pilot {
+    opacity: 1;
+    transition-duration: var(--duration-quick);
+  }
+}
+
+.lamp-set-release {
+  height: 100%;
+}
+
+/* Motion: lamps come on along their own length, one after another, the first time their sheet is seen. A working
+   thread's lamp breathes while its sheet is in sight. */
+@media (prefers-reduced-motion: no-preference) {
+  .lamp {
+    transition:
+      opacity 1100ms var(--ease-out),
+      scale 1100ms var(--ease-out);
+    transition-delay: calc(240ms + var(--lamp-index, 0) * 150ms);
+  }
+  /* The window's lamp moves along its tabs to the thread brought in front, as a switcher's knob moves to a choice. */
+  .lamp-set-window .lamp {
+    transition:
+      opacity 1100ms var(--ease-out) 240ms,
+      scale 1100ms var(--ease-out) 240ms,
+      left var(--duration-resize) var(--ease-out),
+      width var(--duration-resize) var(--ease-out);
+  }
+  .lamp-set:not([data-lit]) .lamp {
+    scale: 0.3 0.6;
+    transition-duration: 320ms;
+    transition-delay: 0s;
+  }
+  .lamp-set[data-inview] .lamp[data-working] > span::before {
+    animation: lamp-breathe 4.2s ease-in-out infinite;
+  }
+  .lamp-full {
+    --lamp-low: 0.6;
+  }
+}
+@keyframes lamp-breathe {
+  50% {
+    opacity: var(--lamp-low, 0.42);
+  }
+}

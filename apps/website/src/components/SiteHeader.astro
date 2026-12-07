@@ -47,15 +47,3 @@ const home = Astro.url.pathname === "/" ? "" : "/";
   </nav>
 </header>
 <SearchDialog />
-
-<script>
-  const header = document.querySelector<HTMLElement>(".site-header");
-  if (header) {
-    const updateHeader = () => {
-      header.toggleAttribute("data-at-top", window.scrollY <= 0);
-    };
-    updateHeader();
-    window.addEventListener("scroll", updateHeader, { passive: true });
-    window.addEventListener("pageshow", updateHeader);
-  }
-</script>
