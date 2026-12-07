@@ -2,13 +2,13 @@
 export type SiteTheme = "light" | "dark";
 
 const key = "openorc-site-theme";
-const themeColor: Record<SiteTheme, string> = { light: "#f5f5f2", dark: "#050505" };
+const themeColor: Record<SiteTheme, string> = { light: "#f5f5f2", dark: "#060606" };
 
 export function siteTheme(): SiteTheme {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
-/** Applies a theme and remembers it; a saved choice stops following the system. */
+/** Applies a theme and remembers it. */
 export function setSiteTheme(theme: SiteTheme) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor[theme]);
