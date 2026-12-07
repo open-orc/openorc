@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { useThreadStart } from "@openorc/client";
 import { harnessIds, START_IDS, WORKSPACE_ID, type HarnessId, type ModelOption, type ProjectGit, type RpcMethod, type RpcParams } from "@openorc/protocol";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { attachImage, pickImages } from "../composer/attachments";
 import type { DraftImage } from "../composer/drafts";
-import { currentPhoneScope, outbox } from "../composer/outbox";
+import { currentPhoneScope, outbox, starts } from "../composer/outbox";
 import { KEYBOARD_LEFTOVER_MS } from "../composer/keyboard-leftover";
 import type { FakeMac } from "../test-fixtures/fake-mac";
 import { useNewThread } from "./use-new-thread";
@@ -375,6 +376,39 @@ it("opens the thread at once on a Mac that takes the phone's ids, its first mess
     act(() => outbox.edit(key, sent().messageId!));
     expect(outbox.read(key)).toEqual([]);
     expect(sheet.result.current.draft.prompt, "back in New thread").toBe("Fix the build");
+  } finally {
+    mac.phone!.shared.delete(START_IDS);
+  }
+});
+
+it.each([
+  ["closes while it says Working, and the Mac's link fails the start later", "working"],
+  ["closes on Message not sent, once the Mac refused the start", "refused"],
+] as const)("puts the words back in New thread when the thread's screen %s", async (_case, closedWhile) => {
+  mac.phone!.shared.add(START_IDS);
+  try {
+    const sheet = open("openorc");
+    await write(sheet, "Trim the access logs");
+    await act(async () => void (await mac.phone!.module.link.connection.shares(START_IDS)));
+    let refuse!: (error: Error) => void;
+    mac.start.mockReturnValue(new Promise((_started, refused) => (refuse = refused)));
+    const id = (await submit(sheet))!;
+    // The thread's screen, which shows the start until it closes.
+    const thread = renderHook(() => useThreadStart(starts, id));
+    await waitFor(() => expect(mac.start).toHaveBeenCalled());
+    const key = currentPhoneScope(id)!;
+
+    if (closedWhile === "working") thread.unmount();
+    await act(async () => refuse(new Error("The Mac did not answer.")));
+    if (closedWhile === "refused") {
+      await waitFor(() => expect(thread.result.current?.failed).toBe("The Mac did not answer."));
+      expect(sheet.result.current.draft.prompt, "with the thread, while its Retry and Edit are in reach").toBe("");
+      thread.unmount();
+    }
+
+    await waitFor(() => expect(sheet.result.current.draft.prompt).toBe("Trim the access logs"));
+    expect(outbox.read(key)).toEqual([]);
+    expect(starts.read(id)).toBeNull();
   } finally {
     mac.phone!.shared.delete(START_IDS);
   }

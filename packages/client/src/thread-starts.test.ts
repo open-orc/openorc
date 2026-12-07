@@ -54,13 +54,14 @@ function setup(store?: OutboxStore<string>) {
   const outbox = createOutbox<string>(store);
   const starts = createThreadStarts(outbox, () => `id-${++next}`, keyOf);
   const line = mac();
+  const giveBack = vi.fn();
   const reopen = vi.fn();
-  const id = starts.start({ params, choice, draft: "the composer's words", line: line.line, reopen });
+  const id = starts.start({ params, choice, draft: "the composer's words", line: line.line, giveBack, reopen });
   const key = keyOf(id);
   const composer = { retry: vi.fn(), edit: vi.fn() };
   outbox.serve(key, composer);
   const messageId = outbox.read(key)[0]!.id;
-  return { outbox, starts, line, id, key, messageId, reopen, composer };
+  return { outbox, starts, line, id, key, messageId, giveBack, reopen, composer };
 }
 
 it("shows the thread and its message at once, under the ids the Mac records them by, until the Mac holds it", async () => {
@@ -109,14 +110,50 @@ it("keeps a refused start's message with why, and its Retry starts it again unde
 });
 
 it("gives a refused start back to New thread on Edit, with what the composer held", async () => {
-  const { outbox, starts, line, id, key, messageId, reopen, composer } = setup();
+  const { outbox, starts, line, id, key, messageId, giveBack, reopen, composer } = setup();
   line.answer().reject(new Error("No such project."));
   await vi.waitFor(() => expect(starts.read(id)?.failed).toBeDefined());
   outbox.edit(key, messageId);
   expect(composer.edit).not.toHaveBeenCalled();
-  expect(reopen).toHaveBeenCalledWith({ threadId: id, projectId: "p1", draft: "the composer's words" });
+  const taken = { threadId: id, projectId: "p1", draft: "the composer's words" };
+  expect(giveBack).toHaveBeenCalledWith(taken);
+  expect(reopen).toHaveBeenCalledWith(taken);
   expect(starts.read(id)).toBeNull();
   expect(outbox.read(key)).toEqual([]);
+});
+
+it("gives a refused start back to New thread once the last screen showing it closes, as nothing reaches its Edit then", async () => {
+  const { outbox, starts, line, id, key, giveBack, reopen } = setup();
+  const closeView = starts.subscribe(id, () => undefined);
+  const closeTab = starts.subscribe(id, () => undefined);
+  line.answer().reject(new Error("No such project."));
+  await vi.waitFor(() => expect(starts.read(id)?.failed).toBeDefined());
+  closeView();
+  expect(starts.read(id)?.failed, "still shown by the other").toBeDefined();
+  expect(giveBack).not.toHaveBeenCalled();
+
+  closeTab();
+  expect(giveBack).toHaveBeenCalledWith({ threadId: id, projectId: "p1", draft: "the composer's words" });
+  expect(reopen, "New thread is not opened over wherever the person went").not.toHaveBeenCalled();
+  expect(starts.read(id)).toBeNull();
+  expect(outbox.read(key)).toEqual([]);
+});
+
+it("gives back a start the Mac refuses after its screen closed, and keeps one whose screen opened again", async () => {
+  const left = setup();
+  left.starts.subscribe(left.id, () => undefined)();
+  expect(left.giveBack, "on its way: the Mac may still take it").not.toHaveBeenCalled();
+  left.line.answer().reject(new Error("The connection dropped."));
+  await vi.waitFor(() => expect(left.giveBack).toHaveBeenCalledWith({ threadId: left.id, projectId: "p1", draft: "the composer's words" }));
+  expect(left.starts.read(left.id)).toBeNull();
+  expect(left.outbox.read(left.key)).toEqual([]);
+
+  const back = setup();
+  back.starts.subscribe(back.id, () => undefined)();
+  back.starts.subscribe(back.id, () => undefined);
+  back.line.answer().reject(new Error("The connection dropped."));
+  await vi.waitFor(() => expect(back.starts.read(back.id)?.failed).toBe("The connection dropped."));
+  expect(back.giveBack).not.toHaveBeenCalled();
 });
 
 it("counts a start as taken when the Mac holds the thread though its answer said otherwise", async () => {

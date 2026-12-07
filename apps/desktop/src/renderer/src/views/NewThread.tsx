@@ -41,7 +41,7 @@ import { newThread, openThread, useRouter } from "../lib/router";
 import { useComposerSuggestions } from "../lib/connector-mentions";
 import { projectScope } from "../lib/skill-commands";
 import { useUi } from "../lib/ui";
-import { returnToNewThread, startHere, startNewThread } from "./new-thread-start";
+import { startHere, startNewThread } from "./new-thread-start";
 import { macStartLine, startSpaceThread } from "../lib/space-start";
 import { spaceNavigation, useSpaceNavigation } from "../lib/space-navigation";
 
@@ -145,9 +145,8 @@ function listedPlace(projects: Project[] | undefined, projectId: string, spaceId
   return { cloudOnly: Boolean(spaceId && listed && !listed.rootPath), macFolder: Boolean(listed?.rootPath) };
 }
 
-/** Edit on a start the Mac refused: its words and files go back into New thread, which opens where its thread was. */
-function reopenNewThread({ threadId, projectId, draft }: TakenBack<SentDraft>): void {
-  returnToNewThread(projectId, draft);
+/** Edit on a start the Mac refused: New thread opens where its thread was, on the words and files given back. */
+function reopenNewThread({ threadId, projectId }: TakenBack<SentDraft>): void {
   useRouter.getState().closeThreadPane(threadId);
   newThread(projectId);
 }

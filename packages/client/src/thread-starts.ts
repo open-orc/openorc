@@ -22,7 +22,7 @@ export interface ThreadStart {
   failed?: string;
 }
 
-/** What Edit takes back from a start the Mac refused: its thread, its project, and what the composer held. */
+/** What a start the Mac refused gives back: its thread, its project, and what the composer held. */
 export interface TakenBack<D> {
   threadId: string;
   projectId: string;
@@ -34,7 +34,9 @@ interface StartInput<D> {
   choice: ModelChoice;
   draft: D;
   line: StartLine;
-  /** Opens New thread with what Edit took back. */
+  /** Puts what a refused start took back into New thread's draft. */
+  giveBack(taken: TakenBack<D>): void;
+  /** Opens New thread on what Edit gave back. */
   reopen(taken: TakenBack<D>): void;
 }
 
@@ -64,15 +66,29 @@ const SETTLE_MS = 2000;
  * The threads this device is starting, kept apart from any screen. The thread opens the moment it is started: its first
  * message waits in the outbox like any message on its way, under the key `keyOf` gives its conversation, and the thread
  * shows from what was sent until the Mac holds it. A start the Mac refuses keeps its message with Retry and Edit; one
- * that failed once the Mac held the thread shows there, as the Mac recorded it.
+ * that failed once the Mac held the thread shows there, as the Mac recorded it. Retry and Edit last as long as a screen
+ * shows the thread: a start refused with none left gives what it took back to New thread's draft.
  */
 export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, keyOf: (threadId: string) => string): ThreadStarts<D> {
   const started = new Map<string, Started<D>>();
   const listeners = new Map<string, Set<() => void>>();
+  // The starts a screen has shown. One is out of reach once every screen that showed it has closed, not before any has.
+  const opened = new Set<string>();
   const write = (threadId: string, next: Started<D> | null) => {
     if (next) started.set(threadId, next);
-    else started.delete(threadId);
+    else {
+      started.delete(threadId);
+      opened.delete(threadId);
+    }
     listeners.get(threadId)?.forEach((listener) => listener());
+  };
+  /** Ends a refused start: its message leaves the thread, and what it took goes back into New thread's draft. */
+  const giveBack = (start: Started<D>): TakenBack<D> => {
+    const taken = { threadId: start.params.id, projectId: start.params.projectId, draft: start.input.draft };
+    outbox.remove(start.key, start.params.messageId);
+    write(start.params.id, null);
+    start.input.giveBack(taken);
+    return taken;
   };
   const landed = ({ key, params }: Started<D>) => {
     outbox.change(key, params.messageId, (shown) => ({ ...shown, landedAt: Date.now() }));
@@ -90,6 +106,8 @@ export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, ke
     } catch (error) {
       // After a lost answer, or a failure once the Mac made the thread, the thread is the Mac's, with what happened.
       if (await start.input.line.exists(threadId).catch(() => false)) return landed(start);
+      // Refused after its screens closed: nobody can reach Retry or Edit, so its words go back now.
+      if (opened.has(threadId) && !listeners.has(threadId)) return void giveBack(start);
       const failed = error instanceof Error ? error.message : "The thread couldn’t start.";
       outbox.change(start.key, start.params.messageId, (shown) => ({ ...shown, error: failed, failedAt: Date.now() }));
       write(threadId, { ...start, shown: shownAs(start.shown.thread, failed) });
@@ -106,10 +124,7 @@ export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, ke
   };
   const edit = (threadId: string) => {
     const start = started.get(threadId);
-    if (!start?.shown.failed) return;
-    outbox.remove(start.key, start.params.messageId);
-    write(threadId, null);
-    start.input.reopen({ threadId, projectId: start.params.projectId, draft: start.input.draft });
+    if (start?.shown.failed) start.input.reopen(giveBack(start));
   };
   return {
     start(input) {
@@ -141,9 +156,14 @@ export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, ke
       const group = listeners.get(threadId) ?? new Set();
       group.add(listener);
       listeners.set(threadId, group);
+      if (started.has(threadId)) opened.add(threadId);
       return () => {
         group.delete(listener);
-        if (!group.size) listeners.delete(threadId);
+        if (group.size) return;
+        listeners.delete(threadId);
+        // The last screen showing a refused start closed, and Retry and Edit with it.
+        const start = started.get(threadId);
+        if (start?.shown.failed) giveBack(start);
       };
     },
   };

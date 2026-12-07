@@ -1,9 +1,11 @@
 import { WORKSPACE_ID, harnessIds, type AccountStatus, type Project, type RpcResults } from "@openorc/protocol";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useThreadStart } from "@openorc/client";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readNewThreadDraft, readNewThreadProject, rememberNewThreadProject, writeNewThreadDraft } from "../lib/new-thread-draft";
 import { useLayout } from "../lib/layout";
-import { useRouter } from "../lib/router";
+import { starts } from "../lib/outbox";
+import { openThread, useRouter } from "../lib/router";
 import { spaceNavigation } from "../lib/space-navigation";
 
 const start = vi.fn();
@@ -273,6 +275,25 @@ describe("NewThread", () => {
     expect(sent.messageId).toEqual(expect.any(String));
     expect(useRouter.getState().route).toEqual({ view: "thread", threadId: sent.id });
     expect(readNewThreadDraft("p1").prompt).toBe("");
+  });
+
+  it("puts a refused start's words back in its draft once nothing shows its thread any more", async () => {
+    saveModelDraft("p1", "Recovered request");
+    start.mockRejectedValue(new Error("The project folder is missing."));
+    render(<NewThread projectId="p1" />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), { key: "Enter", code: "Enter" });
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    const [sent] = start.mock.calls[0] as [{ id: string }];
+    // The thread's view, beside the tab strip above, which shows the thread in a tab of its own.
+    const view = renderHook(() => useThreadStart(starts, sent.id));
+    await waitFor(() => expect(view.result.current?.failed).toBe("The project folder is missing."));
+
+    // Another thread opens in its place: its view goes first, and its tab still lists it.
+    view.unmount();
+    expect(readNewThreadDraft("p1").prompt, "with the thread, while its Retry and Edit are in reach").toBe("");
+    act(() => openThread("thread-2"));
+    expect(readNewThreadDraft("p1").prompt).toBe("Recovered request");
+    expect(starts.read(sent.id)).toBeNull();
   });
 
   it("remounts the composer with each project’s own recovered prompt and target", () => {

@@ -197,7 +197,8 @@ async function macPlace(projectId: string, preferred: WorkspaceMode | undefined)
 /**
  * A start on the Mac that opens at once: the thread shows from what was sent, under ids made here, while the Mac's git
  * is read for its place and the Mac starts it. Until then it shows the place preferred. It lands once the phone has
- * drawn the thread as the Mac holds it then. A start the Mac refuses keeps its message, with Retry and Edit.
+ * drawn the thread as the Mac holds it then. A start the Mac refuses keeps its message, with Retry and Edit, while the
+ * thread's screen is open; refused with it closed, what it took goes back into the sheet.
  */
 function startOnMac(projectId: string, draft: SheetDraft, sent: Sent, held: { choice: ModelChoice; taken: Pick<SheetDraft, "prompt" | "images">; preferred: WorkspaceMode | undefined }): string {
   const { choice, taken, preferred } = held;
@@ -210,13 +211,13 @@ function startOnMac(projectId: string, draft: SheetDraft, sent: Sent, held: { ch
       exists: async (id) => Boolean(await call("threads.get", { id })),
       forget: client.forgetThread,
     },
+    giveBack: (back) => returnToSheet(back.projectId, { prompt: back.draft.text, images: back.draft.images }),
     reopen: reopenSheet,
   });
 }
 
-/** Edit on a start the Mac refused: New thread opens on its project, holding what was sent. */
-function reopenSheet({ projectId, draft }: TakenBack<Draft>): void {
-  returnToSheet(projectId, { prompt: draft.text, images: draft.images });
+/** Edit on a start the Mac refused: New thread opens on its project, holding what was given back. */
+function reopenSheet({ projectId }: TakenBack<Draft>): void {
   router.replace({ pathname: "/new", params: { projectId } });
 }
 

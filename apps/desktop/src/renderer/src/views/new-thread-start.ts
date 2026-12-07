@@ -55,19 +55,20 @@ export async function startNewThread(input: CloudStartInput): Promise<string> {
 
 /**
  * A start on this Mac: the thread opens at once under the id made here, showing its first message, while the Mac
- * starts it, with its project as New thread holds it. What was sent leaves New thread's draft now; Edit on a start the
- * Mac refuses gives it back, and `reopen` opens New thread on it.
+ * starts it, with its project as New thread holds it. What was sent leaves New thread's draft now. A start the Mac
+ * refuses gives it back on Edit, where `reopen` opens New thread on it, and once nothing shows its thread any more.
  */
 export function startHere(input: NewThreadSent & { choice: ModelChoice; line: StartLine; reopen: (taken: TakenBack<SentDraft>) => void }): string {
   queryClient.setQueryData<Project>(["projects.get", { id: input.project.id }], (held) => held ?? input.project);
   const draft = { text: input.text, attachments: input.attachments };
-  const threadId = starts.start({ params: startParams(input), choice: input.choice, draft, line: input.line, reopen: input.reopen });
+  const giveBack = (taken: TakenBack<SentDraft>) => returnToNewThread(taken.projectId, taken.draft);
+  const threadId = starts.start({ params: startParams(input), choice: input.choice, draft, line: input.line, giveBack, reopen: input.reopen });
   clearSent(input.draft, input.attachments);
   return threadId;
 }
 
 /** What a refused start took goes back into New thread's draft for its project, after what is written there now. */
-export function returnToNewThread(projectId: string, sent: SentDraft): void {
+function returnToNewThread(projectId: string, sent: SentDraft): void {
   const latest = readNewThreadDraft(projectId);
   writeNewThreadDraft({ ...latest, prompt: [latest.prompt, sent.text].filter(Boolean).join("\n\n") });
   const saved = readDraft(attachmentKey(projectId), { attachments: [] as Attachment[] });

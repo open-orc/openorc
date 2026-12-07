@@ -216,6 +216,7 @@ it("shows a thread this window is starting from what it sent, with Retry and Edi
     choice: { agent: "codex", model: "gpt-5", effort: null, fastMode: false },
     draft,
     line: { launch: (params) => new Promise((_started, refused) => (sent.push(params), (refuse = refused))), exists: async () => false, forget: () => undefined },
+    giveBack: () => undefined,
     reopen,
   });
   const shown = { thread: starts.read(id)!.thread };
