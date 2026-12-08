@@ -119,11 +119,13 @@ export class RunSettlement {
     // An unprompted turn that ended without a word, such as an Orcling with nothing to say, leaves the thread as it was.
     const quiet = entry.unprompted && !reply?.trim() && !entry.reply?.trim() && turn.status === "success";
     entry.unprompted = false;
+    // A turn nobody sent or answered is one the agent began by itself, as when its background work finished.
+    const byItself = !entry.sent;
+    entry.sent = false;
     if (!quiet) {
-      // A turn sent here made its thread active as it started, so one still quiet since before yesterday was not sent:
-      // the agent began it itself, as when its background work finished, or it ran past the day. Its end is the agent's
-      // work, which leaves the thread in Resolved where its project keeps resolved threads resolved.
-      staysResolved(this.deps.db, thread.id, { pending: this.deps.pending, invalidate: this.deps.invalidate });
+      // Such a turn's end is the agent's work, which leaves a thread quiet since before yesterday in Resolved where its
+      // project keeps resolved threads resolved. The end of one the person sent or answered is theirs, however long it ran.
+      if (byItself) staysResolved(this.deps.db, thread.id, { pending: this.deps.pending, invalidate: this.deps.invalidate });
       threads.touch(this.deps.db, thread.id);
     }
     // An agent may have set up git or made the first commit, which turns on more of the project.

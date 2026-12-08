@@ -226,3 +226,47 @@ it("leaves a quiet thread in Resolved when a turn its agent began by itself ends
     projects.updateSettings(core.db, project.id, { keepResolved: false });
   }
 });
+
+it("keeps a thread out of Resolved when the turn that ends is one the person sent or answered, however long it was quiet", async () => {
+  const backdate = (threadId: string) => {
+    const quiet = resolvedBefore(Date.now()) - 60_000;
+    core.db.stmt("UPDATE threads SET last_activity_at = ?, seen_at = ? WHERE id = ?").run(quiet, quiet, threadId);
+    return quiet;
+  };
+  const ended = async (emit: (event: AgentEvent) => void, runId: string, threadId: string, quiet: number) => {
+    emit({ type: "turn.completed", runId, ts: Date.now(), turnId: "ended", status: "success", resultText: "Done.", durationMs: 1 });
+    await vi.waitFor(() => expect(core.runs.threadActivity(threadId)).toBe("idle"));
+    const thread = threads.get(core.db, threadId)!;
+    expect(thread.lastActivityAt).toBeGreaterThan(quiet);
+    return thread;
+  };
+  /** The agent asks, the question waits for days, and the person answers it. */
+  const answered = async (runId: string, threadId: string) => {
+    const asked = core.runs.requestApproval(runId, "ask", "AskUserQuestion", { questions: [{ question: "Which color?" }] });
+    await vi.waitFor(() => expect(core.runs.pending().some((approval) => approval.runId === runId)).toBe(true));
+    const quiet = backdate(threadId);
+    core.runs.resolveApproval(runId, "ask", "allow", { "Which color?": ["Blue"] });
+    await asked;
+    // The answer is activity as it is given, before the turn ends.
+    expect(threads.get(core.db, threadId)!.lastActivityAt).toBeGreaterThan(quiet);
+    return quiet;
+  };
+  projects.updateSettings(core.db, project.id, { keepResolved: true });
+  try {
+    // A question in the turn the person sent.
+    const sent = await session();
+    expect((await ended(sent.emit, sent.runId, sent.thread.id, await answered(sent.runId, sent.thread.id))).archivedAt).toBeNull();
+
+    // A question in a turn the agent began by itself.
+    const itself = await session();
+    await ended(itself.emit, itself.runId, itself.thread.id, 0);
+    itself.emit({ type: "turn.started", runId: itself.runId, ts: Date.now(), turnId: "by itself" });
+    expect((await ended(itself.emit, itself.runId, itself.thread.id, await answered(itself.runId, itself.thread.id))).archivedAt).toBeNull();
+
+    // A turn the person sent that ran past the day with nothing to answer.
+    const long = await session();
+    expect((await ended(long.emit, long.runId, long.thread.id, backdate(long.thread.id))).archivedAt).toBeNull();
+  } finally {
+    projects.updateSettings(core.db, project.id, { keepResolved: false });
+  }
+});
