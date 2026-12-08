@@ -12,6 +12,7 @@ import { queryClient } from "./lib/client";
 import { installAutorun } from "./lib/autorun";
 import { installDiffRefresh } from "./lib/diff-refresh";
 import { installEditHistory } from "./lib/edit-history";
+import { sendLinksInPreviewToMain } from "./lib/layout";
 import { installNotifications } from "./lib/notifications";
 import { describeError, markAppStarted, reportRendererError, setReportedRoute, showCrashNotice } from "./lib/renderer-errors";
 import { specFromRoute, useRouter } from "./lib/router";
@@ -31,6 +32,7 @@ try {
   installAutorun();
   installDiffRefresh();
   installEditHistory();
+  sendLinksInPreviewToMain();
   installNotifications();
   installWindowState();
   core.connect();

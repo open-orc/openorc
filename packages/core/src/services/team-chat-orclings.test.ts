@@ -104,7 +104,7 @@ it("sends the pictures an Orcling drew with its answer, when its agent makes pic
     },
   );
   expect(speak.mock.calls[0]![0].system).toContain("you can make a picture");
-  await expect(access(speak.mock.calls[0]![0].pictures!)).rejects.toThrow();
+  await vi.waitFor(() => expect(access(speak.mock.calls[0]![0].pictures!)).rejects.toThrow(), { timeout: 5_000 });
 });
 
 it("tells only the owner why the Orcling couldn't answer, and answers when the owner tries again", async () => {

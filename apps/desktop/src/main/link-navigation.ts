@@ -42,20 +42,30 @@ export function linkMenuItems(window: BrowserWindow, url: string): MenuItemConst
   ];
 }
 
-/** Keep untrusted pages out of the app renderer, including target=_blank links. */
+/**
+ * Keep untrusted pages out of the app renderer, including target=_blank links. ⌘/Ctrl-click and middle-click arrive as
+ * background tabs.
+ */
 export function installLinkNavigation(window: BrowserWindow, isAppOrigin: (url: string) => boolean): void {
   const contents: WebContents = window.webContents;
-  const open = (url: string) => {
-    if (isWebLink(url) && !openBrowserLink(window, url)) void shell.openExternal(url);
+  let preview = true;
+  contents.ipc.on("links:preview", (_event, on: unknown) => {
+    if (typeof on === "boolean") preview = on;
+  });
+  contents.ipc.on("links:open", (_event, url: unknown) => {
+    if (typeof url === "string") open(url, "plain");
+  });
+  const open = (url: string, click: "plain" | "background-tab") => {
+    if (isWebLink(url) && !(preview && click === "plain" && openBrowserLink(window, url))) void shell.openExternal(url);
   };
-  contents.setWindowOpenHandler(({ url }) => {
-    open(url);
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    open(url, disposition === "background-tab" ? "background-tab" : "plain");
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
     if (isAppOrigin(url)) return;
     event.preventDefault();
-    open(url);
+    open(url, "plain");
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }

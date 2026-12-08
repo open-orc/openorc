@@ -115,6 +115,8 @@ export interface BrowserPaneState {
 export interface BrowserPaneApi {
   /** Register the panel's current conversation, including when Preview is hidden. */
   setContext(id: string | null): void;
+  setLinksInPreview(on: boolean): void;
+  openLinkAsPlainClick(url: string): void;
   onReveal(cb: (id: string) => void): () => void;
   /** Reveal a tab at `bounds`. Its conversation `context` makes this the agent's selected page. */
   show(input: { id: string; bounds: PaneRect; url?: string; context?: string }): Promise<BrowserPaneState>;

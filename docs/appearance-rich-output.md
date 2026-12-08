@@ -10,7 +10,7 @@ The dividers beside the sidebar and the panel can be dragged, or moved with the 
 
 ## Links and images in threads
 
-- **Web links** open in this conversation's Preview sidebar, or in your default browser where no Preview is available. Right-click a link to choose where it opens, including **Open in default browser** and, when Chrome is installed, **Open in Chrome Incognito**, or to **Copy link address**.
+- **Web links** open in this conversation's Preview sidebar, or in your default browser where no Preview is available. ⌘-click (Ctrl-click on Windows and Linux) or middle-click opens one in your default browser. Turn off **Open links in built-in browser** in Settings → General → Panel to open every link there; the choice is saved on this computer. Right-click a link to choose where it opens, including **Open in default browser** and, when Chrome is installed, **Open in Chrome Incognito**, or to **Copy link address**.
 - **Local file links** open the file viewer in thread and task conversations, at the cited line when there is one. Elsewhere they show the file in its folder.
 - **Local image links**, Markdown images, generated images and your own attachments open an image viewer with fit, zoom, the image's dimensions, and a button that shows the file in its folder.
 

@@ -272,7 +272,6 @@ export function ThreadLink({ href = "", className, children }: ComponentProps<"a
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
       onClick={(event) => {
-        // Main routes native link gestures (including middle-click) into Preview.
         if (external) return;
         event.preventDefault();
         onClick();
