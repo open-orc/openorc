@@ -75,3 +75,18 @@ it("opens links in Preview until the person turns that off, remembers it across 
   expect(second.useLayout.getState().linksInPreview).toBe(false);
   expect(setLinksInPreview).toHaveBeenLastCalledWith(false);
 });
+
+it("follows the per-computer choices another window saves, so a stale window never writes them back", async () => {
+  const setLinksInPreview = vi.fn();
+  vi.stubGlobal("openorc", { browser: { setLinksInPreview } });
+  const { installLinksInPreview, useLayout } = await import("./layout");
+  installLinksInPreview();
+  localStorage.setItem("openorc.layout", JSON.stringify({ ...JSON.parse(localStorage.getItem("openorc.layout") ?? "{}"), linksInPreview: false, agentsOpenPanel: false }));
+  window.dispatchEvent(new StorageEvent("storage", { key: "openorc.layout" }));
+  expect(useLayout.getState()).toMatchObject({ linksInPreview: false, agentsOpenPanel: false });
+  expect(setLinksInPreview).toHaveBeenLastCalledWith(false);
+  useLayout.getState().setPanel(true);
+  expect(JSON.parse(localStorage.getItem("openorc.layout")!)).toMatchObject({ linksInPreview: false, agentsOpenPanel: false });
+  window.dispatchEvent(new StorageEvent("storage", { key: "openorc.other" }));
+  expect(useLayout.getState().linksInPreview).toBe(false);
+});

@@ -323,3 +323,10 @@ export function installLinksInPreview(): void {
     if (state.linksInPreview !== previous.linksInPreview) send(state.linksInPreview);
   });
 }
+
+/** Another window saved the layout: take over the choices that belong to this computer, not to one window. */
+window.addEventListener("storage", (event) => {
+  if (event.key !== null && event.key !== KEY) return;
+  const saved = read();
+  useLayout.setState({ agentsOpenPanel: saved.agentsOpenPanel !== false, linksInPreview: saved.linksInPreview !== false });
+});
