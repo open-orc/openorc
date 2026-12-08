@@ -309,6 +309,9 @@ export function commitPage(remote: string, sha: string): string | null {
   return repository?.host === "github.com" ? `https://github.com/${repository.path}/commit/${sha}` : null;
 }
 
+/** gh's words for a folder that is no checkout of a GitHub repository. */
+const NO_REPOSITORY = /none of the git remotes|no git remotes found|not a git repository/i;
+
 /**
  * Turns gh's failures into what the user can do about them. gh prints several
  * paragraphs for a missing login; the remedy is one sentence.
@@ -317,7 +320,7 @@ function ghFailure(error: unknown, subject: string): Error {
   if (!(error instanceof GhError || error instanceof GitError)) return error instanceof Error ? error : new Error(String(error));
   const text = error.stderr.trim();
   if (/gh auth login|HTTP 401/.test(text)) return new Error("Sign in to GitHub first: run gh auth login in a terminal.");
-  if (/none of the git remotes|no git remotes found|not a git repository/i.test(text)) return new Error("This project has no GitHub remote.");
+  if (NO_REPOSITORY.test(text)) return new Error("This project has no GitHub remote.");
   if (/could not resolve to a pullrequest/i.test(text)) return new Error(`${subject} was not found on GitHub.`);
   if (/HTTP 406|diff exceeded|too large|too long to generate/i.test(text)) return new Error(`${subject} is too large for GitHub to send as one diff. Review it on GitHub.`);
   const reason = error instanceof GhError ? githubErrorReason(error.stdout) : null;
@@ -502,11 +505,21 @@ export class GitHubPulls {
   /**
    * What is open in several repositories, asked in one request a host: each one's count and its latest changed pull
    * requests with their checks, in the order asked, under the repository it was read from. Null for a checkout gh
-   * names no repository for, for a repository GitHub won't show this account, and for one on a host that could not be
-   * asked while another answered. Rejects when no host answered.
+   * names no repository for, for a repository GitHub won't show this account, and for one that could not be asked
+   * while another was. Rejects with why when nothing was read and something could not be asked, as with gh signed out.
    */
   async openPulls(ats: PullsAt[]): Promise<((RepositoryOpenPulls & { repository: string }) | null)[]> {
-    const found = await Promise.all(ats.map((at) => this.repository(at, this.listing).catch(() => null)));
+    const unasked: unknown[] = [];
+    const found = await Promise.all(
+      ats.map((at) =>
+        this.repository(at, this.listing).catch((error: unknown) => {
+          // A folder that is no checkout of a GitHub repository has none to tell. Any other word from gh is GitHub not asked.
+          const said = error instanceof GhError || error instanceof GitError ? error.stderr.trim() : "";
+          if (said && !NO_REPOSITORY.test(said)) unasked.push(ghFailure(error, "Pull requests"));
+          return null;
+        }),
+      ),
+    );
     const hosts = new Map<string, Set<string>>();
     for (const repository of found) if (repository) hosts.set(repository.host, (hosts.get(repository.host) ?? new Set()).add(repository.name));
     const read = new Map<string, RepositoryOpenPulls | null>();
@@ -522,8 +535,8 @@ export class GitHubPulls {
         repositoryOpenPulls(data, names.length).forEach((open, index) => read.set(`${host}/${names[index]}`, open));
       }),
     );
-    const failed = answers.filter((answer) => answer.status === "rejected");
-    if (failed[0] && failed.length === answers.length) throw failed[0].reason;
+    for (const answer of answers) if (answer.status === "rejected") unasked.push(answer.reason);
+    if (unasked.length > 0 && read.size === 0) throw unasked[0];
     return found.map((repository) => {
       const key = repository && `${repository.host}/${repository.name}`;
       const open = key ? read.get(key) : null;

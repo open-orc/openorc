@@ -55,8 +55,8 @@ function threadAction(ask: WaitingAsk | undefined): string {
 
 /**
  * A thread that waits on the person, with what it asks. An approval of the person's own thread is answered here when
- * the row shows all of what it allows: one short command. A question, a longer or other request, and an ask of a
- * thread someone else owns are answered in the thread, where the whole of it shows.
+ * the row shows all of what it allows: one short command and the agent's reason for it. A question, a longer or other
+ * request, and an ask of a thread someone else owns are answered in the thread, where the whole of it shows.
  */
 function WaitingRow({ thread }: { thread: ThreadSummary }) {
   const run = useRun(thread.liveRunId ?? undefined);
@@ -72,13 +72,18 @@ function WaitingRow({ thread }: { thread: ThreadSummary }) {
   );
 }
 
-/** A waiting approval's row, with the whole command it allows. A refused answer reads on the row's own line. */
+/**
+ * A waiting approval's row, with all of what it allows: the agent's reason for the request when it gives one, as the
+ * thread leads with it, then the whole command. A refused answer reads on the row's own line.
+ */
 function ApprovalRow({ thread, run, ask, command }: { thread: ThreadSummary; run: RunTranscript | undefined; ask: WaitingAsk; command: string }) {
   const reply = useAskAnswer(ask.runId, ask.block.approvalId);
   const off = reply.pending || Boolean(reply.blocked);
   const tip = reply.blocked ?? undefined;
+  const reason = ask.block.reason?.trim();
   const line = (
     <>
+      {reason ? <span className="dash-reason">{reason}</span> : null}
       Wants to run <code className="dash-command">{command}</code>
     </>
   );

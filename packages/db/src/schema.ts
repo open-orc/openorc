@@ -36,7 +36,7 @@ import { relocationFolderMigration } from "./relocation-schema.js";
 import { usageHistoryMigration } from "./usage-history-schema.js";
 import { threadsMigration } from "./thread-schema.js";
 import { threadRewindMigration } from "./thread-rewind-schema.js";
-import { workSuggestionsMigration } from "./work-suggestions.js";
+import { workSuggestionsLookedMigration, workSuggestionsMigration } from "./work-suggestions.js";
 /**
  * Migrations run in order; `PRAGMA user_version` records how many applied.
  * Never edit a shipped migration. Append a new one.
@@ -764,4 +764,5 @@ export const migrations: Migration[] = [
     FROM messages_fts m JOIN runs r ON r.id = m.run_id
     WHERE m.role = 'user' AND m.message_id IS NOT NULL AND (r.thread_id IS NOT NULL OR r.task_id IS NOT NULL);`,
   workSuggestionsMigration,
+  workSuggestionsLookedMigration,
 ];

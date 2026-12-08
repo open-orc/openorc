@@ -80,7 +80,7 @@ export function Dashboard() {
   const waiting = (threads.data ?? []).filter(threadWaitsOnYou);
   const working = (threads.data ?? []).filter((thread) => thread.activity === "running");
   const counts = { working: working.length, waiting: waiting.length, ready: pulls.ready, review: pulls.review };
-  const quiet = waiting.length + working.length + pulls.listed.length + suggestions.length === 0;
+  const quiet = waiting.length + working.length + pulls.listed.length + suggestions.length === 0 && !pulls.failure;
   return (
     <>
       <TopBar>
@@ -95,7 +95,7 @@ export function Dashboard() {
               <div className="dash-stack">
                 <WaitingSection threads={waiting} />
                 <WorkingSection threads={working} />
-                <PullsSection listed={pulls.listed} open={pulls.open} />
+                <PullsSection listed={pulls.listed} open={pulls.open} failure={pulls.failure} />
                 <NextSection suggestions={suggestions} />
               </div>
             )}

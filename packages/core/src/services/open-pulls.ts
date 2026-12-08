@@ -14,7 +14,8 @@ export interface OpenPullsOf {
 /**
  * Projects' open pull requests at a glance, every project's read from GitHub in one request and kept a short while. A
  * screen asks ahead of opening, again once open, and for one project as for all of them: each is answered from the
- * read already made or under way. With no gh, or when GitHub can't be asked, there are none to tell.
+ * read already made or under way. With no gh there are none to tell. A read GitHub did not answer fails with why, and
+ * is not kept: the next ask reads again.
  */
 export class OpenPulls {
   private readonly kept = new Map<string, { read: Promise<ProjectOpenPulls[]>; until: number }>();
@@ -28,8 +29,12 @@ export class OpenPulls {
   read(key: string, projects: () => OpenPullsOf[]): Promise<ProjectOpenPulls[]> {
     const known = this.kept.get(key);
     if (known && known.until > Date.now()) return known.read;
-    const read = this.ask(projects()).catch(() => []);
-    this.kept.set(key, { read, until: Date.now() + KEPT_MS });
+    const read = this.ask(projects());
+    const kept = { read, until: Date.now() + KEPT_MS };
+    this.kept.set(key, kept);
+    read.catch(() => {
+      if (this.kept.get(key) === kept) this.kept.delete(key);
+    });
     return read;
   }
 

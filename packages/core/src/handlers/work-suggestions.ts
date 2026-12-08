@@ -24,9 +24,10 @@ interface Dependencies {
 const latestCommits: SignalSources["commits"] = async (folder, limit) =>
   Promise.all((await log(folder, null, limit)).map(async ({ sha, subject }) => ({ sha, subject, pushed: await onRemote(folder, sha) })));
 
-export function createWorkSuggestionHandlers({ db, memory, runs, pullRequests, textGeneration, invalidate, log: logger }: Dependencies): Pick<Handlers, keyof WorkSuggestionRpcResults> {
+/** The suggestions as the app keeps them, reading a project's standing from its own records, its checkout and GitHub. */
+export function createWorkSuggestions({ db, memory, runs, pullRequests, textGeneration, invalidate, log: logger }: Dependencies): WorkSuggestionService {
   const sources: SignalSources = { db, memory, runs, pullRequests, now: Date.now, commits: latestCommits };
-  const suggestions = new WorkSuggestionService({
+  return new WorkSuggestionService({
     db,
     signals: (project, account) => collectSignals(sources, project, account),
     complete: (request) => textGeneration.complete(request),
@@ -34,6 +35,9 @@ export function createWorkSuggestionHandlers({ db, memory, runs, pullRequests, t
     invalidate,
     log: logger,
   });
+}
+
+export function createWorkSuggestionHandlers({ suggestions }: { suggestions: WorkSuggestionService }): Pick<Handlers, keyof WorkSuggestionRpcResults> {
   return {
     "suggestions.list": ({ projectId }) => suggestions.list(projectId),
     "suggestions.refresh": ({ projectId }) => {

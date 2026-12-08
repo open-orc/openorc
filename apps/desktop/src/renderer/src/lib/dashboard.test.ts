@@ -17,6 +17,7 @@ import {
   weekActivity,
   WEEK_HOURS,
   wholeCommand,
+  withBrief,
 } from "./dashboard";
 
 const sentence = (counts: Parameters<typeof briefClauses>[0]) => {
@@ -89,6 +90,23 @@ test("only a short one-line command is shown whole, to be allowed where it is re
   expect(asks({ command: "pnpm test\nrm -rf ~/work" })).toBeNull();
   expect(asks({ command: "" })).toBeNull();
   expect(asks({ file_path: "/tmp/a.ts", old_string: "a", new_string: "b" })).toBeNull();
+});
+
+test("a command is shown whole only with all of the agent's reason for it", () => {
+  const asks = (reason: string) => wholeCommand({ input: { command: "pnpm install" }, reason } as Parameters<typeof wholeCommand>[0]);
+  expect(asks("The install needs the network.")).toBe("pnpm install");
+  expect(asks("It needs the network. ".repeat(12))).toBeNull();
+  expect(asks("It needs the network.\nIt also writes outside the project.")).toBeNull();
+});
+
+test("a brief goes after the person's own words, in place of another suggestion's brief, and is written once", () => {
+  const [retry, guide] = ["Find why the retry gives up and fix it.", "Write the export format guide."];
+  const briefs = [retry, guide];
+  expect(withBrief("", retry, briefs)).toBe(retry);
+  expect(withBrief(" Check the outbox first. ", retry, briefs)).toBe(`Check the outbox first.\n\n${retry}`);
+  expect(withBrief(`Check the outbox first.\n\n${retry}`, retry, briefs)).toBe(`Check the outbox first.\n\n${retry}`);
+  expect(withBrief(`${guide}\n`, retry, briefs)).toBe(retry);
+  expect(withBrief(`Check the outbox first.\n\n${guide}`, retry, briefs)).toBe(`Check the outbox first.\n\n${guide}\n\n${retry}`);
 });
 
 test("suggestions are taken in turn from their projects, four at most", () => {

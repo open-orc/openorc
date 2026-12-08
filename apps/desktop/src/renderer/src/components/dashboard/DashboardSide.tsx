@@ -71,8 +71,8 @@ export interface BriefPull {
 
 /**
  * The open pull requests of the scoped projects as the dashboard reads them, all in one read: the few it lists, the
- * person's moves first and then the latest changed; how many are open in all; and how many are ready to merge or want
- * the person's review.
+ * person's moves first and then the latest changed; how many are open in all; how many are ready to merge or want the
+ * person's review; and, when GitHub could not be asked, why. What an earlier read listed stays listed meanwhile.
  */
 export function usePullBrief(projectId: string | null) {
   const inSpace = useInSpace();
@@ -85,6 +85,7 @@ export function usePullBrief(projectId: string | null) {
     open: told.reduce((sum, open) => sum + open.total, 0),
     ready: pulls.filter(({ standing }) => standing.ready).length,
     review: pulls.filter(({ pull }) => pull.askedOfYou).length,
+    failure: read.error?.message ?? null,
   };
 }
 
@@ -115,12 +116,16 @@ function PullRowLine({ entry }: { entry: BriefPull }) {
   );
 }
 
-/** The pull requests to know about, each opening its page. Nothing when none is open. */
-export function PullsSection({ listed, open }: { listed: BriefPull[]; open: number }) {
-  if (listed.length === 0) return null;
+/**
+ * The pull requests to know about, each opening its page. A read GitHub did not answer says why in one line, over what
+ * was last listed. Nothing when none is open.
+ */
+export function PullsSection({ listed, open, failure }: { listed: BriefPull[]; open: number; failure: string | null }) {
+  if (listed.length === 0 && !failure) return null;
   return (
     <section>
       <SectionHead note={open > listed.length ? `${open} open` : undefined}>Pull requests</SectionHead>
+      {failure ? <p className="dash-note">{failure}</p> : null}
       {listed.map((entry) => (
         <PullRowLine key={`${entry.projectId}#${entry.pull.number}`} entry={entry} />
       ))}

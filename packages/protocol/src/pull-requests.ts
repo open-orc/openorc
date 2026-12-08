@@ -398,7 +398,8 @@ export const pullRequestRpcParams = {
   "pulls.branches": z.object({ projectId: z.string().min(1), prefer: BranchName.optional() }).strict(),
   /**
    * The open pull requests of one project, or of every project with a repository, read from GitHub together. Two
-   * projects on one repository are told once, under the first. Empty when GitHub can't be asked.
+   * projects on one repository each tell its pull requests: a screen lists them once. Empty with no gh installed; a
+   * read GitHub did not answer fails with why.
    */
   "pulls.open": z.object({ projectId: z.string().min(1).optional() }).strict(),
   "pulls.get": z.object(PullRequestRef).strict(),

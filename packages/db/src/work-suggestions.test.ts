@@ -35,7 +35,7 @@ it("keeps a project's set with an id for each suggestion, and replaces it whole"
   workSuggestions.replace(db, { projectId: demo, generatedAt: 100, signature: "first", items: [work("Fix the retry"), work("Add a test")] });
 
   const kept = workSuggestions.get(db, demo)!;
-  expect(kept).toMatchObject({ projectId: demo, generatedAt: 100, signature: "first" });
+  expect(kept).toMatchObject({ projectId: demo, generatedAt: 100, lookedAt: 100, signature: "first" });
   expect(workSuggestions.turnedDown(db, demo)).toEqual([]);
   expect(kept.items).toEqual([
     { ...work("Fix the retry"), id: expect.any(String), projectId: demo, generatedAt: 100 },
@@ -44,7 +44,39 @@ it("keeps a project's set with an id for each suggestion, and replaces it whole"
   expect(new Set(kept.items.map((item) => item.id)).size).toBe(2);
 
   workSuggestions.replace(db, { projectId: demo, generatedAt: 200, signature: "second", items: [work("Write the guide")] });
-  expect(workSuggestions.get(db, demo)).toMatchObject({ generatedAt: 200, signature: "second", items: [{ title: "Write the guide", generatedAt: 200 }] });
+  expect(workSuggestions.get(db, demo)).toMatchObject({ generatedAt: 200, lookedAt: 200, signature: "second", items: [{ title: "Write the guide", generatedAt: 200 }] });
+});
+
+it("remembers a look that left the set as it was, and gives a project with no set an empty one that stands on nothing", () => {
+  const { db, project } = fixture();
+  const [kept, bare, old] = [project("kept"), project("bare"), project("old")];
+  workSuggestions.replace(db, { projectId: kept, generatedAt: 100, signature: "first", items: [work("Fix the retry")] });
+  db.stmt("INSERT INTO work_suggestions (project_id, generated_at, signature, items, dismissed) VALUES (?, 100, 'first', ?, ?)").run(
+    old,
+    JSON.stringify([{ id: "kept-before", title: "Fix the retry" }]),
+    JSON.stringify(["Add a dark icon"]),
+  );
+
+  for (const projectId of [kept, bare, old]) workSuggestions.looked(db, projectId, 400);
+
+  expect(workSuggestions.get(db, kept)).toMatchObject({ generatedAt: 100, lookedAt: 400, signature: "first", items: [{ title: "Fix the retry", generatedAt: 100 }] });
+  expect(workSuggestions.get(db, bare)).toMatchObject({ lookedAt: 400, signature: "", items: [] });
+  expect(workSuggestions.get(db, old)).toMatchObject({ lookedAt: 400, signature: "", items: [] });
+  expect(workSuggestions.turnedDown(db, old)).toEqual(["Add a dark icon"]);
+});
+
+it("takes out the suggestions a thread's first words hold the brief of, without turning them down", () => {
+  const { db, project } = fixture();
+  const [demo, other] = [project("demo"), project("other")];
+  for (const projectId of [demo, other]) workSuggestions.replace(db, { projectId, generatedAt: 100, signature: "first", items: [work("Fix the retry"), work("Add a test")] });
+
+  expect(workSuggestions.takeUp(db, demo, "Do fix the retry, in other words.")).toBe(false);
+  expect(workSuggestions.takeUp(db, demo, "Check the outbox first.\n\nDo Fix the retry.")).toBe(true);
+
+  expect(titles(db, demo)).toEqual(["Add a test"]);
+  expect(titles(db, other)).toEqual(["Fix the retry", "Add a test"]);
+  expect(workSuggestions.turnedDown(db, demo)).toEqual([]);
+  expect(workSuggestions.takeUp(db, project("bare"), "Do Fix the retry.")).toBe(false);
 });
 
 it("takes a dismissed suggestion out and keeps its title turned down through the sets that follow", () => {
@@ -76,7 +108,7 @@ it("keeps only the newest titles turned down, each once", () => {
   expect(dismissed.at(-1)).toBe("Idea 30");
 });
 
-it("lists the sets of the projects still on the list, the most recently worked out first, and drops a deleted project's", () => {
+it("lists the sets of the projects still on the list that were looked at since, the most recently worked out first, and drops a deleted project's", () => {
   const { db, project } = fixture();
   const [older, newer, removed] = [project("older"), project("newer"), project("removed")];
   workSuggestions.replace(db, { projectId: older, generatedAt: 100, signature: "a", items: [work("Older work")] });
@@ -84,8 +116,11 @@ it("lists the sets of the projects still on the list, the most recently worked o
   workSuggestions.replace(db, { projectId: removed, generatedAt: 200, signature: "c", items: [work("Removed work")] });
   projects.setListed(db, removed, false);
 
-  expect(workSuggestions.listed(db).map((set) => set.projectId)).toEqual([newer, older]);
+  expect(workSuggestions.listed(db, 0).map((set) => set.projectId)).toEqual([newer, older]);
   expect(titles(db, removed)).toEqual(["Removed work"]);
+  expect(workSuggestions.listed(db, 101).map((set) => set.projectId)).toEqual([newer]);
+  workSuggestions.looked(db, older, 500);
+  expect(workSuggestions.listed(db, 101).map((set) => set.projectId)).toEqual([newer, older]);
 
   db.stmt("DELETE FROM projects WHERE id = ?").run(older);
   expect(workSuggestions.get(db, older)).toBeNull();
@@ -99,7 +134,7 @@ it("reads a set an earlier build kept as no set at all, keeps what was turned do
   workSuggestions.replace(db, { projectId: current, generatedAt: 50, signature: "a", items: [work("Add a test")] });
 
   expect(workSuggestions.get(db, old)).toBeNull();
-  expect(workSuggestions.listed(db).map((set) => set.projectId)).toEqual([current]);
+  expect(workSuggestions.listed(db, 0).map((set) => set.projectId)).toEqual([current]);
   expect(workSuggestions.dismiss(db, "kept-before")).toBe(false);
   expect(workSuggestions.turnedDown(db, old)).toEqual(["Add a dark icon"]);
 

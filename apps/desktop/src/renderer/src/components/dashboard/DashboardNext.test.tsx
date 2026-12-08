@@ -73,6 +73,15 @@ test("Start writes the brief into New thread after the words waiting there, and 
   expect(drafted().prompt).toBe(`Check the outbox first.\n\n${suggestion.prompt}`);
 });
 
+test("Start puts its brief in place of another listed suggestion's brief waiting alone in New thread", () => {
+  cleanup();
+  const guide: WorkSuggestion = { ...suggestion, id: "s2", title: "Write the export format guide", prompt: "Write the export format guide." };
+  writeNewThreadDraft({ ...readNewThreadDraft(suggestion.projectId), prompt: guide.prompt });
+  render(<NextSection suggestions={[suggestion, guide]} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Start" })[0]!);
+  expect(readNewThreadDraft(suggestion.projectId).prompt).toBe(suggestion.prompt);
+});
+
 test("each thing a suggestion stands on opens its own thread, task or page", () => {
   fireEvent.click(screen.getByRole("button", { name: suggestion.title }));
   fireEvent.click(screen.getByRole("button", { name: /Phone send retry/ }));

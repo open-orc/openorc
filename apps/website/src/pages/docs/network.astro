@@ -41,7 +41,7 @@ import { docHref } from "../../data/docs";
           <tr>
             <td>Dashboard suggestions</td>
             <td>The agent of the project's most recent conversation, or the harness you chose</td>
-            <td>When you open the <a href={docHref("dashboard")}>Dashboard</a>, for a project whose suggestions are over 12 hours old and whose state has changed since</td>
+            <td>When you open the <a href={docHref("dashboard")}>Dashboard</a>, for a project not looked at in the last 12 hours whose state has changed since</td>
             <td><strong>Harness</strong> set to <strong>Off · use opening message</strong>, under Memory &amp; models</td>
           </tr>
           <tr>
@@ -113,7 +113,7 @@ import { docHref } from "../../data/docs";
           <tr>
             <td>Dashboard</td>
             <td><code>api.github.com</code>, or your GitHub Enterprise Server, signed with the token <code>gh</code> holds.</td>
-            <td>Opening the Dashboard or resting the pointer on its row in the sidebar, then every 2 minutes while it is open: your projects' open pull requests, and a project's open issues when its suggestions are made</td>
+            <td>Opening the Dashboard or resting the pointer on its row in the sidebar, then every 2 minutes while it is open: your projects' open pull requests. Opening it also reads a project's open pull requests and open issues to see whether anything changed, unless the project was looked at in the last 12 hours</td>
             <td>Stay off the Dashboard</td>
           </tr>
           <tr>

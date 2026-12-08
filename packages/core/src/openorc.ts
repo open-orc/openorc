@@ -69,7 +69,7 @@ import { createThreadOverviewHandlers } from "./handlers/thread-overview.js";
 import { createThreadQueriesHandlers } from "./handlers/thread-queries.js";
 import { createThreadWorkspaceHandlers } from "./handlers/thread-workspace.js";
 import { composeHandlers, type Handlers } from "./handlers/types.js";
-import { createWorkSuggestionHandlers } from "./handlers/work-suggestions.js";
+import { createWorkSuggestionHandlers, createWorkSuggestions } from "./handlers/work-suggestions.js";
 import { createWorktreeHandlers } from "./handlers/worktrees.js";
 import type { OpenOrcOptions } from "./options.js";
 import { DATABASE_FILE, PROVIDER_LOGS } from "./data-dir.js";
@@ -689,6 +689,7 @@ export class OpenOrc {
   }
 
   private buildHandlers(invalidate: (keys: string[]) => void): Handlers {
+    const suggestions = createWorkSuggestions({ db: this.db, memory: this.memory, runs: this.runs, pullRequests: this.pullRequests, textGeneration: this.textGeneration, invalidate, log: this.log });
     return composeHandlers(
       createSlackHandlers({ slack: this.slack, invalidate }),
       createCloudHandlers(),
@@ -729,7 +730,7 @@ export class OpenOrc {
       createPullRequestHandlers({ pullRequests: this.pullRequests, media: pullRequestMedia(this.options.dataDir, this.pullRequests, this.files) }),
       createReviewerAppHandlers({ reviewerApp: this.reviewerApp }),
       createThreadQueriesHandlers({ threadService: this.threads, db: this.db, ledger: this.ledger, imports: this.imports }),
-      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports }),
+      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports, suggestions }),
       createThreadWorkspaceHandlers({ db: this.db, threadService: this.threads, upkeep: this.upkeep, teamTasks: this.taskAutomation.here }),
       createTaskHandlers(this, { dataDir: this.options.dataDir, upkeep: this.upkeep, log: this.log, invalidate }),
       createWorktreeHandlers({ worktrees: new WorktreeCleanup({ db: this.db, workspaces: this.workspaces, runs: this.runs, writers: this.workspaceWriters, invalidate }) }),
@@ -753,7 +754,7 @@ export class OpenOrc {
         trash: this.options.trash,
       }),
       createCodeExplanationHandlers({ db: this.db, files: this.files, textGeneration: this.textGeneration, settings: this.settings, dataDir: this.options.dataDir }),
-      createWorkSuggestionHandlers({ db: this.db, memory: this.memory, runs: this.runs, pullRequests: this.pullRequests, textGeneration: this.textGeneration, invalidate, log: this.log }),
+      createWorkSuggestionHandlers({ suggestions }),
       createInstructionsHandlers({ db: this.db, files: this.files, claudeEnvironment: (id) => this.claudeAccounts.environment(this.environment.current(), id).env }),
       createSettingsHandlers({ settings: this.settings, textGeneration: this.textGeneration, invalidate, claudeSessions: this.claudeAccounts }),
       createSchedulesHandlers({ schedules: this.schedules }),

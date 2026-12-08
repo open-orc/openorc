@@ -6,13 +6,11 @@ import type { Completion } from "./text-generation.js";
 import { MOST_SUGGESTED, SUGGESTER, evidence, readSuggestions, suggestionPrompt, suggestionSchema } from "./work-suggestion-prompt.js";
 import { ACTIVE_MS, nothingRead, signatureOf, type ProjectSignals } from "./work-suggestion-signals.js";
 
-/** A project's suggestions stand this long before its evidence is weighed again. */
-const FRESH_MS = 12 * 60 * 60_000;
 /**
- * A look that kept nothing new leaves its project alone this long. The dashboard asks every time it opens, so without
- * it an answer that cannot be used would be asked for again on each visit, and each ask is a model run.
+ * A project is left alone this long after a look, whatever the look came to. The dashboard asks every time it opens,
+ * and a look reads GitHub and may run a model, so one that found nothing new or got no answer it could use counts too.
  */
-const REST_MS = 30 * 60_000;
+const FRESH_MS = 12 * 60 * 60_000;
 /** The projects a refresh of every project looks at: those worked in most recently. */
 const PROJECTS_LOOKED_AT = 3;
 
@@ -33,13 +31,11 @@ const worded = (title: string) => title.trim().toLowerCase();
 
 /**
  * The work worth starting next in each project, worked out by a model from what the app already knows and kept, so
- * the list is read without one. A project is looked at again only when its suggestions have gone stale and what the
- * look reads has changed.
+ * the list is read without one. A project is looked at again only when its last look has gone stale, and thought
+ * about again only when what the look reads has changed.
  */
 export class WorkSuggestionService {
   private readonly looking = new Map<string, Promise<void>>();
-  /** When each project's last look kept nothing new. Forgotten when the app quits, which costs one early look. */
-  private readonly rested = new Map<string, number>();
   private readonly now: () => number;
 
   constructor(private readonly deps: Dependencies) {
@@ -47,12 +43,13 @@ export class WorkSuggestionService {
   }
 
   /**
-   * One project's suggestions, or with none named every project's, project by project, the most recently looked at
-   * first. Which of them a screen shows is the screen's to say.
+   * One project's suggestions, or with none named those of every project looked at in the last week, project by
+   * project, the most recently worked out first. A project nobody looked at for longer stands on evidence that may be
+   * gone, and shows its own again once it is looked at. Which of them a screen shows is the screen's to say.
    */
   list(projectId?: string): WorkSuggestion[] {
     const { db } = this.deps;
-    const sets = projectId ? [workSuggestions.get(db, projectId)] : workSuggestions.listed(db);
+    const sets = projectId ? [workSuggestions.get(db, projectId)] : workSuggestions.listed(db, this.now() - ACTIVE_MS);
     return sets.flatMap((set) => set?.items.slice(0, MOST_SUGGESTED) ?? []);
   }
 
@@ -69,6 +66,11 @@ export class WorkSuggestionService {
   dismiss(id: string): void {
     workSuggestions.dismiss(this.deps.db, id);
     this.deps.invalidate(["suggestions"]);
+  }
+
+  /** A thread started in a project with these words: a suggestion whose brief they hold was taken up, and leaves the list. */
+  started(projectId: string, words: string): void {
+    if (workSuggestions.takeUp(this.deps.db, projectId, words)) this.deps.invalidate(["suggestions"]);
   }
 
   /** One look at a project at a time: asking again while one runs joins it. */
@@ -88,23 +90,15 @@ export class WorkSuggestionService {
     const project = projectId === WORKSPACE_ID ? null : projects.get(db, projectId);
     const kept = workSuggestions.get(db, projectId);
     // With background text off no model would be asked, so GitHub and git are not read for a question nobody answers.
-    if (!project || this.deps.off() || !this.due(projectId, kept?.generatedAt)) return;
+    if (!project || this.deps.off() || (kept && this.now() - kept.lookedAt < FRESH_MS)) return;
     // The project's most recently active conversation lends its agent and account, as it would to name itself.
     const [speaker] = threads.list(db, { projectId, filter: "all", orderBy: "activity", excludeSubagents: true, limit: 1 });
     if (!speaker) return;
     const signals = await this.deps.signals(project, threadAccount(speaker));
     const signature = signatureOf(signals);
-    if (kept?.signature === signature) this.rest(projectId);
+    if (kept?.signature === signature) this.leave(projectId);
     else if (nothingRead(signals)) this.keep(projectId, signature, []);
     else await this.think({ project, speaker, signals, signature, turnedDown: workSuggestions.turnedDown(db, projectId) });
-  }
-
-  /** Whether a project is looked at now: its suggestions are missing or stale, and its last look did not just come up empty. */
-  private due(projectId: string, generatedAt: number | undefined): boolean {
-    const now = this.now();
-    if (generatedAt !== undefined && now - generatedAt < FRESH_MS) return false;
-    const rested = this.rested.get(projectId);
-    return rested === undefined || now - rested >= REST_MS;
   }
 
   private async think(look: { project: Project; speaker: Thread; signals: ProjectSignals; signature: string; turnedDown: string[] }): Promise<void> {
@@ -120,11 +114,12 @@ export class WorkSuggestionService {
     if (completion.kind === "unavailable") return;
     const suggested = completion.kind === "answered" ? readSuggestions(completion.text, look.signals) : null;
     if (suggested) this.keep(project.id, look.signature, suggested);
-    else this.rest(project.id);
+    else this.leave(project.id);
   }
 
-  private rest(projectId: string): void {
-    this.rested.set(projectId, this.now());
+  /** Ends a look that leaves the project's set as it was: the same evidence, or no answer that could be used. */
+  private leave(projectId: string): void {
+    workSuggestions.looked(this.deps.db, projectId, this.now());
   }
 
   /** Keeps a project's new set in place of its old one, and has the list read again. */

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { GitError } from "./exec.js";
 import { GhError, GitHubPulls, type GhRunner } from "./github.js";
 import type { GitHubApi, GitHubRequest } from "./github-api.js";
 
@@ -84,4 +85,14 @@ test("a host that can't be asked leaves its repositories untold and the other ho
   const [internal, app] = await new GitHubPulls(twoHosts, api).openPulls(["/internal", "/app"]);
   expect(internal).toBeNull();
   expect(app).toMatchObject({ repository: "github.com/acme/app", total: 1 });
+});
+
+test("gh signed out says so in place of an empty answer, while a folder with no repository, or a folder that is gone, has none to tell", async () => {
+  // Signed out, gh exits with 4, which its runner reports as a command that failed.
+  const signedOut: GhRunner = async (cwd, args) => Promise.reject(new GitError(["gh", ...args], cwd, 4, "To get started with GitHub CLI, please run:  gh auth login\n"));
+  const gone: GhRunner = async (cwd, args) => Promise.reject(new GitError(["gh", ...args], cwd, null, ""));
+  const unasked: GitHubApi = async () => Promise.reject(new Error("GitHub was asked"));
+  await expect(new GitHubPulls(signedOut, unasked).openPulls(["/app", "/site"])).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+  expect(await new GitHubPulls(gh, unasked).openPulls(["/elsewhere"])).toEqual([null]);
+  expect(await new GitHubPulls(gone, unasked).openPulls(["/deleted"])).toEqual([null]);
 });

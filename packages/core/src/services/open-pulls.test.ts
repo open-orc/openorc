@@ -24,10 +24,19 @@ test("one read of GitHub answers everyone who asks for a short while", async () 
   expect(openPulls).toHaveBeenCalledTimes(2);
 });
 
-test("with no gh, or no answer from GitHub, there are none to tell", async () => {
-  const openPulls = vi.fn(async () => Promise.reject(new Error("GitHub could not be reached.")));
-  expect(await new OpenPulls({ openPulls }, system(true)).read("", projects)).toEqual([]);
+test("with no gh there are none to tell, and GitHub is not asked", async () => {
   const unasked = vi.fn(async () => [told, null]);
   expect(await new OpenPulls({ openPulls: unasked }, system(false)).read("", projects)).toEqual([]);
   expect(unasked).not.toHaveBeenCalled();
+});
+
+test("a read GitHub did not answer fails with why for everyone waiting on it, and is not kept", async () => {
+  const openPulls = vi.fn(async (): Promise<(typeof told | null)[]> => Promise.reject(new Error("Sign in to GitHub first: run gh auth login in a terminal.")));
+  const open = new OpenPulls({ openPulls }, system(true));
+  const asks = await Promise.allSettled([open.read("", projects), open.read("", projects)]);
+  expect(asks.map((ask) => ask.status === "rejected" && (ask.reason as Error).message)).toEqual(Array(2).fill("Sign in to GitHub first: run gh auth login in a terminal."));
+  expect(openPulls).toHaveBeenCalledOnce();
+
+  openPulls.mockResolvedValueOnce([told, null]);
+  expect(await open.read("", projects)).toEqual([{ projectId: "a", ...told }]);
 });

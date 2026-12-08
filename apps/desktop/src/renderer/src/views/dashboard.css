@@ -134,6 +134,14 @@
   color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
+/* Why a list could not be read, where its rows would be. */
+.dash-note {
+  margin: 0;
+  padding: 7px 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
 
 /* A row's fill reaches past its mark and its end, as a sidebar row's does. */
 .dash-row,
@@ -203,6 +211,11 @@
 .dash-row-line[data-whole] {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+/* The agent's own reason for a request stands on its own line, over what it asks to run. */
+.dash-reason {
+  display: block;
+  color: var(--ink-2);
 }
 .dash-command {
   color: var(--ink-2);

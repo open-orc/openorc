@@ -7,6 +7,7 @@ import type { ProjectSignals } from "./work-suggestion-signals.js";
 import { WorkSuggestionService } from "./work-suggestions.js";
 
 const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 const databases: Db[] = [];
 afterEach(() => {
   for (const db of databases.splice(0)) db.close();
@@ -42,7 +43,9 @@ function fixture() {
   const complete = vi.fn(async (_request: { prompt: string; system: string; schema: object; agent: string; claudeAccountId?: string }) => state.answer);
   const invalidate = vi.fn();
   const warn = vi.fn();
-  const service = new WorkSuggestionService({ db, signals, complete, off: () => state.off, invalidate, log: { info: vi.fn(), warn, error: vi.fn() }, now: () => state.now });
+  /** The service as the app makes it: called again, it is the app after a restart, on the same ledger. */
+  const started = () => new WorkSuggestionService({ db, signals, complete, off: () => state.off, invalidate, log: { info: vi.fn(), warn, error: vi.fn() }, now: () => state.now });
+  const service = started();
   let count = 0;
   /** A project with one conversation whose last turn ended at `turnedAt`. */
   function project(name: string, agent: HarnessId = "claude", turnedAt = state.now): string {
@@ -55,7 +58,7 @@ function fixture() {
     return id;
   }
   const titles = (projectId?: string) => service.list(projectId).map((item) => item.title);
-  return { db, state, signals, complete, invalidate, warn, service, project, titles };
+  return { db, state, signals, complete, invalidate, warn, service, restarted: started, project, titles };
 }
 
 it("works out a project's suggestions on its first refresh and keeps them, asking the agent of its latest conversation", async () => {
@@ -125,7 +128,7 @@ it("leaves changed evidence alone inside 12 hours, and thinks again once they ha
   expect(f.service.list(demo)).toEqual([{ ...shown("Close the stale pull request", 9), id: expect.any(String), projectId: demo, generatedAt: f.state.now }]);
 });
 
-it("does not think again about the same evidence however old the suggestions are, and waits before reading it again", async () => {
+it("does not think again about the same evidence however old the suggestions are, and reads it again only 12 hours on", async () => {
   const f = fixture();
   const demo = f.project("demo");
   await f.service.refresh(demo);
@@ -134,12 +137,14 @@ it("does not think again about the same evidence however old the suggestions are
   await f.service.refresh(demo);
   expect(f.complete).toHaveBeenCalledTimes(1);
   expect(f.signals).toHaveBeenCalledTimes(2);
+  expect(f.titles(demo)).toEqual(["Fix the send retry", "Add a retry test"]);
 
   f.state.signals = reading(9);
+  f.state.now += 11 * HOUR;
   await f.service.refresh(demo);
   expect(f.signals).toHaveBeenCalledTimes(2);
 
-  f.state.now += HOUR;
+  f.state.now += 2 * HOUR;
   await f.service.refresh(demo);
   expect(f.complete).toHaveBeenCalledTimes(2);
 });
@@ -219,7 +224,7 @@ it.each<[string, Completion]>([
   ["no answer", { kind: "failed" }],
   ["an answer that is not the list asked for", { kind: "answered", text: "Here is what I would do next.", model: { provider: "claude", label: "Example" } }],
   ["suggestions that are all malformed or cite nothing the look read", answered({ title: "Fix the send retry" }, work("Cite an issue nobody read", "[#77]"))],
-])("keeps nothing after %s, and does not ask again until half an hour has passed", async (_name, answer) => {
+])("keeps nothing after %s, and does not ask again for 12 hours, in this run of the app or the next", async (_name, answer) => {
   const f = fixture();
   const demo = f.project("demo");
   f.state.answer = answer;
@@ -231,10 +236,31 @@ it.each<[string, Completion]>([
   expect(f.invalidate).not.toHaveBeenCalled();
   expect(f.complete).toHaveBeenCalledTimes(1);
 
-  f.state.now += HOUR / 2;
+  f.state.now += 11 * HOUR;
+  await f.service.refresh(demo);
+  await f.restarted().refresh(demo);
+  expect(f.signals).toHaveBeenCalledTimes(1);
+
+  f.state.now += 2 * HOUR;
   f.state.answer = answered(work("Fix the send retry"));
   await f.service.refresh(demo);
   expect(f.titles(demo)).toEqual(["Fix the send retry"]);
+});
+
+it("leaves the kept suggestions as they were when a later answer cannot be used, and holds the next ask 12 hours too", async () => {
+  const f = fixture();
+  const demo = f.project("demo");
+  await f.service.refresh(demo);
+  f.state.signals = reading(9);
+  f.state.answer = { kind: "failed" };
+
+  for (let visit = 0; visit < 24; visit += 1) {
+    f.state.now += HOUR / 2 + 60_000;
+    await f.service.refresh(demo);
+  }
+
+  expect(f.complete).toHaveBeenCalledTimes(2);
+  expect(f.titles(demo)).toEqual(["Fix the send retry", "Add a retry test"]);
 });
 
 it("keeps the suggestions that stand on something the look read, and leaves out one that stands on nothing", async () => {
@@ -352,7 +378,47 @@ it("logs a look that breaks and leaves what is kept as it was", async () => {
   expect(f.service.list(demo)).toEqual([]);
 });
 
-it("lists every project's suggestions project by project, the most recently looked at first", async () => {
+it("leaves a project nobody looked at for a week out of every project's list, and lists it again once it is looked at", async () => {
+  const f = fixture();
+  const demo = f.project("demo");
+  await f.service.refresh(demo);
+
+  f.state.now += 6 * DAY;
+  expect(f.titles()).toEqual(["Fix the send retry", "Add a retry test"]);
+
+  f.state.now += 54 * DAY;
+  await f.service.refresh();
+  expect(f.signals).toHaveBeenCalledTimes(1);
+  expect(f.titles()).toEqual([]);
+  expect(f.titles(demo)).toEqual(["Fix the send retry", "Add a retry test"]);
+
+  await f.service.refresh(demo);
+  expect(f.complete).toHaveBeenCalledTimes(1);
+  expect(f.titles()).toEqual(["Fix the send retry", "Add a retry test"]);
+});
+
+it("takes a suggestion off the list when a thread starts from its brief, without turning it down", async () => {
+  const f = fixture();
+  const [demo, other] = [f.project("demo"), f.project("other")];
+  await f.service.refresh(demo);
+  await f.service.refresh(other);
+  f.invalidate.mockClear();
+
+  f.service.started(demo, "Tidy the outbox.");
+  expect(f.invalidate).not.toHaveBeenCalled();
+
+  f.service.started(demo, `Check the outbox first.\n\n${work("Fix the send retry").prompt}`);
+  expect(f.titles(demo)).toEqual(["Add a retry test"]);
+  expect(f.titles(other)).toEqual(["Fix the send retry", "Add a retry test"]);
+  expect(f.invalidate).toHaveBeenCalledWith(["suggestions"]);
+
+  f.state.now += 13 * HOUR;
+  f.state.signals = reading(9);
+  await f.service.refresh(demo);
+  expect(f.complete.mock.calls.at(-1)![0].prompt).not.toContain("Turned down");
+});
+
+it("lists every project's suggestions project by project, the most recently worked out first", async () => {
   const f = fixture();
   const [first, second, third] = [f.project("first"), f.project("second"), f.project("third")];
   const look = async (projectId: string, ...named: string[]) => {

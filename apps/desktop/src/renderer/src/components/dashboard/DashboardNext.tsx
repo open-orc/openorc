@@ -2,7 +2,7 @@ import type { WorkEvidence, WorkEvidenceOpens, WorkSuggestion } from "@openorc/p
 import { useEffect, useId, useState } from "react";
 import { useRpc, useRpcMutation } from "../../lib/client";
 import { cn } from "../../lib/cn";
-import { proofPills, suggestionsInTurn } from "../../lib/dashboard";
+import { proofPills, suggestionsInTurn, withBrief } from "../../lib/dashboard";
 import { DASHBOARD_KEPT, dashboardScope } from "../../lib/dashboard-reads";
 import { readNewThreadDraft, writeNewThreadDraft } from "../../lib/new-thread-draft";
 import { newThread, openPullRequest, openTask, openThread } from "../../lib/router";
@@ -30,12 +30,13 @@ export function useWorkSuggestions(projectId: string | null): WorkSuggestion[] {
 
 /**
  * Opens New thread in the suggestion's project with its brief written, after any words already waiting there. A brief
- * an earlier Start left there is not written a second time.
+ * an earlier Start left there is not written a second time, and gives way to this one when it is one of `others`, the
+ * briefs listed beside it: a thread starts from one suggestion. The thread that starts from it takes it off the list.
  */
-function start(suggestion: WorkSuggestion) {
+function start(suggestion: WorkSuggestion, others: string[]) {
   const draft = readNewThreadDraft(suggestion.projectId);
-  const waiting = draft.prompt.trim();
-  if (!waiting.includes(suggestion.prompt)) writeNewThreadDraft({ ...draft, prompt: waiting ? `${waiting}\n\n${suggestion.prompt}` : suggestion.prompt });
+  const prompt = withBrief(draft.prompt, suggestion.prompt, others);
+  if (prompt !== draft.prompt) writeNewThreadDraft({ ...draft, prompt });
   newThread(suggestion.projectId);
 }
 
@@ -100,7 +101,7 @@ function EvidenceLine({ item, projectId }: { item: WorkEvidence; projectId: stri
  * place to the fuller case and each piece of evidence. A pill opens what it names; one that counts several things, or
  * names a note, opens the row, where they are listed.
  */
-function NextRow({ suggestion, onDismiss }: { suggestion: WorkSuggestion; onDismiss: () => void }) {
+function NextRow({ suggestion, onStart, onDismiss }: { suggestion: WorkSuggestion; onStart: () => void; onDismiss: () => void }) {
   const [open, setOpen] = useState(false);
   const detail = useId();
   return (
@@ -128,7 +129,7 @@ function NextRow({ suggestion, onDismiss }: { suggestion: WorkSuggestion; onDism
           <IconButton size="sm" className="dash-next-dismiss" aria-label={`Dismiss ${suggestion.title}`} onClick={onDismiss}>
             <X size={15} />
           </IconButton>
-          <Button size="sm" onClick={() => start(suggestion)}>
+          <Button size="sm" onClick={onStart}>
             Start
           </Button>
         </span>
@@ -150,11 +151,12 @@ function NextRow({ suggestion, onDismiss }: { suggestion: WorkSuggestion; onDism
 export function NextSection({ suggestions }: { suggestions: WorkSuggestion[] }) {
   const dismiss = useRpcMutation("suggestions.dismiss");
   if (suggestions.length === 0) return null;
+  const briefs = suggestions.map((suggestion) => suggestion.prompt);
   return (
     <section>
       <SectionHead>Worth doing next</SectionHead>
       {suggestions.map((suggestion) => (
-        <NextRow key={suggestion.id} suggestion={suggestion} onDismiss={() => dismiss.mutate({ id: suggestion.id })} />
+        <NextRow key={suggestion.id} suggestion={suggestion} onStart={() => start(suggestion, briefs)} onDismiss={() => dismiss.mutate({ id: suggestion.id })} />
       ))}
     </section>
   );

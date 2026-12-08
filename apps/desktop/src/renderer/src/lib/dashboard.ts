@@ -74,19 +74,23 @@ export function clauseJoin(index: number, count: number): string {
   return count === 2 ? " and " : ", and ";
 }
 
-/** The longest command a row shows whole. */
+/** The longest command a row shows whole, and the longest reason an agent gives for one. */
 const WHOLE_COMMAND = 160;
+const WHOLE_REASON = 240;
+
+/** Whether a row shows all of `words`: one line of them, no longer than `most`. */
+const shownWhole = (words: string, most: number) => words.length <= most && !words.includes("\n");
 
 /**
- * The command a waiting approval asks to run, when a row can show all of it: one line, short enough to read before it
- * is allowed. Null for a longer or many-line command and for a request that is no command, which are answered in the
- * thread, where the whole request shows.
+ * The command a waiting approval asks to run, when a row can show all of what it allows: one line, short enough to
+ * read before it is allowed, under the agent's reason for it when it gives one. Null for a longer or many-line command
+ * or reason and for a request that is no command, which are answered in the thread, where the whole request shows.
  */
 export function wholeCommand(block: ApprovalBlock): string | null {
   const detail = approvalDetail(block);
-  if (typeof detail !== "string") return null;
+  if (typeof detail !== "string" || !shownWhole(block.reason?.trim() ?? "", WHOLE_REASON)) return null;
   const command = detail.trim();
-  return command !== "" && command.length <= WHOLE_COMMAND && !command.includes("\n") ? command : null;
+  return command !== "" && shownWhole(command, WHOLE_COMMAND) ? command : null;
 }
 
 /** What a waiting ask asks, in one line that may be cut: the question itself, or the command or tool it wants. */
@@ -134,6 +138,16 @@ export function suggestionsInTurn<T extends { projectId: string }>(suggestions: 
   return Array.from({ length: longest }, (_, round) => lists.flatMap((list) => list.slice(round, round + 1)))
     .flat()
     .slice(0, SUGGESTIONS_SHOWN);
+}
+
+/**
+ * New thread's words once a suggestion's brief is written there: after the person's own words, in place of another
+ * suggestion's brief waiting alone, and as they were when they hold the brief already.
+ */
+export function withBrief(waiting: string, brief: string, others: string[]): string {
+  if (waiting.includes(brief)) return waiting;
+  const own = waiting.trim();
+  return own && !others.includes(own) ? `${own}\n\n${brief}` : brief;
 }
 
 /** One entry a repository: two projects on the same one tell the same pull requests, listed once, under the first. */
