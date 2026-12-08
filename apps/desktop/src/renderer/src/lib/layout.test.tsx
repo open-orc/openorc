@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 afterEach(() => {
   localStorage.clear();
   vi.resetModules();
+  vi.unstubAllGlobals();
 });
 
 it("lists every project's threads for a layout saved before the project filter", async () => {
@@ -57,4 +58,35 @@ it("keeps a closed panel shut for agents once the person turns that off, across 
   useLayout.getState().setPanel(true);
   useLayout.getState().showForAgent({ id: "thread", tab: "plan" });
   expect(useLayout.getState()).toMatchObject({ panelOpen: true, panelThreadId: "thread", panelTab: "plan" });
+});
+
+it("opens links in Preview until the person turns that off, remembers it across launches, and tells main each time", async () => {
+  const setLinksInPreview = vi.fn();
+  vi.stubGlobal("openorc", { browser: { setLinksInPreview } });
+  const first = await import("./layout");
+  first.sendLinksInPreviewToMain();
+  expect(setLinksInPreview.mock.calls).toEqual([[true]]);
+  first.useLayout.getState().setPanel(true);
+  first.useLayout.getState().setLinksInPreview(false);
+  expect(setLinksInPreview.mock.calls).toEqual([[true], [false]]);
+  vi.resetModules();
+  const second = await import("./layout");
+  second.sendLinksInPreviewToMain();
+  expect(second.useLayout.getState().linksInPreview).toBe(false);
+  expect(setLinksInPreview).toHaveBeenLastCalledWith(false);
+});
+
+it("follows the per-computer choices another window saves, so a stale window never writes them back", async () => {
+  const setLinksInPreview = vi.fn();
+  vi.stubGlobal("openorc", { browser: { setLinksInPreview } });
+  const { sendLinksInPreviewToMain, useLayout } = await import("./layout");
+  sendLinksInPreviewToMain();
+  localStorage.setItem("openorc.layout", JSON.stringify({ ...JSON.parse(localStorage.getItem("openorc.layout") ?? "{}"), linksInPreview: false, agentsOpenPanel: false }));
+  window.dispatchEvent(new StorageEvent("storage", { key: "openorc.layout" }));
+  expect(useLayout.getState()).toMatchObject({ linksInPreview: false, agentsOpenPanel: false });
+  expect(setLinksInPreview).toHaveBeenLastCalledWith(false);
+  useLayout.getState().setPanel(true);
+  expect(JSON.parse(localStorage.getItem("openorc.layout")!)).toMatchObject({ linksInPreview: false, agentsOpenPanel: false });
+  window.dispatchEvent(new StorageEvent("storage", { key: "openorc.other" }));
+  expect(useLayout.getState().linksInPreview).toBe(false);
 });

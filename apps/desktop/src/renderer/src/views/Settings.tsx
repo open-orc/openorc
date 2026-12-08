@@ -33,6 +33,7 @@ import { SlackSettings } from "./settings-slack";
 import { TextGenerationSettings } from "./settings-text-generation";
 import { DictationSettingsSection } from "./settings-dictation";
 import { HostSettingsSection } from "./settings-host";
+import { PanelSettingsSection } from "./settings-panel";
 import { UpdateSettingsSection } from "./settings-updates";
 import { WorktreesRow } from "./settings-worktrees";
 import { UsageDashboard } from "./settings-usage-dashboard";
@@ -207,7 +208,6 @@ const idleOptions = [null, 5, 10, 30, 60];
 function GeneralSettings() {
   const s = usePreference("app.settings.set");
   const v = s.value;
-  const agentsOpenPanel = useLayout((layout) => layout.agentsOpenPanel);
   return (
     <>
       {s.query.isError && <LoadError retry={() => void s.query.refetch()} />}
@@ -248,15 +248,7 @@ function GeneralSettings() {
           </Select>
         </Field>
       </Section>
-      <Section title="Panel">
-        <Toggle
-          label="Agents open the panel"
-          hint="When an agent opens a preview or a device, or writes a plan."
-          checked={agentsOpenPanel}
-          disabled={false}
-          onChange={(open) => useLayout.getState().setAgentsOpenPanel(open)}
-        />
-      </Section>
+      <PanelSettingsSection />
       <DictationSettingsSection />
       <SaveStatus status={s.status} retry={() => void s.retry()} />
     </>

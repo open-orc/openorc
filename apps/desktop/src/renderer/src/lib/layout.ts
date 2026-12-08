@@ -45,6 +45,7 @@ interface LayoutState {
   panelSide: PanelSide;
   /** Whether an agent's browser preview, device or plan may open a closed panel. Opening it by hand always works. */
   agentsOpenPanel: boolean;
+  linksInPreview: boolean;
   panelTab: PanelTab;
   /** The tab asked for, and with Commits the one commit to open there. */
   panelRequest: { tab: PanelTab; commit?: string } | null;
@@ -96,6 +97,7 @@ interface LayoutState {
   setPanelWidth: (px: number) => void;
   togglePanelSide: () => void;
   setAgentsOpenPanel: (agentsOpenPanel: boolean) => void;
+  setLinksInPreview: (linksInPreview: boolean) => void;
   setWorkspace: (id: string) => void;
   /** Work opened in another project brings a focused filter along to it; on All projects the filter stays. */
   followProject: (id: string) => void;
@@ -120,11 +122,16 @@ export const limits = {
 const KEY = "openorc.layout";
 
 type Saved = Partial<
-  Pick<LayoutState, "sidebarOpen" | "panelOpen" | "panelWidth" | "panelSide" | "agentsOpenPanel" | "workspace" | "hiddenWorkspaces" | "hideSubagents" | "collapsed" | "previewUrls">
+  Pick<LayoutState, "sidebarOpen" | "panelOpen" | "panelWidth" | "panelSide" | "agentsOpenPanel" | "linksInPreview" | "workspace" | "hiddenWorkspaces" | "hideSubagents" | "collapsed" | "previewUrls">
 > & {
   /** The whole sidebar's width. The rail's layouts saved `sidebarWidth`, the thread list's width beside it, which no longer applies. */
   navigationWidth?: number;
 };
+
+const choicesSharedByWindows = (saved: Saved): Pick<LayoutState, "agentsOpenPanel" | "linksInPreview"> => ({
+  agentsOpenPanel: saved.agentsOpenPanel !== false,
+  linksInPreview: saved.linksInPreview !== false,
+});
 
 function read(): Saved {
   try {
@@ -145,6 +152,7 @@ function persist(s: LayoutState): void {
         panelWidth: s.panelWidth,
         panelSide: s.panelSide,
         agentsOpenPanel: s.agentsOpenPanel,
+        linksInPreview: s.linksInPreview,
         workspace: navigationScope.active ? read().workspace : s.workspace,
         hiddenWorkspaces: navigationScope.active ? read().hiddenWorkspaces : s.hiddenWorkspaces,
         hideSubagents: s.hideSubagents,
@@ -217,7 +225,7 @@ export const useLayout = create<LayoutState>((set, get) => {
     panelOpen: saved.panelOpen ?? false,
     panelWidth: clamp(saved.panelWidth ?? limits.panel.default, limits.panel),
     panelSide: saved.panelSide === "left" ? ("left" as const) : ("right" as const),
-    agentsOpenPanel: saved.agentsOpenPanel !== false,
+    ...choicesSharedByWindows(saved),
     panelTab: "newtab" as PanelTab,
     panelRequest: null,
     selectedFile: null,
@@ -277,6 +285,7 @@ export const useLayout = create<LayoutState>((set, get) => {
     openFiles: (threadId) => commit({ selectedFile: null, panelOpen: true, panelTab: "file", panelRequest: { tab: "file" }, ...(threadId ? { panelThreadId: threadId } : {}) }),
     setPanelWidth: (px) => commit({ panelWidth: clamp(px, limits.panel) }),
     togglePanelSide: () => commit({ panelSide: get().panelSide === "left" ? "right" : "left" }),
+    setLinksInPreview: (linksInPreview) => commit({ linksInPreview }),
     setWorkspace: (workspace) => commit({ workspace }),
     // Workspace's threads have no project of their own in the filter, so they show under All projects.
     followProject: (id) => {
@@ -308,3 +317,16 @@ export const useLayout = create<LayoutState>((set, get) => {
 
 /** What the sidebar does with a parent's subagents: folds them behind its own row unless the person left them out. */
 export const sidebarSubagents = (state: Pick<LayoutState, "hideSubagents">): SubagentRows => (state.hideSubagents ? "hidden" : "folded");
+
+export function sendLinksInPreviewToMain(): void {
+  const send = (on: boolean) => window.openorc.browser.setLinksInPreview(on);
+  send(useLayout.getState().linksInPreview);
+  useLayout.subscribe((state, previous) => {
+    if (state.linksInPreview !== previous.linksInPreview) send(state.linksInPreview);
+  });
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== null && event.key !== KEY) return;
+  useLayout.setState(choicesSharedByWindows(read()));
+});
