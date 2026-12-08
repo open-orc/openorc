@@ -19,7 +19,7 @@ export interface DocSection {
 }
 
 /** When these pages were last checked against the source. Update it when a page is revised. */
-export const docsReviewed = { date: "November 26, 2026" };
+export const docsReviewed = { date: "December 8, 2026" };
 
 /** The sidebar, in reading order. Groups are named after parts of the app. */
 export const docGroups: DocGroup[] = [
@@ -124,6 +124,19 @@ export const docGroups: DocGroup[] = [
           { id: "changes", title: "Review or undo a turn" },
           { id: "questions-and-approvals", title: "Questions and approvals" },
           { id: "waiting", title: "What waits on you" },
+          { id: "next-steps", title: "Next steps" },
+        ],
+      },
+      {
+        slug: "dashboard",
+        title: "Dashboard",
+        description: "See what waits on you, what agents are doing, your pull requests, and work worth starting next on one screen.",
+        sections: [
+          { id: "open", title: "Open the Dashboard" },
+          { id: "threads", title: "Waiting and working threads" },
+          { id: "pull-requests", title: "Pull requests" },
+          { id: "next", title: "Worth doing next" },
+          { id: "servers", title: "Servers and usage" },
           { id: "next-steps", title: "Next steps" },
         ],
       },

@@ -1,0 +1,60 @@
+---
+import DocsLayout from "../../layouts/DocsLayout.astro";
+import Callout from "../../components/docs/Callout.astro";
+import LinkCards from "../../components/docs/LinkCards.astro";
+import { docHref } from "../../data/docs";
+---
+
+<DocsLayout slug="dashboard">
+  <p>The <strong>Dashboard</strong> shows where your work stands on one screen: what waits on you, what agents are doing, your open pull requests, work worth starting next, the servers running in your projects, and how much of each account's week is left.</p>
+
+  <section aria-labelledby="open">
+    <h2 id="open">Open the Dashboard</h2>
+    <p>Click <strong>Dashboard</strong> in the sidebar, under <strong>New thread</strong>. Its title names the project it covers, or <strong>All projects</strong>.</p>
+    <p>The sentence at the top counts the threads at work, the threads waiting on you, and the pull requests that could merge or want your review. Under it, the last seven days are a strip with a column for each hour, taller where more work happened, over the week's turns and steps.</p>
+    <p>Each list appears when it has something to show. A list with nothing in it is left out.</p>
+  </section>
+
+  <section aria-labelledby="threads">
+    <h2 id="threads">Waiting and working threads</h2>
+    <p><strong>Waiting on you</strong> lists the threads that stopped for your answer or your approval.</p>
+    <ul>
+      <li>A question shows <strong>Answer</strong>, which opens its thread.</li>
+      <li>An approval for one short command shows the whole command with <strong>Deny</strong> and <strong>Allow once</strong>, so you can answer it from the row.</li>
+      <li>Any other approval shows <strong>Review</strong>, which opens its thread so you can read all of the request first.</li>
+    </ul>
+    <p><strong>Working</strong> lists the threads with a turn running: the step the agent is on and how long the turn has run. Click a row to open its thread. See <a href={docHref("work")}>Following the work</a>.</p>
+  </section>
+
+  <section aria-labelledby="pull-requests">
+    <h2 id="pull-requests">Pull requests</h2>
+    <p><strong>Pull requests</strong> lists up to five open pull requests. Those where the next move is yours come first: a review asked of you, or changes requested on your own. Each shows its checks as dots, and a word for where it stands. Click one to open its <a href={docHref("pull-requests")}>page</a>. When more are open, the list's heading says how many.</p>
+    <p>The list needs the GitHub CLI, as the Pull requests pages do. See <a href={docHref("pull-requests") + "#requirements"}>What it needs</a>.</p>
+  </section>
+
+  <section aria-labelledby="next">
+    <h2 id="next">Worth doing next</h2>
+    <p><strong>Worth doing next</strong> suggests up to four pieces of work, drawn from your project's own history: its recent runs, memory, open tasks, threads, pull requests, issues, and commits.</p>
+    <ul>
+      <li>Each suggestion gives one sentence of why, over pills that name what it stands on, such as a thread, a task, or a pull request.</li>
+      <li>Click a suggestion's title to open the fuller reason and a line for each thing it stands on. Click a line to open that thread, task, pull request, or page.</li>
+      <li>A pill that names one thing opens it. A pill that counts several opens the suggestion.</li>
+      <li><strong>Start</strong> writes the suggestion's brief into <strong>New thread</strong> in its project. Nothing is sent until you send it.</li>
+      <li><strong>Dismiss</strong> removes a suggestion, and it isn't suggested again.</li>
+    </ul>
+    <p>An agent writes the suggestions in the background when you open the Dashboard, at most once every 12 hours for a project, and only when something in it has changed. The list is empty when nothing clearly deserves a thread. <a href={docHref("network") + "#background"}>Network connections</a> lists what is sent.</p>
+    <Callout>Suggestions use the model chosen under <strong>Text generation</strong> in Settings. With <strong>Harness</strong> set to <strong>Off · use opening message</strong>, none are made.</Callout>
+  </section>
+
+  <section aria-labelledby="servers">
+    <h2 id="servers">Servers and usage</h2>
+    <p><strong>Servers</strong> lists the programs listening on a port from a project's folder or a thread's worktree, such as a dev server an agent started. Each shows its name, its port, how much of a processor core it uses, and its memory. The heading totals them. Point at a row, or reach it with the keyboard, and click <strong>Stop</strong> to stop that server.</p>
+    <p>Servers are listed on macOS and Linux. On Windows the list stays empty.</p>
+    <p><strong>Usage this week</strong> shows how much of each account's weekly allowance is left, in amber under 20%. Point at a row to see when it resets. See <a href={docHref("agents") + "#usage"}>Usage and allowances</a>.</p>
+  </section>
+
+  <section aria-labelledby="next-steps">
+    <h2 id="next-steps">Next steps</h2>
+    <LinkCards cards={[{ slug: "work" }, { slug: "pull-requests" }, { slug: "network" }]} columns={3} />
+  </section>
+</DocsLayout>
