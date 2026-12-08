@@ -247,19 +247,25 @@ it.each<[string, Completion]>([
   expect(f.titles(demo)).toEqual(["Fix the send retry"]);
 });
 
-it("leaves the kept suggestions as they were when a later answer cannot be used, and holds the next ask 12 hours too", async () => {
+it("asks a model that keeps failing once every 12 hours however often the Dashboard opens, and leaves what is kept as it was", async () => {
   const f = fixture();
   const demo = f.project("demo");
   await f.service.refresh(demo);
   f.state.signals = reading(9);
   f.state.answer = { kind: "failed" };
+  const visits = async (count: number) => {
+    for (let visit = 0; visit < count; visit += 1) {
+      f.state.now += 31 * 60_000;
+      await f.service.refresh(demo);
+    }
+  };
 
-  for (let visit = 0; visit < 24; visit += 1) {
-    f.state.now += HOUR / 2 + 60_000;
-    await f.service.refresh(demo);
-  }
-
+  await visits(24);
   expect(f.complete).toHaveBeenCalledTimes(2);
+  await visits(23);
+  expect(f.complete).toHaveBeenCalledTimes(2);
+  await visits(1);
+  expect(f.complete).toHaveBeenCalledTimes(3);
   expect(f.titles(demo)).toEqual(["Fix the send retry", "Add a retry test"]);
 });
 
