@@ -115,10 +115,8 @@ export interface BrowserPaneState {
 export interface BrowserPaneApi {
   /** Register the panel's current conversation, including when Preview is hidden. */
   setContext(id: string | null): void;
-  /** Whether a plain link click in this window opens in Preview. ⌘/Ctrl-click always opens the default browser. */
   setLinksInPreview(on: boolean): void;
-  /** Open a web address as a plain link click would, whatever keys are held. */
-  openLink(url: string): void;
+  openLinkAsPlainClick(url: string): void;
   onReveal(cb: (id: string) => void): () => void;
   /** Reveal a tab at `bounds`. Its conversation `context` makes this the agent's selected page. */
   show(input: { id: string; bounds: PaneRect; url?: string; context?: string }): Promise<BrowserPaneState>;

@@ -272,7 +272,6 @@ export function ThreadLink({ href = "", className, children }: ComponentProps<"a
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
       onClick={(event) => {
-        // Main routes web links: Preview or the default browser, by the setting and the gesture.
         if (external) return;
         event.preventDefault();
         onClick();

@@ -64,14 +64,14 @@ it("opens links in Preview until the person turns that off, remembers it across 
   const setLinksInPreview = vi.fn();
   vi.stubGlobal("openorc", { browser: { setLinksInPreview } });
   const first = await import("./layout");
-  first.installLinksInPreview();
+  first.sendLinksInPreviewToMain();
   expect(setLinksInPreview.mock.calls).toEqual([[true]]);
   first.useLayout.getState().setPanel(true);
   first.useLayout.getState().setLinksInPreview(false);
   expect(setLinksInPreview.mock.calls).toEqual([[true], [false]]);
   vi.resetModules();
   const second = await import("./layout");
-  second.installLinksInPreview();
+  second.sendLinksInPreviewToMain();
   expect(second.useLayout.getState().linksInPreview).toBe(false);
   expect(setLinksInPreview).toHaveBeenLastCalledWith(false);
 });
@@ -79,8 +79,8 @@ it("opens links in Preview until the person turns that off, remembers it across 
 it("follows the per-computer choices another window saves, so a stale window never writes them back", async () => {
   const setLinksInPreview = vi.fn();
   vi.stubGlobal("openorc", { browser: { setLinksInPreview } });
-  const { installLinksInPreview, useLayout } = await import("./layout");
-  installLinksInPreview();
+  const { sendLinksInPreviewToMain, useLayout } = await import("./layout");
+  sendLinksInPreviewToMain();
   localStorage.setItem("openorc.layout", JSON.stringify({ ...JSON.parse(localStorage.getItem("openorc.layout") ?? "{}"), linksInPreview: false, agentsOpenPanel: false }));
   window.dispatchEvent(new StorageEvent("storage", { key: "openorc.layout" }));
   expect(useLayout.getState()).toMatchObject({ linksInPreview: false, agentsOpenPanel: false });

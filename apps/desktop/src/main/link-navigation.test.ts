@@ -35,7 +35,6 @@ function host() {
   return { window, handlers };
 }
 
-/** A window with link navigation installed, and the three ways a link click reaches main. */
 function installed() {
   const { window, handlers } = host();
   installLinkNavigation(window, (url) => url.startsWith("file://"));
@@ -44,7 +43,7 @@ function installed() {
     setPreview: (on: unknown) => handlers.get("links:preview")!({}, on),
     navigate: (url: string) => handlers.get("will-navigate")!({ preventDefault: vi.fn() }, url),
     newWindow: (url: string, disposition: string) => handlers.get("open")!({ url, disposition }),
-    openLink: (url: unknown) => handlers.get("links:open")!({}, url),
+    openAsPlainClick: (url: unknown) => handlers.get("links:open")!({}, url),
   };
 }
 
@@ -141,11 +140,11 @@ it("still offers Preview and the default browser from the link menu with the set
 });
 
 it("opens a terminal's link as a plain click, so it follows the setting", () => {
-  const { setPreview, openLink, window } = installed();
-  openLink("https://example.com/terminal-on");
-  openLink(42);
+  const { setPreview, openAsPlainClick, window } = installed();
+  openAsPlainClick("https://example.com/terminal-on");
+  openAsPlainClick(42);
   setPreview(false);
-  openLink("https://example.com/terminal-off");
+  openAsPlainClick("https://example.com/terminal-off");
   expect(fake.open.mock.calls).toEqual([[window, "https://example.com/terminal-on"]]);
   expect(fake.external.mock.calls).toEqual([["https://example.com/terminal-off"]]);
 });

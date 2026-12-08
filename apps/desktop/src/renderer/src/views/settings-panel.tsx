@@ -1,7 +1,6 @@
 import { useLayout } from "../lib/layout";
 import { Section, Toggle } from "./settings-shared";
 
-/** Saved on this computer with the layout, not with the account's settings. */
 export function PanelSettingsSection() {
   const agentsOpenPanel = useLayout((layout) => layout.agentsOpenPanel);
   const linksInPreview = useLayout((layout) => layout.linksInPreview);

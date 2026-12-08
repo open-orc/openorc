@@ -177,7 +177,7 @@ const api: OpenOrcApi = {
     setLinksInPreview(on) {
       ipcRenderer.send("links:preview", on);
     },
-    openLink(url) {
+    openLinkAsPlainClick(url) {
       ipcRenderer.send("links:open", url);
     },
     onReveal(cb) {

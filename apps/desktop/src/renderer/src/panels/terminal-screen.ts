@@ -23,9 +23,8 @@ export interface TerminalScreen {
   dispose(): void;
 }
 
-/** A terminal's ⌘/Ctrl-click is its plain click, so its links follow the setting the way a plain link click does. */
 export function openTerminalLink(address: string): void {
-  if (/^https?:\/\//i.test(address)) window.openorc.browser.openLink(address);
+  if (/^https?:\/\//i.test(address)) window.openorc.browser.openLinkAsPlainClick(address);
 }
 
 /** Linux pastes the last selection with a middle click, so a terminal's selection is handed to the system as it is made. */

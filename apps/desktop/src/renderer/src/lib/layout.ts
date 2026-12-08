@@ -45,7 +45,6 @@ interface LayoutState {
   panelSide: PanelSide;
   /** Whether an agent's browser preview, device or plan may open a closed panel. Opening it by hand always works. */
   agentsOpenPanel: boolean;
-  /** Whether a plain link click opens in Preview rather than the default browser. */
   linksInPreview: boolean;
   panelTab: PanelTab;
   /** The tab asked for, and with Commits the one commit to open there. */
@@ -128,6 +127,11 @@ type Saved = Partial<
   /** The whole sidebar's width. The rail's layouts saved `sidebarWidth`, the thread list's width beside it, which no longer applies. */
   navigationWidth?: number;
 };
+
+const choicesSharedByWindows = (saved: Saved): Pick<LayoutState, "agentsOpenPanel" | "linksInPreview"> => ({
+  agentsOpenPanel: saved.agentsOpenPanel !== false,
+  linksInPreview: saved.linksInPreview !== false,
+});
 
 function read(): Saved {
   try {
@@ -221,8 +225,7 @@ export const useLayout = create<LayoutState>((set, get) => {
     panelOpen: saved.panelOpen ?? false,
     panelWidth: clamp(saved.panelWidth ?? limits.panel.default, limits.panel),
     panelSide: saved.panelSide === "left" ? ("left" as const) : ("right" as const),
-    agentsOpenPanel: saved.agentsOpenPanel !== false,
-    linksInPreview: saved.linksInPreview !== false,
+    ...choicesSharedByWindows(saved),
     panelTab: "newtab" as PanelTab,
     panelRequest: null,
     selectedFile: null,
@@ -315,8 +318,7 @@ export const useLayout = create<LayoutState>((set, get) => {
 /** What the sidebar does with a parent's subagents: folds them behind its own row unless the person left them out. */
 export const sidebarSubagents = (state: Pick<LayoutState, "hideSubagents">): SubagentRows => (state.hideSubagents ? "hidden" : "folded");
 
-/** Main routes this window's link clicks, so it hears the setting at launch and whenever it changes. */
-export function installLinksInPreview(): void {
+export function sendLinksInPreviewToMain(): void {
   const send = (on: boolean) => window.openorc.browser.setLinksInPreview(on);
   send(useLayout.getState().linksInPreview);
   useLayout.subscribe((state, previous) => {
@@ -324,9 +326,7 @@ export function installLinksInPreview(): void {
   });
 }
 
-/** Another window saved the layout: take over the choices that belong to this computer, not to one window. */
 window.addEventListener("storage", (event) => {
   if (event.key !== null && event.key !== KEY) return;
-  const saved = read();
-  useLayout.setState({ agentsOpenPanel: saved.agentsOpenPanel !== false, linksInPreview: saved.linksInPreview !== false });
+  useLayout.setState(choicesSharedByWindows(read()));
 });
