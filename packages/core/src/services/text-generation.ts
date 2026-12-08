@@ -63,6 +63,11 @@ export class TextGenerationService {
     }
   }
 
+  /** Whether the person switched background text off: nothing is asked of any model, so nothing need be gathered to ask. */
+  off(): boolean {
+    return this.preferences().provider === "off";
+  }
+
   /**
    * Automatic resolves per conversation, so its settings name no single provider. A chosen
    * harness names every conversation, whichever agent it uses.

@@ -87,7 +87,7 @@ export const ACTIVITY_LISTS: PagedLists<RawActivity> = {
 };
 
 const verdicts: Record<string, PullRequestVerdict> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", COMMENTED: "commented", DISMISSED: "dismissed" };
-const mergeable: Record<string, boolean> = { MERGEABLE: true, CONFLICTING: false };
+export const mergeable: Record<string, boolean> = { MERGEABLE: true, CONFLICTING: false };
 
 /** A person by their login, a team by its slug. A deleted account reads as GitHub's "ghost". */
 export const who = (person: RawPerson | null | undefined): string => person?.login || person?.slug || person?.name || "ghost";

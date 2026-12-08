@@ -29,7 +29,7 @@ export type WorkspaceChangesRequest = WorkspaceChangesTarget & { comparison: "ba
 export type PanelSide = "left" | "right";
 
 /** A screen the sidebar lists by name, above the threads. */
-export type SidebarScreen = "tasks" | "pulls" | "scheduled";
+export type SidebarScreen = "dashboard" | "tasks" | "pulls" | "scheduled";
 
 /** All projects: the sidebar lists every project's threads. A project's id lists only its own. */
 export const ALL_WORKSPACES = "all";

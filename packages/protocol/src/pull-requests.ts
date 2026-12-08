@@ -315,6 +315,34 @@ export function reviewDrafted(review: Pick<PullRequestReview, "comments" | "summ
 export const PullRequestReviewEvent = z.enum(["comment", "approve", "request_changes"]);
 export type PullRequestReviewEvent = z.infer<typeof PullRequestReviewEvent>;
 
+/** An open pull request at a glance: what it is, whose move it is, and where its checks leave it. */
+export interface OpenPull {
+  number: number;
+  title: string;
+  url: string;
+  isDraft: boolean;
+  updatedAt: number;
+  reviewDecision: PullRequestReviewDecision | null;
+  /** Whether the account gh is signed in as opened it. */
+  yours: boolean;
+  /** Whether GitHub asks that account to review it. */
+  askedOfYou: boolean;
+  /** How each check of its latest commit stands. */
+  checks: PullRequestCheckState[];
+  /** Whether GitHub can merge it; null while GitHub is still working that out. */
+  mergeable: boolean | null;
+}
+
+/** A project's open pull requests at a glance: how many there are, and the latest changed among them. */
+export interface ProjectOpenPulls {
+  projectId: string;
+  /** The repository they were read from, host and all. Two projects on one repository tell the same pull requests. */
+  repository: string;
+  /** Every open pull request of its repository, listed here or not. */
+  total: number;
+  pulls: OpenPull[];
+}
+
 /** Who a review posts as on GitHub: your gh account, or your reviewer app. */
 export const PullRequestReviewAuthor = z.enum(["you", "app"]);
 export type PullRequestReviewAuthor = z.infer<typeof PullRequestReviewAuthor>;
@@ -368,6 +396,12 @@ export const pullRequestRpcParams = {
   "pulls.choices": z.object({ projectId: z.string().min(1), kind: PullRequestChoiceKind }).strict(),
   /** The branches a new pull request can target, with `prefer` among them when GitHub has it. */
   "pulls.branches": z.object({ projectId: z.string().min(1), prefer: BranchName.optional() }).strict(),
+  /**
+   * The open pull requests of one project, or of every project with a repository, read from GitHub together. Two
+   * projects on one repository each tell its pull requests: a screen lists them once. Empty with no gh installed; a
+   * read GitHub did not answer fails with why.
+   */
+  "pulls.open": z.object({ projectId: z.string().min(1).optional() }).strict(),
   "pulls.get": z.object(PullRequestRef).strict(),
   /** The pull request's changes as one unified diff, as GitHub shows them, and the head commit they are for. */
   "pulls.diff": z.object(PullRequestRef).strict(),
@@ -417,6 +451,7 @@ export interface PullRequestRpcResults {
   "pulls.counts": PullRequestCounts;
   "pulls.choices": PullRequestChoice[];
   "pulls.branches": PullRequestBranches;
+  "pulls.open": ProjectOpenPulls[];
   "pulls.get": PullRequestDetail;
   "pulls.diff": { patch: string; headSha: string };
   "pulls.activity": PullRequestActivity;

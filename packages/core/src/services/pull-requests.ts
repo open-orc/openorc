@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { audit, claudeAccounts, orclings, projects, pullReviews, runs, threads, type Db, type PullReviewKey } from "@openorc/db";
-import { GitHubPulls, git, remoteRepository, worktree, type PullsAt } from "@openorc/git";
+import { GitHubPulls, git, remoteRepository, worktree, type OpenIssue, type PullsAt } from "@openorc/git";
 import type { Hosted } from "@openorc/hosted";
 import type { PullReviewTools } from "@openorc/mcp";
 import {
@@ -29,6 +29,7 @@ import {
   type PullRequestReviewAuthor,
   type PullRequestReviewEvent,
   type PullRequestSummary,
+  type ProjectOpenPulls,
   type PullRequestThreads,
   type RpcParams,
   type Run,
@@ -37,6 +38,7 @@ import {
 } from "@openorc/protocol";
 import { ACCOUNTS_KEPT_SEPARATE, accountsSeparate, threadAccount } from "./claude-account-separation.js";
 import { projectAccountPolicy, startingAccount } from "./project-claude-accounts.js";
+import { OpenPulls } from "./open-pulls.js";
 import { againPrompt, reviewBrief, reviewPrompt } from "./pull-request-brief.js";
 import { addReviewCheckout, fetchPullRequestHead, moveReviewCheckout } from "./pull-request-checkout.js";
 import { REVIEW_DIFF, agentAnchor, agentDiff, agentDraft, changedSince } from "./pull-request-diff.js";
@@ -153,16 +155,40 @@ function cloudRepository(project: Project): string {
 export class PullRequestService {
   private readonly github: GitHubPulls;
   private readonly diffs = new Map<string, Promise<string>>();
+  private readonly open: OpenPulls;
 
   constructor(
     private readonly db: Db,
     private readonly options: PullRequestServiceOptions,
   ) {
     this.github = options.github ?? new GitHubPulls();
+    this.open = new OpenPulls(this.github, options.system);
   }
 
   async list(projectId: string, state: PullRequestStateFilter, narrowing: PullRequestNarrowing = {}): Promise<PullRequestSummary[]> {
     return this.github.list(await this.repository(projectId), state, narrowing);
+  }
+
+  /**
+   * The open pull requests of one project, or of every project with a folder and a remote here, at a glance. Every
+   * project's are one read, which also answers for any one of them. Two projects on one repository each tell its pull
+   * requests: which of them a screen lists is the screen's to say.
+   */
+  async openPulls(projectId?: string): Promise<ProjectOpenPulls[]> {
+    const cloud = projectId ? this.cloud(projectId) : null;
+    if (cloud) return this.open.read(cloud.id, () => [{ projectId: cloud.id, at: { repo: cloudRepository(cloud) } }]);
+    const every = await this.open.read("", () =>
+      projects
+        .list(this.db)
+        .filter((project) => project.gitRemote && project.rootPath)
+        .map((project) => ({ projectId: project.id, at: project.rootPath })),
+    );
+    return projectId ? every.filter((open) => open.projectId === projectId) : every;
+  }
+
+  /** The open issues of the project's repository, for a read of where the project stands. No screen lists them. */
+  async openIssues(projectId: string): Promise<OpenIssue[]> {
+    return this.github.openIssues(await this.repository(projectId));
   }
 
   /** How many pull requests each state holds under these filters. */

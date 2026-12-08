@@ -137,8 +137,12 @@ export function createQueries(connection: CoreConnection, invalidationBatchMs: n
     forgetThread: (threadId: string) => void q.client.resetQueries({ predicate: (query) => readsThread(query, threadId) }),
     /** A read as useRpc would hold it: from the cache when there, otherwise loaded into it. */
     ensureRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.ensureQueryData<RpcResults[M]>(rpcQuery(q, method, params, {})),
-    /** A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is. */
-    prefetchRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.prefetchQuery<RpcResults[M]>(rpcQuery(q, method, params, {})),
+    /**
+     * A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is. `gcTime`
+     * keeps the answer for a screen that may open later than a read is otherwise kept.
+     */
+    prefetchRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>, options: Pick<RpcQueryOptions<M>, "gcTime"> = {}) =>
+      q.client.prefetchQuery<RpcResults[M]>(rpcQuery(q, method, params, options)),
   };
 }
 

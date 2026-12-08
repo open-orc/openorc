@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "vitest";
-import { ProjectActivityParams, type HarnessId } from "@openorc/protocol";
+import { ProjectActivityParams, ProjectsActivityParams, type HarnessId } from "@openorc/protocol";
 import { Db } from "./database.js";
 import { LedgerWriter } from "./ledger.js";
-import { projectActivity } from "./project-activity.js";
+import { projectActivity, projectsActivity, recentlyWorkedProjects } from "./project-activity.js";
 import { projects, runs, threads } from "./repos.js";
 
 const databases: Db[] = [];
@@ -58,4 +58,55 @@ it("counts each day's finished turns, threads and agents in the project's own co
     { turns: 0, steps: 0, threads: 0, agents: [] },
     { turns: 1, steps: 1, threads: 1, agents: [{ agent: "codex", turns: 1 }] },
   ]);
+});
+
+it("reads several projects as one, each day holding every named project's work and no other's", () => {
+  const f = fixture();
+  const [mine, yours, other] = [f.project("mine"), f.project("yours"), f.project("other")];
+  f.turns(f.thread(mine, "codex"), "codex", [12, 15, 26], [11]);
+  f.turns(f.thread(yours, "claude"), "claude", [13], [14, 27]);
+  f.turns(f.thread(other, "codex"), "codex", [12], [12]);
+
+  const activity = projectsActivity(f.db, ProjectsActivityParams.parse({ ids: [mine, yours], boundaries: [10, 20, 30] }));
+
+  expect(activity.days).toEqual([
+    {
+      turns: 3,
+      steps: 2,
+      threads: 2,
+      agents: [
+        { agent: "codex", turns: 2 },
+        { agent: "claude", turns: 1 },
+      ],
+    },
+    { turns: 1, steps: 1, threads: 1, agents: [{ agent: "codex", turns: 1 }] },
+  ]);
+});
+
+it("names the listed projects whose agents finished a turn since a time, the most recently worked first", () => {
+  const f = fixture();
+  const [earlier, later, quiet, removed, idle] = [f.project("earlier"), f.project("later"), f.project("quiet"), f.project("removed"), f.project("idle")];
+  f.turns(f.thread(earlier, "claude"), "claude", [40, 120]);
+  f.turns(f.thread(later, "codex"), "codex", [150]);
+  f.turns(f.thread(later, "codex"), "codex", [60]);
+  f.turns(f.thread(quiet, "claude"), "claude", [90]);
+  f.turns(f.thread(removed, "claude"), "claude", [200]);
+  projects.setListed(f.db, removed, false);
+  // A thread that never ran, and one whose only turn has not finished, are no work done.
+  f.thread(idle, "claude");
+  f.turns(f.thread(idle, "claude"), "claude", []);
+
+  expect(recentlyWorkedProjects(f.db, 100)).toEqual([later, earlier]);
+  expect(recentlyWorkedProjects(f.db, 50)).toEqual([later, earlier, quiet]);
+});
+
+it("leaves out a project whose threads have not moved since that time", () => {
+  const f = fixture();
+  const stale = f.project("stale");
+  const thread = f.thread(stale, "claude");
+  f.turns(thread, "claude", [500]);
+  f.db.stmt("UPDATE threads SET last_activity_at = 400 WHERE id = ?").run(thread);
+
+  expect(recentlyWorkedProjects(f.db, 450)).toEqual([]);
+  expect(recentlyWorkedProjects(f.db, 400)).toEqual([stale]);
 });

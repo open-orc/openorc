@@ -20,6 +20,7 @@ import os from "node:os";
 import { git, GitError } from "./exec.js";
 import { GhError, githubErrorReason, hostname, runGh, type GhRunner } from "./gh.js";
 import { directApi, orThroughGh, type GitHubApi } from "./github-api.js";
+import { openPullsQuery, openPullsVariables, repositoryOpenPulls, type RawOpenPulls, type RepositoryOpenPulls } from "./open-pulls.js";
 import { ACTIVITY_LISTS, ACTIVITY_QUERY, pullRequestActivity, type PagedLists, type RawActivity } from "./pull-request-activity.js";
 import { STATES, isNarrowed, searchQuery } from "./pull-request-search.js";
 import { THREAD_LISTS, THREADS_QUERY, pullRequestThreads, type RawThreads } from "./pull-request-threads.js";
@@ -29,6 +30,8 @@ export { GhError, githubErrorReason, type GhRunner } from "./gh.js";
 const LIST_LIMIT = "50";
 /** Labels a filter offers, by name. GitHub's own picker pages; few repositories come near this. */
 const LABEL_LIMIT = "500";
+/** Open issues read at once: enough to see what a repository's people are asking for. */
+const ISSUE_LIMIT = "20";
 /** Comparisons kept, newest last. One is its two commits' whole diff, and never changes. */
 const KEPT_COMPARISONS = 12;
 /** Pages of a hundred a pull request's comments, reviews, checks or conversations are read to. */
@@ -239,6 +242,24 @@ interface RawLabel {
 
 const label = (raw: RawLabel): PullRequestLabel => ({ name: raw.name, color: raw.color ?? "", description: raw.description ?? "" });
 
+/** An open issue as a list names it: what it is about, where its page is and when it last changed, never what was written in it. */
+export interface OpenIssue {
+  number: number;
+  title: string;
+  /** Its page on GitHub. */
+  url: string;
+  labels: string[];
+  updatedAt: number;
+}
+
+interface RawIssue {
+  number: number;
+  title: string;
+  url: string;
+  labels: RawLabel[] | null;
+  updatedAt: string;
+}
+
 const decisions: Record<string, PullRequestReviewDecision> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
 
 /** A pull request as gh's JSON describes it, in the app's own terms. A deleted account reads as GitHub's "ghost". */
@@ -288,6 +309,9 @@ export function commitPage(remote: string, sha: string): string | null {
   return repository?.host === "github.com" ? `https://github.com/${repository.path}/commit/${sha}` : null;
 }
 
+/** gh's words for a folder that is no checkout of a GitHub repository. */
+const NO_REPOSITORY = /none of the git remotes|no git remotes found|not a git repository/i;
+
 /**
  * Turns gh's failures into what the user can do about them. gh prints several
  * paragraphs for a missing login; the remedy is one sentence.
@@ -296,7 +320,7 @@ function ghFailure(error: unknown, subject: string): Error {
   if (!(error instanceof GhError || error instanceof GitError)) return error instanceof Error ? error : new Error(String(error));
   const text = error.stderr.trim();
   if (/gh auth login|HTTP 401/.test(text)) return new Error("Sign in to GitHub first: run gh auth login in a terminal.");
-  if (/none of the git remotes|no git remotes found|not a git repository/i.test(text)) return new Error("This project has no GitHub remote.");
+  if (NO_REPOSITORY.test(text)) return new Error("This project has no GitHub remote.");
   if (/could not resolve to a pullrequest/i.test(text)) return new Error(`${subject} was not found on GitHub.`);
   if (/HTTP 406|diff exceeded|too large|too long to generate/i.test(text)) return new Error(`${subject} is too large for GitHub to send as one diff. Review it on GitHub.`);
   const reason = error instanceof GhError ? githubErrorReason(error.stdout) : null;
@@ -476,6 +500,62 @@ export class GitHubPulls {
       .filter((raw) => SearchName.safeParse(raw.name).success)
       .map(label)
       .map(({ name, color, description }) => ({ value: name, name, color, ...(description ? { detail: description } : {}) }));
+  }
+
+  /**
+   * What is open in several repositories, asked in one request a host: each one's count and its latest changed pull
+   * requests with their checks, in the order asked, under the repository it was read from. Null for a checkout gh
+   * names no repository for, for a repository GitHub won't show this account, and for one that could not be asked
+   * while another was. Rejects with why when nothing was read and something could not be asked, as with gh signed out.
+   */
+  async openPulls(ats: PullsAt[]): Promise<((RepositoryOpenPulls & { repository: string }) | null)[]> {
+    const unasked: unknown[] = [];
+    const found = await Promise.all(
+      ats.map((at) =>
+        this.repository(at, this.listing).catch((error: unknown) => {
+          // A folder that is no checkout of a GitHub repository has none to tell. Any other word from gh is GitHub not asked.
+          const said = error instanceof GhError || error instanceof GitError ? error.stderr.trim() : "";
+          if (said && !NO_REPOSITORY.test(said)) unasked.push(ghFailure(error, "Pull requests"));
+          return null;
+        }),
+      ),
+    );
+    const hosts = new Map<string, Set<string>>();
+    for (const repository of found) if (repository) hosts.set(repository.host, (hosts.get(repository.host) ?? new Set()).add(repository.name));
+    const read = new Map<string, RepositoryOpenPulls | null>();
+    const answers = await Promise.allSettled(
+      [...hosts].map(async ([host, asked]) => {
+        const names = [...asked];
+        // GitHub answers for the repositories it can show and names the rest as errors, which gh reports as a failure.
+        const answer = await this.askListing({ host, path: "graphql", body: { query: openPullsQuery(names.length), variables: openPullsVariables(names) } }).catch((error: unknown) => {
+          if (error instanceof GhError && error.stdout) return error.stdout;
+          throw ghFailure(error, "Pull requests");
+        });
+        const { data } = JSON.parse(answer) as { data?: RawOpenPulls | null };
+        repositoryOpenPulls(data, names.length).forEach((open, index) => read.set(`${host}/${names[index]}`, open));
+      }),
+    );
+    for (const answer of answers) if (answer.status === "rejected") unasked.push(answer.reason);
+    if (unasked.length > 0 && read.size === 0) throw unasked[0];
+    return found.map((repository) => {
+      const key = repository && `${repository.host}/${repository.name}`;
+      const open = key ? read.get(key) : null;
+      return key && open ? { ...open, repository: key } : null;
+    });
+  }
+
+  /** The repository's open issues as gh lists them, the newest first. It waits its turn among the list page's reads. */
+  async openIssues(at: PullsAt): Promise<OpenIssue[]> {
+    const out = await this.listing(cwdOf(at), ["issue", "list", ...repoFlag(at), "--state", "open", "--limit", ISSUE_LIMIT, "--json", "number,title,url,labels,updatedAt"]).catch((error: unknown) => {
+      throw ghFailure(error, "The repository's issues");
+    });
+    return (JSON.parse(out) as RawIssue[]).map((raw) => ({
+      number: raw.number,
+      title: raw.title,
+      url: raw.url,
+      labels: (raw.labels ?? []).map(({ name }) => name),
+      updatedAt: Date.parse(raw.updatedAt),
+    }));
   }
 
   /** The people GitHub can assign in the repository, as its Assignee filter lists them: the first hundred, by login. */

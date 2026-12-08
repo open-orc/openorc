@@ -259,6 +259,31 @@ describe("GitHubPulls choices", () => {
     expect(calls[0]!.args).toEqual(expect.arrayContaining(["--sort", "name", "--json", "name,color,description"]));
   });
 
+  it("lists the repository's open issues by number, title and label names, from a folder or by the repository's name", async () => {
+    const { gh, calls } = fakeGh({
+      "issue list": JSON.stringify([
+        {
+          number: 45,
+          title: "Retry gives up after a reconnect",
+          url: "https://github.com/acme/app/issues/45",
+          labels: [{ name: "bug", color: "d73a4a" }, { name: "sync" }],
+          updatedAt: "2026-09-02T10:00:00Z",
+        },
+        { number: 12, title: "Document the export format", url: "https://github.com/acme/app/issues/12", labels: null, updatedAt: "2026-08-20T08:30:00Z" },
+      ]),
+    });
+    const pulls = new GitHubPulls(gh);
+    expect(await pulls.openIssues("/repo")).toEqual([
+      { number: 45, title: "Retry gives up after a reconnect", url: "https://github.com/acme/app/issues/45", labels: ["bug", "sync"], updatedAt: Date.parse("2026-09-02T10:00:00Z") },
+      { number: 12, title: "Document the export format", url: "https://github.com/acme/app/issues/12", labels: [], updatedAt: Date.parse("2026-08-20T08:30:00Z") },
+    ]);
+    expect(calls[0]!.args).toEqual(["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url,labels,updatedAt"]);
+    await pulls.openIssues({ repo: "acme/app" });
+    expect(calls[1]!.args).toEqual(expect.arrayContaining(["--repo", "acme/app"]));
+    const signedOut = fakeGh({ "issue list": new GhError("To get started with GitHub CLI, please run:  gh auth login") });
+    await expect(new GitHubPulls(signedOut.gh).openIssues("/repo")).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+  });
+
   it("lists assignees by login and open milestones before closed ones, leaving out titles a search can't quote", async () => {
     const { gh } = fakeGh({
       "repo view": REPO_URL,

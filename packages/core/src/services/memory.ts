@@ -1,4 +1,4 @@
-import { extractionJobs, listEvents, memories, settings, summaries, tasks, threads, vectors, type Db, type MemoryFilter, type MemoryInput } from "@openorc/db";
+import { extractionJobs, listEvents, memories, settings, summaries, tasks, vectors, type Db, type MemoryFilter, type MemoryInput } from "@openorc/db";
 import type { AgentLaunchEnvironment } from "@openorc/agents";
 import { buildBrief, buildOrclingBrief, DIGEST_EVENT_KINDS, digestRun, Embedder, Extractor, hasBrief, Retriever, type RetrievedMemory, type TextEmbedder } from "@openorc/memory";
 import {
@@ -21,7 +21,7 @@ import {
   type Task,
   type Thread,
 } from "@openorc/protocol";
-import { accountReach, accountsSeparate, reachesTask, threadAccount } from "./claude-account-separation.js";
+import { accountReach, accountsSeparate, reachesSession, reachesTask } from "./claude-account-separation.js";
 import { ExtractionCredentials, type ExtractionCredential, type ProtectedSecretStore } from "./extraction-credentials.js";
 import type { Logger } from "../transport.js";
 
@@ -532,14 +532,6 @@ export class MemoryService {
     }
     return this.enabled() && revision === this.policyRevision ? lines.join("\n") : taskOnly;
   }
-}
-
-/** Whether an account reaches a session's work: its thread's account, else its task's; a session with neither is everyone's. */
-function reachesSession(db: Db, reach: (account: string) => boolean, summary: SessionSummary): boolean {
-  const thread = summary.threadId ? threads.get(db, summary.threadId) : null;
-  if (thread) return reach(threadAccount(thread));
-  const task = summary.taskId ? tasks.get(db, summary.taskId) : null;
-  return !task || reachesTask(db, reach, task);
 }
 
 /** Cache keys for a memory's list: its project's, or its Orcling's. */

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { diagramNodeKinds, type CodeExplanation, type DiagramNodeKind, type ExplanationView, type LineNote, type LineSpan } from "@openorc/protocol";
+import { each, json, said, strict } from "./model-answers.js";
 
 /** In place of an agent's own instructions: the whole input is in the prompt, and only JSON comes back. */
 export const EXPLAINER = "You explain source code. You have no tools: everything you need is in the message. Answer with only the JSON the message asks for.";
@@ -110,7 +111,6 @@ function noteParts(lines: readonly string[]): LineSpan[] {
 
 const text = { type: "string" } as const;
 const lineOrNull = { type: ["integer", "null"] } as const;
-const strict = (properties: Record<string, object>) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 
 /** Codex holds its reply to these. They mirror the JSON each prompt asks for. */
 const notes = { type: "array", items: strict({ line: { type: "integer" }, end: { type: "integer" }, code: text, text }) };
@@ -130,18 +130,7 @@ export const answerSchemas: Record<ExplanationView, object> = {
 /** A line number, which models sometimes write as a string. */
 const lineNumber = z.union([z.number().finite(), z.string().trim().regex(/^\d+$/).transform(Number)]);
 const line = lineNumber.nullable().optional();
-/** The house voice has no em dashes; a model writes them anyway, so they become commas. */
-const undashed = (text: string) => text.replace(/\s*\u2014\s*/g, ", ");
-const said = (min: number, max: number) => z.string().trim().min(min).max(max).transform(undashed);
 const words = (max: number) => said(0, max).catch("");
-/** A list whose malformed items drop out one by one, so one bad item never costs the rest of the answer. */
-const each = <T extends z.ZodType>(item: T) =>
-  z.array(z.unknown()).transform((list) =>
-    list.flatMap((value) => {
-      const parsed = item.safeParse(value);
-      return parsed.success ? [parsed.data as z.output<T>] : [];
-    }),
-  );
 const note = z.object({ line: lineNumber, end: line, code: z.string().catch(""), text: words(2_000) });
 const block = z.object({
   start: lineNumber,
@@ -261,21 +250,6 @@ function diagram(answer: z.output<typeof answers.diagram>, within: LineSpan): Co
     if (nodes.has(edge.from) && nodes.has(edge.to) && !edges.has(key) && edges.size < MAX.edges) edges.set(key, { from: edge.from, to: edge.to, label: edge.label || null });
   }
   return { view: "diagram", summary: answer.summary, nodes: [...nodes.values()], edges: [...edges.values()] };
-}
-
-/**
- * The JSON inside a reply, past any code fence or sentence the model put around it. The outermost braces step past a
- * fence on their own, so a fenced code sample inside the explanation keeps its fences.
- */
-function json(raw: string): unknown {
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(raw.slice(start, end + 1));
-  } catch {
-    return null;
-  }
 }
 
 /** A model's reply about the lines `within` of `text`, every cited line kept inside them. Null when it explains none of them. */

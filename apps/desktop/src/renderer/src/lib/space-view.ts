@@ -134,10 +134,17 @@ function chatRoute(value: SavedRoute, inventory: SpaceInventory): Route | null {
   return { view: "team-chat", accountId, spaceId: inventory.id, conversationId };
 }
 
+/** The screens a saved route names by their view alone. */
+const PLAIN_VIEWS = ["dashboard", "tasks", "pulls", "memory", "scheduled"] as const;
+type PlainView = (typeof PLAIN_VIEWS)[number];
+const plainView = (view: unknown): view is PlainView => PLAIN_VIEWS.includes(view as PlainView);
+
 /** Saved routes are reconstructed from known fields, then checked against the current accessible catalog. */
 function destination(value: unknown, inventory: SpaceInventory): Route | null {
   if (!record(value)) return null;
-  switch (value["view"]) {
+  const view = value["view"];
+  if (plainView(view)) return { view };
+  switch (view) {
     case "thread":
     case "newsubthread":
       return threadRoute(value, inventory);
@@ -152,11 +159,6 @@ function destination(value: unknown, inventory: SpaceInventory): Route | null {
       return peopleRoute(value, inventory);
     case "team-chat":
       return chatRoute(value, inventory);
-    case "tasks":
-    case "pulls":
-    case "memory":
-    case "scheduled":
-      return { view: value["view"] };
     default:
       return null;
   }

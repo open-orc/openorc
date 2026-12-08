@@ -148,7 +148,7 @@ function LimitsTable({ accounts, currentId, now, turnRead = false }: { accounts:
               <th scope="row">
                 {more ? null : (
                   <span className="usage-table-account">
-                    <HarnessLogo id={account.provider} size={16} className="shrink-0" />
+                    <HarnessLogo id={account.provider} size={16} tint={account.tint} className="shrink-0" />
                     <span className="usage-table-name">
                       <span className="truncate">{account.name}</span>
                       {detail ? <span className="usage-table-plan">{detail}</span> : null}

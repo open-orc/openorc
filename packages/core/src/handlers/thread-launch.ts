@@ -2,11 +2,13 @@ import { CLOUD_ACCOUNT_ONLY, ExecutableAgent, type RpcParams } from "@openorc/pr
 import { ImportService } from "../services/imports.js";
 import type { OrclingService } from "../services/orclings.js";
 import { ThreadService } from "../services/threads.js";
+import type { WorkSuggestionService } from "../services/work-suggestions.js";
 import type { Handlers } from "./types.js";
 type Dependencies = {
   threadService: Pick<ThreadService, "implementPlan" | "exportPlan" | "start" | "startUnder" | "update" | "switchClaudeAccount">;
   orclings: Pick<OrclingService, "startThread" | "threadPatch">;
   imports: Pick<ImportService, "import">;
+  suggestions: Pick<WorkSuggestionService, "started">;
 };
 
 /**
@@ -28,64 +30,71 @@ export function createThreadLaunchHandlers({
   threadService,
   orclings,
   imports,
+  suggestions,
 }: Dependencies): Pick<Handlers, "threads.implementPlan" | "threads.exportPlan" | "threads.start" | "threads.update" | "threads.switchClaudeAccount" | "threads.import"> {
+  const start: Handlers["threads.start"] = ({
+    id,
+    messageId,
+    projectId,
+    workingDirectory,
+    agent,
+    model,
+    effort,
+    fastMode,
+    claudeAccountId,
+    executionTarget,
+    mode,
+    permissionMode,
+    workspaceMode,
+    hosted,
+    baseRef,
+    prompt,
+    attachments,
+    title,
+    parentThreadId,
+  }) => {
+    assertStartsHere({ hosted });
+    if (executionTarget?.kind === "orcling") {
+      return orclings.startThread(executionTarget.orclingId, {
+        ...(id ? { id } : {}),
+        promptMessageId: messageId,
+        projectId,
+        claudeAccountId,
+        mode,
+        permissionMode,
+        prompt,
+        attachments,
+        title,
+        ...(workspaceMode ? { workspaceMode } : {}),
+        ...(baseRef ? { baseRef } : {}),
+      });
+    }
+    const settings = modelSettings({ executionTarget, agent, model, effort, fastMode });
+    if (parentThreadId) return threadService.startUnder(parentThreadId, { claudeAccountId, ...settings, mode, permissionMode, prompt, attachments, title });
+    return threadService.start({
+      ...(id ? { id } : {}),
+      projectId,
+      claudeAccountId,
+      ...(workingDirectory ? { workingDirectory } : {}),
+      ...settings,
+      mode,
+      permissionMode,
+      ...(workspaceMode ? { workspaceMode } : {}),
+      ...(baseRef ? { baseRef } : {}),
+      prompt,
+      promptMessageId: messageId,
+      attachments,
+      title,
+    });
+  };
   return {
     "threads.implementPlan": ({ id, planId, permissionMode }) => threadService.implementPlan(id, planId, permissionMode),
     "threads.exportPlan": ({ id, planId, filename }) => threadService.exportPlan(id, planId, filename),
-    "threads.start": ({
-      id,
-      messageId,
-      projectId,
-      workingDirectory,
-      agent,
-      model,
-      effort,
-      fastMode,
-      claudeAccountId,
-      executionTarget,
-      mode,
-      permissionMode,
-      workspaceMode,
-      hosted,
-      baseRef,
-      prompt,
-      attachments,
-      title,
-      parentThreadId,
-    }) => {
-      assertStartsHere({ hosted });
-      if (executionTarget?.kind === "orcling") {
-        return orclings.startThread(executionTarget.orclingId, {
-          ...(id ? { id } : {}),
-          promptMessageId: messageId,
-          projectId,
-          claudeAccountId,
-          mode,
-          permissionMode,
-          prompt,
-          attachments,
-          title,
-          ...(workspaceMode ? { workspaceMode } : {}),
-          ...(baseRef ? { baseRef } : {}),
-        });
-      }
-      const settings = modelSettings({ executionTarget, agent, model, effort, fastMode });
-      if (parentThreadId) return threadService.startUnder(parentThreadId, { claudeAccountId, ...settings, mode, permissionMode, prompt, attachments, title });
-      return threadService.start({
-        ...(id ? { id } : {}),
-        projectId,
-        claudeAccountId,
-        ...(workingDirectory ? { workingDirectory } : {}),
-        ...settings,
-        mode,
-        permissionMode,
-        ...(workspaceMode ? { workspaceMode } : {}),
-        ...(baseRef ? { baseRef } : {}),
-        prompt,
-        promptMessageId: messageId,
-        attachments,
-        title,
-      });
+    "threads.start": async (params) => {
+      const started = await start(params);
+      // A thread that starts from a suggestion's brief takes that work up, whichever screen or device started it.
+      suggestions.started(params.projectId, params.prompt);
+      return started;
     },
     "threads.update": ({ id, patch: { cloudAccountId, ...patch } }) => {
       if (cloudAccountId !== undefined) throw new Error(CLOUD_ACCOUNT_ONLY);
