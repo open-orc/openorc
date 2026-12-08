@@ -52,6 +52,9 @@ export function installLinkNavigation(window: BrowserWindow, isAppOrigin: (url: 
   contents.ipc.on("links:preview", (_event, on: unknown) => {
     if (typeof on === "boolean") preview = on;
   });
+  contents.ipc.on("links:open", (_event, url: unknown) => {
+    if (typeof url === "string") open(url, true);
+  });
   const open = (url: string, plain: boolean) => {
     if (isWebLink(url) && !(preview && plain && openBrowserLink(window, url))) void shell.openExternal(url);
   };
