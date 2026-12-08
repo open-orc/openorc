@@ -95,6 +95,10 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "slack.status": ["slack"],
   // Not "threads": sizing every worktree is slow, and threads change with every message.
   "worktrees.list": ["worktrees"],
+  // Ports open and close outside the app, so only a stop made here says the list changed.
+  "servers.list": ["servers"],
+  // A look that keeps a new set says so itself, so asking for one names no tag.
+  "suggestions.list": ["suggestions"],
   "remote.status": ["remote"],
   "system.info": ["system"],
   "system.gh": ["system"],
@@ -104,6 +108,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "usage.history": ["usage-history"],
   // A turn ends with its thread's activity changing, which every thread read already follows.
   "projects.activity": ["threads"],
+  // A week by the hour across every project: its screen reads it again on a timer, not with every thread that moves.
+  "projects.activityAcross": [],
   // Not "settings": a palette changed on the Mac must not start its CLIs again for a phone.
   "providers.limits": ["provider-usage", "claude-accounts", "system"],
   "agents.models": ["models"],
@@ -130,6 +136,7 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "pulls.counts": ["pulls"],
   "pulls.choices": ["pulls"],
   "pulls.branches": ["pulls"],
+  "pulls.open": ["pulls"],
   "pulls.get": ["pulls"],
   "pulls.diff": ["pulls"],
   "pulls.activity": ["pulls"],
@@ -265,6 +272,8 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "account.delete": ["account"],
   "devices.setup": ["devices"],
   "worktrees.remove": ["worktrees", "threads", "tasks", "workspace-diff"],
+  "servers.stop": ["servers"],
+  "suggestions.dismiss": ["suggestions"],
   "devices.settings.set": ["devices"],
   "computer.settings.set": ["computer"],
   "computer.permissions.request": ["computer"],
@@ -345,7 +354,8 @@ const idInvalidations: MethodRules = {
   ]),
   "threads.delete": (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`],
   ...each(["threads.pullRequestReady", "threads.pullRequestMerge"], (p) => [`threadpr:${String(p["id"])}`]),
-  "threads.stopServer": (p) => [`servers:${String(p["id"])}`],
+  // A server stopped from its thread is gone from the projects' list too.
+  "threads.stopServer": (p) => [`servers:${String(p["id"])}`, "servers"],
   ...each(["threads.start", "threads.fork", "threads.import"], (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`]),
   "threads.update": (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`, ...scopedTask(p)],
   ...each(["threads.implementPlan", "threads.compact", "threads.queue", "threads.send"], (p) => ["threads", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`]),

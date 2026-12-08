@@ -19,12 +19,14 @@ import { ImportSessionsDialog } from "./dialogs/ImportSessionsDialog";
 import { NewFileDialog } from "./dialogs/NewFileDialog";
 import { useSettleWhatsNew, WhatsNew } from "./components/WhatsNew";
 import { useAppShortcuts } from "./lib/app-shortcuts";
+import { useDashboardReadAhead } from "./lib/dashboard-reads";
 import { focusedProject, useLayout } from "./lib/layout";
 import { useLookHandover } from "./lib/mac-look";
 import { useRouter, type Route } from "./lib/router";
 import { taskRefKey } from "./lib/task-ref";
 import { useUi } from "./lib/ui";
 import { useSpaceNavigation } from "./lib/space-navigation";
+import { Dashboard } from "./views/Dashboard";
 import { Memory } from "./views/Memory";
 import { NewSubthread } from "./views/NewSubthread";
 import { NewThread } from "./views/NewThread";
@@ -82,6 +84,7 @@ function DesktopApp() {
   const ui = useUi();
   const projectId = useLayout(focusedProject);
   const currentProject = projectForRoute(route, projectId);
+  useDashboardReadAhead();
   return (
     <div className="app-shell h-full flex text-ink">
       <Sidebar key={`sidebar:${home}`} />
@@ -149,6 +152,9 @@ function MainScreen({ route, currentProject }: { route: Route; currentProject: s
     case "people":
       screen =
         organization?.organization?.id === route.spaceId ? <OrganizationPeople key={route.spaceId} spaceId={route.spaceId} onInvite={organization.invite} onLeft={organization.refresh} /> : null;
+      break;
+    case "dashboard":
+      screen = <Dashboard />;
       break;
     case "tasks":
       screen = <TaskListView onNewTask={() => openNewTask(currentProject)} />;

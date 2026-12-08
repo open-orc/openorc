@@ -3,7 +3,7 @@ import { GitError, run } from "./exec.js";
 
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"]);
 const RUNNING = new Set(["PENDING", "EXPECTED"]);
-const DECISIONS: Record<string, PullRequestReviewDecision> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
+export const DECISIONS: Record<string, PullRequestReviewDecision> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "review_required" };
 const METHODS: Record<string, string> = { MERGE: "--merge", SQUASH: "--squash", REBASE: "--rebase" };
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 

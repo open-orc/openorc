@@ -1,14 +1,14 @@
 import type { Project, RpcMethod, RpcParams, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
 import { WORKSPACE_ID } from "@openorc/protocol";
 import { useThreadStart, type RpcQueryOptions } from "@openorc/client";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRpc, useRpcs } from "./client";
 import { starts } from "./outbox";
 import { core } from "./rpc";
 import { spaceNavigation, useSpaceNavigation } from "./space-navigation";
 import { purgeSpaceAccess } from "./space-access";
 import { organizationContentGate } from "./organization-content-gate";
-import { organizationContentState } from "./organization-access-store";
+import { organizationContentState, type OrganizationContentState } from "./organization-access-store";
 import { organizationLease } from "./organization-frozen-content";
 import { closedSpace, type SpaceInventory } from "./space-view";
 
@@ -18,15 +18,18 @@ export function spaceParams<M extends RpcMethod>(method: M, params: RpcParams<M>
   return spaceId && SCOPED.has(method) ? { ...params, spaceId, ...(["threads.list", "threads.resolvedCount"].includes(method) ? { ownership } : {}) } : params;
 }
 
+const closedToPerson = ({ blocked }: Pick<OrganizationContentState, "blocked">): boolean => blocked === "frozen" || blocked === "membership";
+
 /**
  * Whether the space is an organization closed to this person, frozen out of it or no longer in it (left, removed):
  * nothing of it is asked for or shown.
  */
 function useFrozenSpace(spaceId: string | null): boolean {
   const snapshot = useSyncExternalStore(organizationContentGate.subscribe, organizationContentGate.getSnapshot);
-  const blocked = organizationContentState(snapshot, spaceId).blocked;
-  return blocked === "frozen" || blocked === "membership";
+  return closedToPerson(organizationContentState(snapshot, spaceId));
 }
+/** The same as it stands now, for a read made outside a render, such as one started ahead of its screen. */
+export const frozenSpace = (spaceId: string | null): boolean => closedToPerson(organizationContentGate.status(spaceId));
 /** An answer that reached the cache after the organization closed is never handed on. */
 const withheld = <T extends { data: unknown }>(result: T): T => ({ ...result, data: undefined });
 
@@ -101,6 +104,19 @@ export function useSpaceProjects(localOnly = false, includeDetached = false) {
       await Promise.all([local.refetch(), ...(current ? [scoped.refetch(), ...remote.map((query) => query.refetch())] : [])]);
     },
   };
+}
+
+/**
+ * Narrows what this computer holds (its servers, what it worked out, its checkouts' pull requests) to the projects of
+ * the space that shows. Until that space's projects are known nothing is held back: what is local never waits on the
+ * space's list, and still shows when that list cannot be read.
+ */
+export function useInSpace(): (projectId: string) => boolean {
+  const projects = useSpaceProjects().data;
+  return useMemo(() => {
+    const ids = projects && new Set(projects.map((project) => project.id));
+    return (projectId: string) => !ids || ids.has(projectId);
+  }, [projects]);
 }
 
 function projectData(scoped: SpaceProject[] | undefined, local: Project[] | undefined, remote: { data: Project | null | undefined; isPending: boolean }[]): Project[] | undefined {

@@ -1,4 +1,4 @@
-import { Automation, Brain, FileCode2, FolderPlus, ListTodo, Moon, Plus, Settings, Sun, SunMoon } from "../components/icons";
+import { Automation, Brain, FileCode2, FolderPlus, LayoutGrid, ListTodo, Moon, Plus, Settings, Sun, SunMoon } from "../components/icons";
 import { fileTarget, focusedThread } from "./files-tool";
 import { newThread, useRouter, type Route } from "./router";
 import { useTheme } from "./theme";
@@ -25,6 +25,7 @@ export const paletteActions: readonly PaletteAction[] = [
     run: () => useUi.getState().setNewFile(fileTarget(focusedThread())),
   },
   { label: "Add project", icon: FolderPlus, run: () => useUi.getState().setImportProject(true) },
+  { label: "Dashboard", icon: LayoutGrid, run: () => go({ view: "dashboard" }) },
   { label: "All tasks", icon: ListTodo, run: () => go({ view: "tasks" }) },
   { label: "Automations", icon: Automation, run: () => go({ view: "scheduled" }) },
   { label: "Memory", icon: Brain, run: () => go({ view: "memory" }) },

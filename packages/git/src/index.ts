@@ -13,9 +13,11 @@ export {
   remoteRepository,
   reviewPayload,
   type GhRunner,
+  type OpenIssue,
   type PullsAt,
   type ReviewSubmission,
 } from "./github.js";
+export type { RepositoryOpenPulls } from "./open-pulls.js";
 export { grepWorkingTree, type GrepLimits, type GrepLine, type GrepQuery, type GrepResult } from "./grep.js";
 export { commitAll, createPr, hasGh, pullRequestTemplate, push, unpushedCommits, type UnpushedCommits } from "./publish.js";
 export { markPullRequestReady, mergePullRequest, pullRequestChecks, pullRequestStatus } from "./pull-request-status.js";

@@ -328,7 +328,7 @@ it("names the app's screens as rows after New thread, each with its icon, markin
     within(screens())
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["New thread", "Tasks", "Pull requests", "Automations"]);
+  ).toEqual(["New thread", "Dashboard", "Tasks", "Pull requests", "Automations"]);
   expect(
     within(screens())
       .getAllByRole("button")

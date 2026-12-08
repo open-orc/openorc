@@ -11,6 +11,7 @@ export function createPullRequestHandlers({ pullRequests, media }: Dependencies)
     "pulls.counts": ({ projectId, ...narrowing }) => pullRequests.counts(projectId, narrowing),
     "pulls.choices": ({ projectId, kind }) => pullRequests.choices(projectId, kind),
     "pulls.branches": ({ projectId, prefer }) => pullRequests.branches(projectId, prefer),
+    "pulls.open": ({ projectId }) => pullRequests.openPulls(projectId),
     "pulls.get": (key) => pullRequests.get(key),
     "pulls.diff": (key) => pullRequests.diff(key),
     "pulls.activity": (key) => pullRequests.activity(key),

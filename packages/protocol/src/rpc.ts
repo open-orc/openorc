@@ -13,7 +13,7 @@ import { threadCollaborationRpcParams, type ThreadCollaborationRpcResults } from
 import { cloudRemoteRpcParams, type CloudRemoteRpcResults } from "./cloud-remote.js";
 import { UsageHistoryParams } from "./usage-history.js";
 import { ThreadUpdateParams } from "./thread-update.js";
-import { ProjectActivityParams } from "./project-activity.js";
+import { ProjectActivityParams, ProjectsActivityParams } from "./project-activity.js";
 import type { AgentUpdates } from "./agent-updates.js";
 import { accountRpcParams, type AccountRpcResults } from "./account.js";
 import { organizationSetupParams } from "./organization-setup.js";
@@ -77,8 +77,10 @@ import { previewRpcParams, type PreviewRpcResults } from "./preview.js";
 import { projectRpcParams, type ProjectRpcResults } from "./projects.js";
 import { BranchName, pullRequestRpcParams, type PullRequestRpcResults } from "./pull-requests.js";
 import { threadOverviewRpcParams, type ThreadOverviewRpcResults } from "./thread-overview.js";
+import { localServerRpcParams, type LocalServerRpcResults } from "./local-servers.js";
+import { workSuggestionRpcParams, type WorkSuggestionRpcResults } from "./work-suggestions.js";
 import { remoteRpcParams, type RemoteRpcResults } from "./remote.js";
-import { slackRpcParams, type SlackStatus } from "./slack.js";
+import { slackRpcParams, type SlackRpcResults } from "./slack.js";
 import type { TaskCheckoutState } from "./task-checkout.js";
 import { type CommentAttempt, CommentRecipient, type TaskComment, type TaskDiscussion } from "./task-comments.js";
 import { taskRefineRpcParams, type TaskRefineRpcResults } from "./task-refine.js";
@@ -126,6 +128,8 @@ export const rpcParams = {
   ...slackRpcParams,
   ...pullRequestRpcParams,
   ...threadOverviewRpcParams,
+  ...localServerRpcParams,
+  ...workSuggestionRpcParams,
   ...orclingRpcParams,
   ...projectRpcParams,
   ...taskRefineRpcParams,
@@ -192,6 +196,8 @@ export const rpcParams = {
   "usage.history": UsageHistoryParams,
   /** Turns finished per day in a project's own conversations, for the new thread screen. */
   "projects.activity": ProjectActivityParams,
+  /** The same of several projects as one, for the dashboard's week of every project. */
+  "projects.activityAcross": ProjectsActivityParams,
   "providers.codex.reset": z.object({ attemptId: z.string().uuid(), creditId: z.string().min(1).optional(), confirmationToken: z.string().min(1) }),
   /** Active threads by default; every project when none is named. Offset pages older threads in. */
   "threads.list": ThreadListParams,
@@ -568,8 +574,11 @@ export interface RpcResults
     HostedParityRpcResults,
     ThreadCollaborationRpcResults,
     CloudRemoteRpcResults,
+    SlackRpcResults,
     PullRequestRpcResults,
     ThreadOverviewRpcResults,
+    LocalServerRpcResults,
+    WorkSuggestionRpcResults,
     OrclingRpcResults,
     ProjectRpcResults,
     TaskRefineRpcResults,
@@ -596,18 +605,6 @@ export interface RpcResults
   "tasks.comments.retry": CommentAttempt;
   "tasks.comments.cancel": null;
   "tasks.comments.execute": null;
-  "slack.status": SlackStatus;
-  "slack.direct.save": null;
-  "slack.direct.connect": null;
-  "slack.direct.disconnect": null;
-  "slack.host.save": null;
-  "slack.host.connect": null;
-  "slack.host.disconnect": null;
-  "slack.device.add": { id: string; deviceKey: string };
-  "slack.device.remove": null;
-  "slack.client.save": null;
-  "slack.client.connect": null;
-  "slack.client.disconnect": null;
   "system.info": SystemInfo;
   "system.gh": { installed: boolean };
   "agents.updates.get": AgentUpdates;
@@ -619,6 +616,7 @@ export interface RpcResults
   "providers.limits": import("./provider-usage.js").PlanLimits[];
   "usage.history": import("./usage-history.js").UsageHistory;
   "projects.activity": import("./project-activity.js").ProjectActivity;
+  "projects.activityAcross": import("./project-activity.js").ProjectActivity;
   "providers.codex.reset": import("./provider-usage.js").ResetResult;
   "threads.list": ThreadSummary[];
   "threads.resolvedCount": number;
