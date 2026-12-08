@@ -59,7 +59,7 @@ export function installLinkNavigation(window: BrowserWindow, isAppOrigin: (url: 
     if (isWebLink(url) && !(preview && plain && openBrowserLink(window, url))) void shell.openExternal(url);
   };
   contents.setWindowOpenHandler(({ url, disposition }) => {
-    open(url, disposition === "default" || disposition === "foreground-tab");
+    open(url, disposition !== "background-tab");
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {

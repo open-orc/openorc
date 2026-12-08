@@ -86,12 +86,16 @@ it("routes ordinary and new-window links into Preview without navigating the app
   expect(fake.external).toHaveBeenCalledWith("https://example.com/outside-thread");
 });
 
-it("opens ⌘/Ctrl-click, middle-click and shift-click links in the default browser", () => {
-  const { newWindow } = installed();
+it("opens ⌘/Ctrl-click and middle-click links in the default browser, and every other click in Preview", () => {
+  const { newWindow, window } = installed();
   expect(newWindow("https://example.com/background", "background-tab")).toEqual({ action: "deny" });
-  newWindow("https://example.com/window", "new-window");
-  expect(fake.open).not.toHaveBeenCalled();
-  expect(fake.external.mock.calls).toEqual([["https://example.com/background"], ["https://example.com/window"]]);
+  newWindow("https://example.com/shift", "new-window");
+  newWindow("https://example.com/cmd-shift", "foreground-tab");
+  expect(fake.external.mock.calls).toEqual([["https://example.com/background"]]);
+  expect(fake.open.mock.calls).toEqual([
+    [window, "https://example.com/shift"],
+    [window, "https://example.com/cmd-shift"],
+  ]);
 });
 
 it("opens every link click in the default browser once the window turns Preview links off", () => {
