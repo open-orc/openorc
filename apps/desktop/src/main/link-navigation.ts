@@ -42,20 +42,27 @@ export function linkMenuItems(window: BrowserWindow, url: string): MenuItemConst
   ];
 }
 
-/** Keep untrusted pages out of the app renderer, including target=_blank links. */
+/**
+ * Keep untrusted pages out of the app renderer, including target=_blank links. A plain click opens in Preview while the
+ * window's setting allows it; ⌘/Ctrl-click and middle-click arrive as background tabs and open the default browser.
+ */
 export function installLinkNavigation(window: BrowserWindow, isAppOrigin: (url: string) => boolean): void {
   const contents: WebContents = window.webContents;
-  const open = (url: string) => {
-    if (isWebLink(url) && !openBrowserLink(window, url)) void shell.openExternal(url);
+  let preview = true;
+  contents.ipc.on("links:preview", (_event, on: unknown) => {
+    if (typeof on === "boolean") preview = on;
+  });
+  const open = (url: string, plain: boolean) => {
+    if (isWebLink(url) && !(preview && plain && openBrowserLink(window, url))) void shell.openExternal(url);
   };
-  contents.setWindowOpenHandler(({ url }) => {
-    open(url);
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    open(url, disposition === "default" || disposition === "foreground-tab");
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
     if (isAppOrigin(url)) return;
     event.preventDefault();
-    open(url);
+    open(url, true);
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }

@@ -174,6 +174,9 @@ const api: OpenOrcApi = {
     setContext(id) {
       ipcRenderer.send("browser:context", id);
     },
+    setLinksInPreview(on) {
+      ipcRenderer.send("links:preview", on);
+    },
     onReveal(cb) {
       const listener = (_event: unknown, id: unknown) => {
         if (typeof id === "string") cb(id);
