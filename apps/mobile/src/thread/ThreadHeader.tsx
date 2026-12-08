@@ -56,8 +56,11 @@ export function threadLinkLine(link: { tone: string; status: string | null }, th
   return link.tone !== "ok" && link.status ? link.status : null;
 }
 
-/** The thread's title over a faint line of where it lives and what it is doing, or how the link is. Tapping the title renames it. */
-export function ThreadTitle({ thread, onRename }: { thread: ThreadSummary | null; onRename: () => void }) {
+/**
+ * The thread's title over a faint line of where it lives and what it is doing, or how the link is. Tapping the title
+ * renames it, where it can be renamed.
+ */
+export function ThreadTitle({ thread, onRename }: { thread: ThreadSummary | null; onRename: (() => void) | undefined }) {
   const projects = useRpc("projects.list", {});
   const parentId = isSubagentThread(thread) ? thread?.parentThreadId : null;
   const parent = useRpc("threads.get", { id: parentId ?? "" }, { enabled: Boolean(parentId) });

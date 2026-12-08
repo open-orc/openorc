@@ -4,7 +4,7 @@ import { toRuns } from "./translate.js";
 import * as sends from "./sends.js";
 import * as review from "./thread-review.js";
 import * as terminals from "./thread-terminals.js";
-import { lastMessage, toolOutput } from "./thread-history.js";
+import { delivery, lastMessage, toolOutput } from "./thread-history.js";
 import { capabilities } from "./capabilities.js";
 import { nativeRuns, stopNative } from "./subthreads.js";
 import * as together from "./collaboration.js";
@@ -53,6 +53,7 @@ export const ANSWERS: { [M in RoutedMethod]: Answer<M> | ReturnType<typeof refus
   "threads.postNote": notes.postNote,
   "threads.readNotes": notes.readNotes,
   "threads.get": (threads, { id }) => threads.summary(id),
+  "runs.delivery": delivery,
   "runs.listForThread": nativeRuns,
   "events.page": (threads, params) => threads.page(params),
   "events.listForRun": (threads, { runId, afterSeq }) => threads.eventsAfter(runId, afterSeq ?? 0),
@@ -76,6 +77,13 @@ export const ANSWERS: { [M in RoutedMethod]: Answer<M> | ReturnType<typeof refus
   "threads.lastMessage": lastMessage,
   "threads.plans": refused(HOSTED_REASONS.plans),
   "threads.checkpoints": refused(HOSTED_REASONS.checkpoints),
+  // The Overview reads a cloud thread's pull request, files and servers from this Mac, which holds none of them.
+  "threads.pullRequest": NOT_YET,
+  "threads.pullRequestReady": NOT_YET,
+  "threads.pullRequestMerge": NOT_YET,
+  "threads.outputs": NOT_YET,
+  "threads.servers": NOT_YET,
+  "threads.stopServer": NOT_YET,
   "orclings.reactions": refused(HOSTED_REASONS.reactions),
   "review.comments.list": refused(HOSTED_REASONS.comments),
   "tasks.list": refused(HOSTED_REASONS.tasks),
@@ -119,6 +127,10 @@ export const ANSWERS: { [M in RoutedMethod]: Answer<M> | ReturnType<typeof refus
   "threads.movePreview": NO_FILES,
   "threads.restore": refused(HOSTED_REASONS.checkpoints),
   "threads.restorePreview": refused(HOSTED_REASONS.checkpoints),
+  "threads.rewindPreview": NOT_YET,
+  "threads.rewindBlocked": NOT_YET,
+  "threads.rewind": NOT_YET,
+  "threads.rewindSwitch": NOT_YET,
   "instructions.list": refused(HOSTED_REASONS.instructions),
   "instructions.save": refused(HOSTED_REASONS.instructions),
   "preview.state": refused(HOSTED_REASONS.previewServer),

@@ -49,6 +49,7 @@ export {
 export { patchStat } from "./diff-stat.js";
 export { editedPaths } from "./edited-paths.js";
 export { citationLinks } from "./file-citations.js";
+export { attachmentFile, attachmentName } from "./attachment-name.js";
 export { quotedMessage, quoteRuns, type Quote } from "./quotes.js";
 export { alignBlocks, similarity, wordDiff, type BlockOp, type DiffBlock, type Segment } from "./refine-diff.js";
 export { buttonPendingLabel, refineChoice, showsOn, taskThreadRole, threadModelOptions } from "./task-work.js";
@@ -104,6 +105,7 @@ export {
   sidebarThreadPage,
   threadListParams,
   toggleSidebarFold,
+  openSidebarSection,
   visibleSidebarThreadIds,
   type ProjectMeta,
   type SidebarFilter,
@@ -207,9 +209,11 @@ export {
   threadTreeOpen,
   threadTreeRoot,
   threadTreeRows,
+  subagentsFoldKey,
   toggleThreadTree,
   visibleThreadForest,
   type ThreadTreeRow,
+  type SubagentRows,
 } from "./thread-tree.js";
 export { formatBytes, formatTokens, relativeTime, shortSha, untilTime } from "./time.js";
 export { liveVerb, stateLabel, toolCallPresentation, type Tone, type ToolIconName } from "./tool-presentation.js";
@@ -339,7 +343,9 @@ export {
   standsAlone,
   isSignal,
 } from "./work-steps.js";
-export { workDuration, workParts, workTiming, workTurns } from "./work-transcript.js";
+export { lastRecordedTurn, workDuration, workParts, workTiming, workTurns } from "./work-transcript.js";
+export { createOutbox, queuedWithOutgoing, queueing, sending, useOutbox, useOutgoing, withOutgoing, type Outbox, type OutboxStore, type Outgoing, type Route } from "./outbox.js";
+export { createThreadStarts, startSendBlock, useThreadStart, type StartLine, type TakenBack, type ThreadStart, type ThreadStarts } from "./thread-starts.js";
 export { useChildThreadPages, cachedChildPage, cachedListPage } from "./thread-child-pages.js";
 export {
   ORCLING_ACCESSORIES,

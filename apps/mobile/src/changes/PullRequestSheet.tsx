@@ -2,7 +2,7 @@ import { Host, Menu, Picker, RNHostView, Text as MenuText } from "@expo/ui/swift
 import { accessibilityLabel, accessibilityValue, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { ChevronsUpDown } from "../generated/icons";
 import { cn } from "../ui/cn";
 import { haptic } from "../ui/haptics";
@@ -10,7 +10,7 @@ import { useMode } from "../ui/mode";
 import { SheetHeader } from "../ui/SheetHeader";
 import { useSheetBottom } from "../ui/sheet-bottom";
 import { SheetStatusBar } from "../ui/SheetStatusBar";
-import { Text } from "../ui/Text";
+import { Text, TextInput } from "../ui/Text";
 import { NoticeText } from "./PublishBar";
 import { openPullRequest } from "./publish-actions";
 import { MENU_BRANCHES, usePullRequestForm } from "./pull-request-form";
@@ -19,7 +19,7 @@ import { useChangesReads } from "./use-changes";
 import { usePublish } from "./use-publish";
 
 const back = () => router.back();
-const input = "px-4 py-3 font-sans text-md leading-5 text-ink";
+const input = "px-4 py-3 text-md leading-5 text-ink";
 
 type Form = ReturnType<typeof usePullRequestForm>;
 

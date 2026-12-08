@@ -46,12 +46,18 @@
   gap: 8px;
   width: 100%;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--list-bleed, 12px);
   border-radius: var(--radius-md);
   color: var(--ink);
   font-size: var(--text-base);
   line-height: var(--leading-18);
   text-align: left;
+}
+/* The slot a group's mark stands in, so a mark of any width leaves the name where it is. */
+.list-group-lead {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
 }
 .list-group-chevron {
   flex-shrink: 0;
@@ -73,17 +79,18 @@
 }
 
 /* Task rows: 44px, r12, the status mark centred in the pages' lead slot, the title in ink, then fixed columns for the
-   label as a dot and a word, the project with its mark, the age, and last the move. */
+   label as a dot and a word, the project with its mark, the age, and last the move. The status button is 3px wider
+   than its mark on each side, which the row's start and its gap give back. */
 .task-list {
   padding: 0 0 24px;
 }
 .task-list-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: calc(var(--list-lead-gap, 10px) - 3px);
   min-width: 0;
   height: 44px;
-  padding: 0 12px 0 9px;
+  padding: 0 var(--list-bleed, 12px) 0 calc(var(--list-bleed, 12px) - 3px);
   border-radius: var(--radius-lg);
   transition: background-color var(--duration-leave) var(--ease-out);
 }

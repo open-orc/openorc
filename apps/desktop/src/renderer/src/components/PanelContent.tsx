@@ -8,6 +8,8 @@ import { CheckpointsPanel } from "../panels/CheckpointsPanel";
 import { CommitsPanel, type CommitSource } from "../panels/CommitsPanel";
 import { MemoryPanel } from "../panels/MemoryPanel";
 import { OrclingPanel } from "../panels/OrclingPanel";
+import { OverviewPanel } from "../panels/OverviewPanel";
+import { PullRequestsPanel } from "../panels/PullRequestsPanel";
 import { TaskDetailsPanel } from "../panels/TaskDetailsPanel";
 import { ThreadTasksPanel } from "../panels/ThreadTasksPanel";
 import { FileExplorer } from "../panels/FileExplorer";
@@ -51,10 +53,12 @@ function ChangesContent({ context, page, onNavigate }: ContentProps & { page: Ex
   );
 }
 
-type ThreadTool = Exclude<Extract<PanelPage, { kind: "tool" }>["tool"], "terminal" | "commits" | "memory" | "task">;
+type ThreadTool = Exclude<Extract<PanelPage, { kind: "tool" }>["tool"], "terminal" | "commits" | "pulls" | "memory" | "task">;
 
 function ThreadContent({ context, tool }: { context: Extract<PanelContext, { kind: "thread" }>; tool: ThreadTool }) {
   switch (tool) {
+    case "overview":
+      return <OverviewPanel key={context.thread.id} context={context} />;
     case "plan":
       return <ConversationPlan key={context.thread.id} thread={context.thread} />;
     case "tasks":
@@ -93,6 +97,12 @@ function CommitsContent({ context, page, onNavigate }: ContentProps & { page: Ex
   return source ? <CommitsPanel source={source} commit={commit} onOpen={open} /> : null;
 }
 
+/** The project's pull requests, or the one the page names. Like a commit and its list, the two are pages of the same tab. */
+function PullsContent({ context, page, onNavigate }: ContentProps & { page: Extract<PanelPage, { kind: "tool" }> }) {
+  const open = (next: number | null) => onNavigate({ kind: "tool", tool: "pulls", ...(next ? { pull: next } : {}) });
+  return <PullRequestsPanel key={context.project.id} project={context.project} pull={page.pull ?? null} onOpen={open} />;
+}
+
 export function PanelContent({ context, page, onNavigate }: ContentProps) {
   const availability = useHostedCapabilities(context.kind === "thread" ? context.thread : null);
   const unavailable = hostedUnavailablePanel(context, page, availability.reason);
@@ -105,6 +115,8 @@ export function PanelContent({ context, page, onNavigate }: ContentProps) {
       return <TerminalContent context={context} page={page} />;
     case "commits":
       return <CommitsContent context={context} page={page} onNavigate={onNavigate} />;
+    case "pulls":
+      return <PullsContent context={context} page={page} onNavigate={onNavigate} />;
     case "memory":
       return <MemoryPanel context={context} />;
     case "task":

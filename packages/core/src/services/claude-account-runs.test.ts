@@ -622,6 +622,9 @@ it.each(["claude", "codex"] as const)(
   async (agent) => {
     const [work, personal, client] = ["Work", "Personal", "Client"].map((name) => accounts.add(name).id) as [string, string, string];
     const { thread, run } = await conversations.start({ ...input, agent, mode: "act", projectId: project.id, claudeAccountId: client });
+    // A Codex thread forks between turns.
+    start.mock.results[0]!.value.emit("event", { type: "turn.completed", runId: run!.id, ts: Date.now(), turnId: "fixture", status: "success", durationMs: 1 });
+    await vi.waitFor(() => expect(service.threadActivity(thread.id)).toBe("idle"));
     onlyUse([work, personal], personal);
     const target = { agent, model: "fixture", effort: null };
     // A task saved from the thread on Client and last run there, with no thread of its own yet.

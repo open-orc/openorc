@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
-import { ArrowUp, Clock } from "../generated/icons";
+import { ArrowUp, Queue } from "../generated/icons";
 import { cn } from "../ui/cn";
 import type { IconProps } from "../ui/icon";
 import { ease } from "../ui/motion";
@@ -15,7 +15,7 @@ function StopGlyph() {
   return <View className="size-2.5 bg-accent-fg" style={{ borderRadius: 2 }} />;
 }
 
-const glyphs: Record<SendState, ComponentType<IconProps>> = { send: ArrowUp, queue: Clock, stop: StopGlyph };
+const glyphs: Record<SendState, ComponentType<IconProps>> = { send: ArrowUp, queue: Queue, stop: StopGlyph };
 
 /** One layer of the pill: in from half size with an overshoot when it becomes the state, out quickly when it leaves. */
 function Layer({ state, current, disabled }: { state: SendState; current: SendState; disabled: boolean }) {

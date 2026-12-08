@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLoaded } from "../lib/use-loaded";
 import type { HostedFileDraft, HostedFileScope } from "@openorc/protocol";
-import { useComposerAttachments, restoreDraftAttachments, type Attachment } from "../lib/composer-attachments";
+import { returnedAttachment, useComposerAttachments, restoreDraftAttachments } from "../lib/composer-attachments";
 import { useHostedAttachments, hostedDraftAttachment } from "../lib/use-hosted-attachments";
 import { hostedFileReasons } from "../lib/hosted-composer-files";
 import { readDraft, removeDraft, writeDraft } from "../lib/drafts";
-import { isImagePath } from "../../../shared/image-paths";
+import { keepReturnedFiles, returnedFilesKey } from "../lib/returned-files";
 import { core } from "../lib/rpc";
 import { ComposerFile } from "./ComposerFile";
 import { HostedComposerFile } from "./HostedComposerFile";
@@ -72,7 +72,7 @@ function useCloudFiles(scope: HostedFileScope | null | undefined, draftKey: stri
  * they are restored, so a restore that fails, or waits for the draft, is tried again rather than lost.
  */
 function useReturnedFiles(draft: HostedFileDraft | null, draftKey: string | undefined, failed: (message: string) => void) {
-  const key = draftKey ? `${draftKey}.returned` : null;
+  const key = draftKey ? returnedFilesKey(draftKey) : null;
   const running = useRef(false);
   const restore = useCallback(() => {
     if (!draft || !key || running.current) return;
@@ -94,21 +94,20 @@ function useReturnedFiles(draft: HostedFileDraft | null, draftKey: string | unde
         running.current = false;
       });
   }, [draft, key, failed]);
-  useEffect(restore, [restore]);
+  useEffect(() => {
+    restore();
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === key) restore();
+    };
+    window.addEventListener("openorc:returned-files", changed);
+    return () => window.removeEventListener("openorc:returned-files", changed);
+  }, [key, restore]);
   return useCallback(
     (paths: readonly string[]) => {
-      if (!key || !paths.length) return;
-      const kept = readDraft(key, { paths: [] as string[] }).paths;
-      writeDraft(key, { paths: [...kept, ...paths.filter((path) => !kept.includes(path))] });
+      if (!draftKey || !paths.length) return;
+      keepReturnedFiles(draftKey, paths);
       restore();
     },
-    [key, restore],
+    [draftKey, restore],
   );
-}
-
-/** A local queued message retains its existing asset path when it returns to the composer. */
-function returnedAttachment(path: string): Attachment {
-  const stored = path.split(/[\\/]/).pop() ?? path;
-  const name = /^[a-f0-9-]{36}-/.test(stored) ? stored.slice(37) : stored;
-  return { path, url: isImagePath(path) ? `openorc-asset://attachments/${stored}` : null, name };
 }

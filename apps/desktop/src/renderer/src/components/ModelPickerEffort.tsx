@@ -229,9 +229,9 @@ function EffortSlider({ efforts, value, fast, onChange, disabled }: EffortContro
   const flight = useRef<HTMLDivElement>(null);
   const max = efforts.length - 1;
   const fraction = (position ?? value) / max;
-  // Keep the whole active thumb inside the track, including the wider rocket.
+  // Measure travel against the slider's inline size, keeping the whole thumb or rocket inside its ends.
   const thumbInset = fast ? 32 : 14;
-  const style = { "--effort-center": `calc(${fraction * 100}% + ${thumbInset * (1 - 2 * fraction)}px)` } as CSSProperties;
+  const style = { "--effort-center": `calc(${fraction * 100}cqw + ${thumbInset * (1 - 2 * fraction)}px)` } as CSSProperties;
   const finishLaunch = () =>
     flight.current
       ?.querySelector(".fast-mode-rocket")

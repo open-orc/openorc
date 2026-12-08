@@ -44,6 +44,8 @@ export interface HarnessCatalogEntry {
   loginCommand: string;
   /** Where the account's allowance is shown. */
   accountUsageUrl: string;
+  /** Whether its CLI reports the account's limits. Where it does not, a read of its usage has nothing to wait for or to fail at. */
+  reportsLimits: boolean;
   /** What Fast mode costs on this harness, shown beside the toggle. */
   fastModeHint: string;
   /** Whether the memory extractor can drive this harness for one-shot distillation prompts. */
@@ -58,6 +60,11 @@ export interface HarnessCatalogEntry {
   liveInput: boolean;
   /** Whether a new conversation can continue an independent copy of this harness's native session. */
   forks: boolean;
+  /**
+   * Whether a conversation can go back to an earlier user message, leaving out what came after it. Its session can then
+   * be cut at a message, so a fork made while it works stops at the message it was answering.
+   */
+  rewind: boolean;
   /** The CLI's npm package, or null for a native-only installation, and its binary on PATH. */
   cli: { npm: string | null; bin: string };
 }
@@ -71,6 +78,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://fx.sh/docs",
     loginCommand: "fx login",
     accountUsageUrl: "https://fx.sh/docs/using-fx/usage-and-costs",
+    reportsLimits: true,
     fastModeHint: "OpenOrc does not expose fx's Fast or Ultra controls yet.",
     distillation: false,
     textGeneration: false,
@@ -78,6 +86,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: false,
     liveInput: true,
     forks: false,
+    rewind: false,
     cli: { npm: null, bin: "fx" },
   },
   antigravity: {
@@ -88,6 +97,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://antigravity.google/docs/getting-started?tab=cli",
     loginCommand: "agy acp --login",
     accountUsageUrl: "https://antigravity.google/docs/plans",
+    reportsLimits: true,
     fastModeHint: "Antigravity does not expose a separate Fast mode control.",
     distillation: false,
     textGeneration: false,
@@ -95,6 +105,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: false,
     liveInput: true,
     forks: false,
+    rewind: false,
     cli: { npm: null, bin: "agy" },
   },
   pi: {
@@ -105,6 +116,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://pi.dev",
     loginCommand: "pi",
     accountUsageUrl: "https://pi.dev/docs/providers",
+    reportsLimits: false,
     fastModeHint: "Pi does not expose a separate Fast mode control.",
     distillation: false,
     textGeneration: false,
@@ -112,6 +124,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: false,
     liveInput: true,
     forks: true,
+    rewind: false,
     cli: { npm: "@earendil-works/pi-coding-agent", bin: "pi" },
   },
   codex: {
@@ -122,6 +135,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://developers.openai.com/codex/cli",
     loginCommand: "codex login",
     accountUsageUrl: "https://chatgpt.com/codex/settings/usage",
+    reportsLimits: true,
     fastModeHint: "Higher credit usage · subject to account availability.",
     distillation: true,
     textGeneration: true,
@@ -129,6 +143,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: true,
     liveInput: true,
     forks: true,
+    rewind: false,
     cli: { npm: "@openai/codex", bin: "codex" },
   },
   claude: {
@@ -139,6 +154,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://code.claude.com/docs/en/setup",
     loginCommand: "claude auth login",
     accountUsageUrl: "https://claude.ai/settings/usage",
+    reportsLimits: true,
     fastModeHint: "Higher cost · requires paid usage credits and account access.",
     distillation: true,
     textGeneration: true,
@@ -146,6 +162,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: true,
     liveInput: true,
     forks: true,
+    rewind: true,
     cli: { npm: "@anthropic-ai/claude-code", bin: "claude" },
   },
   opencode: {
@@ -157,6 +174,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://opencode.ai/docs/",
     loginCommand: "opencode auth login",
     accountUsageUrl: "https://opencode.ai/docs/providers/",
+    reportsLimits: false,
     fastModeHint: "OpenOrc does not expose a separate Fast mode control for OpenCode.",
     distillation: false,
     textGeneration: true,
@@ -164,6 +182,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: false,
     liveInput: true,
     forks: true,
+    rewind: false,
     cli: { npm: "@opencode/cli", bin: "opencode" },
   },
   omp: {
@@ -175,6 +194,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://omp.sh",
     loginCommand: "omp login",
     accountUsageUrl: "https://omp.sh/docs/providers",
+    reportsLimits: false,
     fastModeHint: "OpenOrc does not expose a separate Fast mode control for Oh My Pi.",
     distillation: false,
     textGeneration: true,
@@ -182,6 +202,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: true,
     liveInput: true,
     forks: true,
+    rewind: false,
     cli: { npm: "@oh-my-pi/pi-coding-agent", bin: "omp" },
   },
   cursor: {
@@ -192,6 +213,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     setupUrl: "https://cursor.com/docs/cli/installation",
     loginCommand: "cursor-agent login",
     accountUsageUrl: "https://cursor.com/dashboard",
+    reportsLimits: false,
     fastModeHint: "Choose a model variant in Cursor's model list. There is no separate Fast mode control.",
     distillation: false,
     textGeneration: false,
@@ -199,6 +221,7 @@ export const harnessCatalog: Record<HarnessId, HarnessCatalogEntry> = {
     nativePlans: true,
     liveInput: false,
     forks: false,
+    rewind: false,
     cli: { npm: null, bin: "cursor-agent" },
   },
 };
@@ -212,9 +235,30 @@ export const textGenerationHarnessIds: readonly HarnessId[] = harnessIds.filter(
 export const harnessName = (agent: string): string => (isHarnessId(agent) ? harnessCatalog[agent].name : agent);
 export const harnessShortName = (agent: string): string => (isHarnessId(agent) ? harnessCatalog[agent].shortName : agent);
 
-/** Shared by the menus and the write boundary, so an unavailable fork never creates a broken thread. */
-export function forkUnavailable(agent: string): string | null {
-  return isHarnessId(agent) && !harnessCatalog[agent].forks ? `${harnessName(agent)} does not support forking conversations. Start a new conversation instead.` : null;
+/**
+ * Shared by the menus and the write boundary, so an unavailable fork never creates a broken thread. While the agent
+ * works, only one whose session can be cut at a message forks: another's fork would remember a reply it doesn't show.
+ */
+export function forkUnavailable(agent: string, working = false): string | null {
+  if (!isHarnessId(agent)) return null;
+  if (!harnessCatalog[agent].forks) return `${harnessName(agent)} does not support forking conversations. Start a new conversation instead.`;
+  return working && !harnessCatalog[agent].rewind ? `Wait for ${harnessName(agent)} to finish before forking.` : null;
+}
+
+/** Shared by the transcript and the write boundary: only some agents can take a conversation back to an earlier message. */
+export function rewindUnavailable(agent: string): string | null {
+  return isHarnessId(agent) && harnessCatalog[agent].rewind ? null : `${harnessName(agent)} conversations can't be rewound yet.`;
+}
+
+/**
+ * Shared by the transcript and the write boundary: a run of the conversation's own agent, whose messages a rewind can go
+ * back to. Not a run of the conversation it was forked from, of an @-mentioned Orcling, or of an agent it had before.
+ */
+export function rewindableRun(
+  thread: { id: string; agent: string; orclingId?: string | null | undefined },
+  run: { threadId?: string | null | undefined; agent: string; orclingId?: string | null | undefined },
+): boolean {
+  return run.threadId === thread.id && run.agent === thread.agent && (run.orclingId ?? null) === (thread.orclingId ?? null);
 }
 
 /** "Codex or Claude Code", for messages that name several harnesses; every harness unless told which. */

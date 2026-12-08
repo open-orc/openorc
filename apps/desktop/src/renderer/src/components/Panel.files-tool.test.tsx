@@ -87,6 +87,8 @@ beforeEach(() => {
       const notes = [{ lines: { start: 1, end: 1 }, text: "Holds the cart's total." }];
       return { kind: "explained", explanation: { view: "english", notes }, model: { provider: "claude", label: "Claude Haiku 4.5" }, createdAt: 1 } as RpcResults[M];
     }
+    if (method === "review.threadChanges") return { totals: { files: 0, insertions: 0, deletions: 0 }, files: [] } as unknown as RpcResults[M];
+    if (method === "devices.status") return { settings: { enabled: false, agentAccess: false } } as unknown as RpcResults[M];
     return [] as unknown as RpcResults[M];
   });
   usePanelSessions.setState({ sessions: {} });

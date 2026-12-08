@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ nativeTheme: fake.theme, ipcMain: { handle: fake.handle }, BrowserWindow: { fromWebContents: fake.fromWebContents } }));
 vi.mock("node:os", () => ({ release: fake.release }));
-import { applyWindowAppearance, installWindowAppearance } from "./window-appearance";
+import { applyWindowAppearance, installWindowAppearance, sidebarMaterialOptions, titleBar } from "./window-appearance";
 
 const win = { setVibrancy: vi.fn(), setBackgroundMaterial: vi.fn(), setBackgroundColor: vi.fn(), setTitleBarOverlay: vi.fn() };
 const appearance = { theme: "dark", transparent: true, background: "#1c1916" } as const;
@@ -25,11 +25,21 @@ afterEach(() => vi.restoreAllMocks());
 
 it("turns native blur on and restores the palette ground when disabled", () => {
   expect(apply()).toEqual({ supported: true, enabled: true, reducedTransparency: false });
-  expect(win.setVibrancy).toHaveBeenLastCalledWith("under-window");
+  expect(win.setVibrancy).toHaveBeenLastCalledWith("sidebar");
   expect(win.setBackgroundColor).toHaveBeenLastCalledWith("#00000000");
   applyWindowAppearance(win as unknown as BrowserWindow, { ...appearance, transparent: false });
   expect(win.setVibrancy).toHaveBeenLastCalledWith(null);
   expect(win.setBackgroundColor).toHaveBeenLastCalledWith(appearance.background);
+});
+
+it("prepares the compositor before the first paint and keeps Mac sidebar glass active when unfocused", () => {
+  expect(sidebarMaterialOptions()).toEqual({ vibrancy: "sidebar", visualEffectState: "active" });
+  vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+  expect(sidebarMaterialOptions()).toEqual({ backgroundMaterial: "acrylic" });
+  fake.release.mockReturnValueOnce("10.0.22000");
+  expect(sidebarMaterialOptions()).toEqual({});
+  vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+  expect(sidebarMaterialOptions()).toEqual({});
 });
 
 it("honors Reduce Transparency without losing the requested appearance", () => {
@@ -62,6 +72,13 @@ it("draws the Windows and Linux control symbols in the theme's ink, leaving macO
     apply();
     expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith({ symbolColor: "#282828" });
   }
+});
+
+it("opens Windows and Linux on the hidden title bar their controls overlay needs, and macOS on its inset traffic lights", () => {
+  for (const platform of ["win32", "linux"] as const) {
+    expect(titleBar(platform)).toMatchObject({ titleBarStyle: "hidden", titleBarOverlay: { height: 44 } });
+  }
+  expect(titleBar("darwin")).toEqual({ titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } });
 });
 
 it("accepts only the app's top frame and validates appearance messages", () => {

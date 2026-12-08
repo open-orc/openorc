@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { emptyRun, type Block } from "@openorc/client";
 import { defaultOrclingLook, type Orcling } from "@openorc/protocol";
@@ -45,9 +45,27 @@ vi.mock("./Composer", () => ({
 
 import { HeaderOrcling } from "./HeaderOrcling";
 
+// Her small chat follows its newest message by watching its size, which jsdom has no observer for.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private readonly controller = new AbortController();
+      constructor(private readonly notify: () => void) {}
+      observe(target: Element) {
+        target.addEventListener("test-resize", this.notify, { signal: this.controller.signal });
+      }
+      disconnect() {
+        this.controller.abort();
+      }
+    },
+  );
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   state.orclings = [];
   state.chats.clear();
   state.blocks = [];
@@ -106,4 +124,43 @@ it("opens her small chat only on a press, reads it, sends as her chat does, and 
   fireEvent.keyDown(chat, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(face);
+});
+
+it("keeps her face's ref through re-renders, so Base UI doesn't re-attach it and set state in every commit", () => {
+  state.orclings = [orcling("Rini")];
+  state.chats.set("Rini-chat", { unread: false, lastActivityAt: 5, seenAt: 5 });
+  const shell = (tick: number) => (
+    <div className="app-shell" data-tick={tick}>
+      <HeaderOrcling />
+    </div>
+  );
+  const view = render(shell(0));
+  const lookups = vi.spyOn(Element.prototype, "closest");
+  for (let tick = 1; tick <= 3; tick++) view.rerender(shell(tick));
+  expect(lookups.mock.calls.filter(([selector]) => selector === ".app-shell")).toEqual([]);
+});
+
+it("follows message growth after Shift+Space on the focused React button", async () => {
+  state.orclings = [orcling("Rini")];
+  state.chats.set("Rini-chat", { unread: false, lastActivityAt: 5, seenAt: 5 });
+  state.blocks = [said("a1", "assistant", "Still working.")];
+  render(<HeaderOrcling />);
+  fireEvent.click(screen.getByRole("button", { name: "Chat with Rini" }));
+  const chat = await screen.findByRole("dialog", { name: "Chat with Rini" });
+  const scroller = chat.querySelector<HTMLElement>(".orcling-small-chat-body")!;
+  const messages = scroller.firstElementChild!;
+  expect(messages.contains(screen.getByText("Still working."))).toBe(true);
+  Object.defineProperty(scroller, "clientHeight", { value: 200 });
+  let height = 500;
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+  Object.defineProperty(messages, "offsetHeight", { get: () => height });
+  const scroll = vi.spyOn(scroller, "scrollTop", "set");
+  messages.dispatchEvent(new Event("test-resize"));
+  const react = screen.getByRole("button", { name: "React" });
+  react.focus();
+  expect(document.activeElement).toBe(react);
+  fireEvent.keyDown(react, { key: " ", shiftKey: true });
+  height = 1200;
+  messages.dispatchEvent(new Event("test-resize"));
+  expect(scroll).toHaveBeenLastCalledWith(height);
 });

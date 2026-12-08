@@ -1,7 +1,7 @@
 import { hostedPanelControl, type HostedControl } from "@openorc/client";
 import type { PanelPage } from "../lib/panel-tabs";
 import { PanelBar } from "./PanelBar";
-import { panelTools, type PanelContext } from "./panel-tools";
+import { panelTools, sharedTool, type PanelContext } from "./panel-tools";
 import { Button } from "./ui";
 import { HostedControlReason } from "./HostedControlReason";
 
@@ -9,7 +9,8 @@ import { HostedControlReason } from "./HostedControlReason";
 export function hostedUnavailablePanel(context: PanelContext, page: PanelPage, reason: (control: HostedControl) => string | null) {
   if (context.kind !== "thread" || context.thread.owner?.brain !== "hosted") return null;
   const tool = unavailableTool(page);
-  if (!tool) return null;
+  // This window's own pages ask the cloud thread's server nothing, and leave out what it does not have.
+  if (!tool || !sharedTool(tool)) return null;
   const control = hostedPanelControl(tool);
   // Changes, publishing and the terminal read the server themselves, and say its reason when it has one.
   if (!control || control === "changes" || control === "publishing" || control === "terminal") return null;

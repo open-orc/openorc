@@ -77,8 +77,9 @@ function readType(declarations: Declarations): Scales["text"] {
  * desktop scale is a decision here rather than a silent gap.
  */
 const families: { prefix: string; read: (families: Families, step: string, value: string, name: string) => void }[] = [
-  // The phone sets its own type (src/type-scale.css): its sizes are a phone's, not a window's.
+  // The phone's type scale includes its own line heights.
   { prefix: "--text-", read: () => undefined },
+  { prefix: "--leading-", read: () => undefined },
   {
     prefix: "--radius-",
     read: ({ radius }, step, value, name) => {

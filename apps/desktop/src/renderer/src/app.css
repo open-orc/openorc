@@ -147,7 +147,7 @@
   --well-ring: 0 0 0 1px var(--line);
   --bubble-fill: var(--surface-2);
 }
-:where(.composer-shell, .settings-group, .settings-card, .settings-disclosure, .usage-account, .memory-control) {
+:where(.composer-shell, .settings-group, .settings-card, .settings-disclosure, .memory-control) {
   --current-row-fill: var(--surface-2);
   --control-fill: var(--key);
 }
@@ -634,27 +634,6 @@ kbd {
 .app-shell {
   background: var(--bg);
 }
-html[data-transparent-shell="true"] body {
-  background: transparent;
-}
-html[data-transparent-shell="true"] .app-shell {
-  /* Tint the native blur once, behind all outer rails. Content planes stay opaque. */
-  background: color-mix(in srgb, var(--bg) var(--shell-opacity, 42%), transparent);
-}
-@media (prefers-reduced-transparency: reduce) {
-  html[data-transparent-shell="true"] .app-shell {
-    background: var(--bg);
-  }
-}
-/* Over the tinted blur an opaque row fill is a solid block, and while the thread list scrolls
-   under the pointer each hovered row's fading fill trails behind it. The sidebar's fills are
-   ink tints here instead, so they blend with whatever shows through. */
-html[data-transparent-shell="true"] .sidebar-shell {
-  --navigation-hover: color-mix(in srgb, var(--ink) 7%, transparent);
-  --surface-2: color-mix(in srgb, var(--ink) 7%, transparent);
-  --surface-3: color-mix(in srgb, var(--ink) 11%, transparent);
-  --current-row-fill: color-mix(in srgb, var(--ink) 9%, transparent);
-}
 .well {
   position: relative;
   /* Load-bearing and it fails silently: this scopes the plane's negative z to the column, so
@@ -1081,6 +1060,10 @@ span.property-chip {
   display: inline-block;
   flex-shrink: 0;
   object-fit: contain;
+}
+/* A mark in a color that is not its own: its shape cut from that color. */
+.harness-logo-tinted {
+  mask: center / contain no-repeat;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .harness-provider-logo[data-provider="codex"],

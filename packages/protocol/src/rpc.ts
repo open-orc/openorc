@@ -28,6 +28,7 @@ import { taskRpcParams, type TaskRpcResults } from "./task-rpc.js";
 import { cloudRpcParams, type CloudRpcResults } from "./cloud.js";
 import { codeExplanationRpcParams, type CodeExplanationRpcResults } from "./code-explanations.js";
 import { editorRpcParams, type EditorRpcResults } from "./code-intelligence.js";
+import { computerRpcParams, type ComputerRpcResults } from "./computer.js";
 import { DevicePanelPush, devicePanelRpcParams, type DevicePanelRpcResults } from "./devices.js";
 import {
   AgentSkill,
@@ -47,6 +48,7 @@ import {
   PushState,
   QueuedMessage,
   ReviewComment,
+  RewindBranch,
   Run,
   RunMode,
   Schedule,
@@ -61,6 +63,7 @@ import {
   ThreadSearchHit,
   ThreadSummary,
   type TurnFileChanges,
+  type RewindPreview,
   WorkspaceMode,
 } from "./domain.js";
 import { AgentEvent, AgentKind, ApprovalDecision, Frame } from "./events.js";
@@ -73,6 +76,7 @@ import { orclingRpcParams, type OrclingRpcResults } from "./orclings.js";
 import { previewRpcParams, type PreviewRpcResults } from "./preview.js";
 import { projectRpcParams, type ProjectRpcResults } from "./projects.js";
 import { BranchName, pullRequestRpcParams, type PullRequestRpcResults } from "./pull-requests.js";
+import { threadOverviewRpcParams, type ThreadOverviewRpcResults } from "./thread-overview.js";
 import { remoteRpcParams, type RemoteRpcResults } from "./remote.js";
 import { slackRpcParams, type SlackStatus } from "./slack.js";
 import type { TaskCheckoutState } from "./task-checkout.js";
@@ -121,6 +125,7 @@ export const rpcParams = {
   ...taskRpcParams,
   ...slackRpcParams,
   ...pullRequestRpcParams,
+  ...threadOverviewRpcParams,
   ...orclingRpcParams,
   ...projectRpcParams,
   ...taskRefineRpcParams,
@@ -131,6 +136,7 @@ export const rpcParams = {
   ...remoteRpcParams,
   ...cloudRpcParams,
   ...devicePanelRpcParams,
+  ...computerRpcParams,
   ...previewRpcParams,
   ...workspaceChangeRpcParams,
   ...worktreeRpcParams,
@@ -233,6 +239,14 @@ export const rpcParams = {
   "threads.restore": z.object({ id: z.string(), checkpointId: z.string(), requestKey: z.string().min(1).max(200).optional() }),
   /** The files a restore would change, for its confirmation. */
   "threads.restorePreview": z.object({ id: z.string(), checkpointId: z.string() }),
+  /** What going back to one of the user's messages would change: its files, and the commands it stops. */
+  "threads.rewindPreview": z.object({ id: z.string(), messageId: z.string() }),
+  /** The user's messages Claude can no longer go back to, because its session compacted after them. */
+  "threads.rewindBlocked": z.object({ id: z.string() }),
+  /** Takes the conversation, its files, or both back to before one of the user's messages. The message comes back as a draft. */
+  "threads.rewind": z.object({ id: z.string(), messageId: z.string(), restore: z.enum(["all", "conversation", "files"]) }),
+  /** Undo or redo the conversation's latest rewind. Files stay as they are. */
+  "threads.rewindSwitch": z.object({ id: z.string(), rewindId: z.string(), to: RewindBranch }),
   /** Sessions the CLIs keep for this project that are not threads yet. */
   "threads.importable": z.object({ projectId: z.string() }),
   "threads.import": z.object({ projectId: z.string(), sessions: z.array(z.object({ agent: AgentKind, path: z.string() })).min(1) }),
@@ -256,7 +270,13 @@ export const rpcParams = {
   "runs.listForThread": z.object({ threadId: z.string() }),
   "events.listForRun": z.object({ runId: z.string(), afterSeq: z.number().int().optional(), limit: z.number().int().positive().max(5000).optional() }),
   /** A run's events from a turn onward, or its newest `turns`, for replaying what the reader sees. */
-  "events.page": z.object({ runId: z.string(), fromTurn: z.number().int().nonnegative().optional(), turns: z.number().int().positive().optional() }),
+  "events.page": z.object({
+    runId: z.string(),
+    /** The conversation the run is read in: a fork shows its parent's run as it was when the fork was made. Without it, the run shows as its own thread shows it. */
+    threadId: z.string().optional(),
+    fromTurn: z.number().int().nonnegative().optional(),
+    turns: z.number().int().positive().optional(),
+  }),
   "events.toolOutput": z.object({ runId: z.string(), toolCallId: z.string() }),
   "mcpApps.open": z.object({ runId: z.string(), toolCallId: z.string() }),
   // A view is its run's, so a cloud run's views are answered where the run is.
@@ -549,6 +569,7 @@ export interface RpcResults
     ThreadCollaborationRpcResults,
     CloudRemoteRpcResults,
     PullRequestRpcResults,
+    ThreadOverviewRpcResults,
     OrclingRpcResults,
     ProjectRpcResults,
     TaskRefineRpcResults,
@@ -566,6 +587,7 @@ export interface RpcResults
     TaskRpcResults,
     RemoteRpcResults,
     DevicePanelRpcResults,
+    ComputerRpcResults,
     PreviewRpcResults,
     WorktreeRpcResults,
     CloudRpcResults {
@@ -627,6 +649,10 @@ export interface RpcResults
   "threads.turnChanges": TurnFileChanges;
   "threads.restore": null;
   "threads.restorePreview": ChangePreview;
+  "threads.rewindPreview": RewindPreview;
+  "threads.rewindBlocked": { messageIds: string[] };
+  "threads.rewind": { draft: { text: string; attachments: string[] } | null };
+  "threads.rewindSwitch": null;
   "threads.importable": ImportableSession[];
   "threads.import": Thread[];
   "threads.send": null;
@@ -664,6 +690,7 @@ export interface RpcResults
   "workspace.cleanup": Task;
   "workspace.removalImpact": RemovalImpact;
   "workspace.usage": { bytes: number };
+  "runs.delivery": boolean;
   "runs.start": Run;
   "runs.send": null;
   "runs.interrupt": null;

@@ -1,17 +1,11 @@
 import type { DeviceHelpers, DeviceSettings as DeviceSettingsValue, DeviceTool } from "@openorc/protocol";
 import { helpersBusy, helpersProgress } from "../lib/device/setup";
 import { queryClient, useRpc, useRpcMutation } from "../lib/client";
-import { LoadError, SaveStatus, Section, Toggle } from "./settings-shared";
+import { LoadError, SaveStatus, saveState, Section, Toggle } from "./settings-shared";
 
 function toolVersion(tool: DeviceTool): string {
   if (!tool.installed) return "not installed";
   return tool.installed === tool.pinned ? tool.installed : `${tool.installed}, updates to ${tool.pinned}`;
-}
-
-function saveState(save: { isPending: boolean; isError: boolean; isSuccess: boolean }): "saving" | "error" | "saved" | "idle" {
-  if (save.isPending) return "saving";
-  if (save.isError) return "error";
-  return save.isSuccess ? "saved" : "idle";
 }
 
 /** What the helpers are doing while they install or start, or why they stopped. */

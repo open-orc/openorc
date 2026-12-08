@@ -226,8 +226,6 @@ export const Trash2 = icon(
   </>,
 );
 export const Pencil = icon("Pencil", <path d="M16.2 4.6a2.26 2.26 0 0 1 3.2 3.2L8.5 18.7 4 20l1.3-4.5Z" />);
-/** Compose: a sheet with its corner left open for the pen. */
-export const PenSquare = icon("PenSquare", <path d="M12 4H7.5A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5V12 M17.9 3.6a1.77 1.77 0 0 1 2.5 2.5L12.5 14 9 15l1-3.5Z" />);
 export const Home = icon("Home", <path d="m3.5 10.5 8.5-7 8.5 7 M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9" />);
 export const Orclings = icon("Orclings", <path d="M12 3.5c7 0 8.5 1.5 8.5 8.5s-1.5 8.5-8.5 8.5-8.5-1.5-8.5-8.5S5 3.5 12 3.5Z M9 10v4 M15 10v4" />);
 export const FolderGit2 = icon("FolderGit2", folder);
@@ -527,6 +525,7 @@ export const CircleUser = icon(
   </>,
 );
 export const Signal = icon("Signal", <path d="M5 20v-3 M10 20v-7 M15 20V9 M20 20V5" />);
+export const Pulse = icon("Pulse", <path d="M3 12h4l2.5-6.5 4.5 13 2.5-6.5H21" />);
 export const List = icon("List", <path d="M4 6h1 M9 6h11 M4 12h1 M9 12h11 M4 18h1 M9 18h11" />);
 export const ListChecks = icon("ListChecks", <path d="m3 6 1.5 1.5L7 5 M11 6h9 M3 12l1.5 1.5L7 11 M11 12h9 M3 18l1.5 1.5L7 17 M11 18h9" />);
 export const ListTodo = icon(

@@ -1,5 +1,5 @@
 import { canStopCommands, personFirst, queuedBy, startBlock, threadTogether, togetherActivity, withOthers, writesAsCreator } from "@openorc/client";
-import { defaultHarnessId, harnessShortName, type BackgroundCommand, type ThreadSummary } from "@openorc/protocol";
+import { defaultHarnessId, harnessShortName, type BackgroundCommand, type QueuedMessage, type ThreadSummary } from "@openorc/protocol";
 import { useRef, type RefObject } from "react";
 import { useRpcMutation } from "../lib/client";
 import { currentPage, usePanelSessions } from "../lib/panel-tabs";
@@ -18,18 +18,20 @@ export function useThreadControls(
   steer: { canSteer: boolean; reason: string | null; blocked?: string | null; onSent: () => void },
   // The thread's composer, which a queued message goes back into.
   composer: RefObject<ComposerHandle | null>,
+  // The queue as shown: the Mac's, with the reader's messages on their way into it, which its controls wait for.
+  shown: { messages: QueuedMessage[]; arriving: boolean },
 ) {
   const unqueue = useRpcMutation("threads.unqueue");
   const sendQueued = useRpcMutation("threads.sendQueued");
   const startQueued = useRpcMutation("threads.startQueued");
   const stopCommand = useRpcMutation("threads.stopCommand");
   const background = useNamedCommands(thread);
-  const queued = thread?.queued ?? [];
+  const queued = shown.messages;
   const queue = thread ? (
     <MessageQueue
       messages={queued}
       canSend={steer.canSteer}
-      pending={sendQueued.isPending || unqueue.isPending || startQueued.isPending}
+      pending={sendQueued.isPending || unqueue.isPending || startQueued.isPending || shown.arriving}
       sendReason={steer.reason}
       retryBlocked={steer.blocked}
       agentName={harnessShortName(thread.agent ?? defaultHarnessId)}
@@ -60,7 +62,7 @@ export function useThreadControls(
  * The thread's background commands, each cloud terminal named as its Terminal tab here is, so no two read alike, and
  * one no tab shows keeping its name while it runs.
  */
-function useNamedCommands(thread: ThreadSummary | null): BackgroundCommand[] {
+export function useNamedCommands(thread: ThreadSummary | null): BackgroundCommand[] {
   const session = usePanelSessions((state) => (thread ? state.sessions[`thread:${thread.id}`] : undefined));
   const kept = useRef<{ threadId: string; numbers: Map<string, number> } | null>(null);
   const commands = thread?.backgroundCommands ?? [];

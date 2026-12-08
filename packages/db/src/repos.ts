@@ -406,7 +406,7 @@ export const threads = {
       attentionIds?: readonly string[];
       claudeAccountId?: string;
     } = {},
-  ): (Thread & { hiddenChildren?: number; treeActivityAt?: number })[] {
+  ): (Thread & { hiddenChildren?: number; hiddenSubagents?: number; treeActivityAt?: number })[] {
     const where: string[] = [];
     const args: (string | number)[] = [];
     if (filter.projectId) {
@@ -437,9 +437,9 @@ export const threads = {
     else if (kind === "done") where.push("archived_at IS NULL AND done_at IS NOT NULL");
     else if (kind === "archived") where.push("archived_at IS NOT NULL");
     const statement = threadListStatement(db, filter, { where, args, order: threadListOrder(kind, filter.orderBy), limit: threadListLimit(filter) });
-    return (db.stmt(statement.sql).all(...statement.args) as unknown as (ThreadRow & { hidden_children?: number; tree_activity?: number | null })[]).map((row) => ({
+    return (db.stmt(statement.sql).all(...statement.args) as unknown as (ThreadRow & { hidden_children?: number; hidden_subagents?: number; tree_activity?: number | null })[]).map((row) => ({
       ...threadFromRow(row),
-      ...(row.hidden_children === undefined ? {} : { hiddenChildren: row.hidden_children }),
+      ...(row.hidden_children === undefined ? {} : { hiddenChildren: row.hidden_children, hiddenSubagents: row.hidden_subagents ?? 0 }),
       ...(row.tree_activity == null ? {} : { treeActivityAt: row.tree_activity }),
     }));
   },
@@ -746,14 +746,26 @@ export const runs = {
   },
   /** The most recent session id for a task or thread, so a new run can resume it. */
   /** The newest session of this provider in a task or thread, spoken by the same Orcling or, without one, by no Orcling. */
-  lastSession(db: Db, scope: { taskId: string } | { threadId: string }, agent: Run["agent"], orclingId: string | null = null, claudeAccountId = DEFAULT_CLAUDE_ACCOUNT): string | null {
+  lastSession(
+    db: Db,
+    scope: { taskId: string } | { threadId: string },
+    agent: Run["agent"],
+    orclingId: string | null = null,
+    claudeAccountId = DEFAULT_CLAUDE_ACCOUNT,
+    /**
+     * Only runs started in this window: from `since`, as a rewound branch's own, or by `until`, as a fork of the scope
+     * sees it. `anyAccount` looks past `claudeAccountId`, for a session that goes along when the account changes.
+     */
+    { since = 0, until = Number.MAX_SAFE_INTEGER, anyAccount = false }: { since?: number; until?: number; anyAccount?: boolean } = {},
+  ): string | null {
     const column = "taskId" in scope ? "task_id" : "thread_id";
     const id = "taskId" in scope ? scope.taskId : scope.threadId;
     const r = db
       .stmt(
-        `SELECT external_session_id FROM runs WHERE ${column} = ? AND agent = ? AND orcling_id IS ? AND (agent != 'claude' OR claude_account_id = ?) AND external_session_id IS NOT NULL ORDER BY started_at DESC LIMIT 1`,
+        `SELECT external_session_id FROM runs WHERE ${column} = ? AND agent = ? AND orcling_id IS ? AND (agent != 'claude' OR ? OR claude_account_id = ?)
+           AND external_session_id IS NOT NULL AND started_at BETWEEN ? AND ? ORDER BY started_at DESC LIMIT 1`,
       )
-      .get(id, agent, orclingId, claudeAccountId) as { external_session_id: string } | undefined;
+      .get(id, agent, orclingId, Number(anyAccount), claudeAccountId, since, until) as { external_session_id: string } | undefined;
     return r?.external_session_id ?? null;
   },
 };

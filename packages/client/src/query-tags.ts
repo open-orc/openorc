@@ -132,6 +132,10 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "pulls.branches": ["pulls"],
   "pulls.get": ["pulls"],
   "pulls.diff": ["pulls"],
+  "pulls.activity": ["pulls"],
+  "pulls.threads": ["pulls"],
+  // An attachment never changes once it is on GitHub.
+  "pulls.media": [],
   "pulls.review.get": ["pull-reviews"],
   "reviewerApp.get": ["reviewer-app"],
   // Orclings, their instructions and what they remember.
@@ -146,6 +150,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   // The Device panel's status and device list. The core invalidates "devices" whenever either changes.
   "devices.status": ["devices"],
   "devices.list": ["devices"],
+  // The core invalidates "computer" when the switch or what the system allows changes.
+  "computer.status": ["computer"],
 };
 
 /** Reads tagged by the ids in their parameters. */
@@ -169,6 +175,10 @@ const idReadTags: MethodRules = {
   // Only the conversation's own sends and turns change what was said last, so other threads' activity leaves it be.
   "threads.lastMessage": (p) => [`thread:${String(p["id"])}`],
   "threads.checkpoints": (p) => [`checkpoints:${String(p["id"])}`],
+  // A thread's Overview: GitHub, the folder's files and its ports all change outside the app, so each is read on a pace of its own.
+  "threads.pullRequest": (p) => [`threadpr:${String(p["id"])}`],
+  "threads.outputs": (p) => [`outputs:${String(p["id"])}`],
+  "threads.servers": (p) => [`servers:${String(p["id"])}`],
   "teamChat.state": (p) => ["team-chat", `team-chat:${String(p["spaceId"])}`],
   "teamChat.conversation": (p) => ["team-chat", `team-chat:${String(p["spaceId"])}`, `team-chat:${String(p["spaceId"])}:${String(p["conversationId"])}`],
   "teamChat.timeline": (p) => ["team-chat", `team-chat:${String(p["spaceId"])}`, `team-chat:${String(p["spaceId"])}:${String(p["conversationId"])}`],
@@ -186,6 +196,7 @@ const idReadTags: MethodRules = {
   ]),
   "threads.importable": (p) => ["threads", `importable:${String(p["projectId"])}`],
   "runs.listForThread": (p) => [`runs:thread:${String(p["threadId"])}`],
+  "threads.rewindBlocked": (p) => [`thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`],
   // The phone's list and single-file reads of the same changes refresh with the full diff.
   ...each(["review.threadDiff", "review.threadChanges", "review.threadFileDiff"], (p) => ["workspace-diff", `threaddiff:${String(p["threadId"])}`, `thread:${String(p["threadId"])}`]),
   // A checkout's branch moves with commits and pushes made anywhere, so these refresh with workspace-diff too.
@@ -255,6 +266,8 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "devices.setup": ["devices"],
   "worktrees.remove": ["worktrees", "threads", "tasks", "workspace-diff"],
   "devices.settings.set": ["devices"],
+  "computer.settings.set": ["computer"],
+  "computer.permissions.request": ["computer"],
   "devices.boot": ["devices"],
   "devices.shutdown": ["devices"],
   "claude.accounts.list": ["claude-accounts", "system", "models", "provider-usage"],
@@ -331,12 +344,17 @@ const idInvalidations: MethodRules = {
     taskTag(p),
   ]),
   "threads.delete": (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`],
+  ...each(["threads.pullRequestReady", "threads.pullRequestMerge"], (p) => [`threadpr:${String(p["id"])}`]),
+  "threads.stopServer": (p) => [`servers:${String(p["id"])}`],
   ...each(["threads.start", "threads.fork", "threads.import"], (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`]),
   "threads.update": (p) => ["threads", "tasks", "inbox", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`, `importable:${String(p["projectId"])}`, ...scopedTask(p)],
   ...each(["threads.implementPlan", "threads.compact", "threads.queue", "threads.send"], (p) => ["threads", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`]),
   // Removing a queued review message returns its comments to the review.
   "threads.unqueue": (p) => ["threads", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`, `comments:thread:${String(p["id"])}`],
   "threads.startQueued": (p) => ["threads", `thread:${String(p["threadId"])}`, `runs:thread:${String(p["threadId"])}`],
+  // A rewind can put files back as well as the conversation; undo and redo change only the conversation.
+  "threads.rewind": (p) => [...workspaceMutationTags(String(p["id"])), `runs:thread:${String(p["id"])}`],
+  "threads.rewindSwitch": (p) => ["threads", `thread:${String(p["id"])}`, `runs:thread:${String(p["id"])}`],
   "threads.retrySave": (p) => ["threads", `thread:${String(p["threadId"])}`],
   "threads.stopWork": (p) => ["threads", `thread:${String(p["threadId"])}`],
   "threads.postNote": (p) => [`notes:${String(p["threadId"])}`],

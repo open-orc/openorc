@@ -89,15 +89,15 @@ function FontSettings({ report }: { report: Report }) {
 function WindowAppearanceSettings({ report }: { report: Report }) {
   const { transparent, transparency, supported, reducedTransparency, failed, setTransparent, setTransparency } = useWindowAppearance();
   let note = "";
-  if (failed) note = "Could not update the window. Restart OpenOrc to apply your appearance.";
+  if (failed) note = "Could not update the sidebar. OpenOrc will retry when this window regains focus.";
   else if (!supported) note = "Available on macOS and Windows 11 22H2 or later.";
-  else if (reducedTransparency) note = "Your system’s Reduce Transparency setting keeps the surroundings solid.";
+  else if (reducedTransparency) note = "Your system’s Reduce Transparency setting keeps the sidebar solid.";
   return (
     <Section title="Window">
       <Toggle
-        label="Transparent surroundings"
-        hint="Let the desktop show through the sidebar and outer rails with a soft blur. Main content stays solid."
-        checked={transparent}
+        label="Transparent sidebar"
+        hint="Show the desktop through the left sidebar with a soft blur. This choice is saved for the current palette."
+        checked={supported && transparent}
         disabled={!supported}
         onChange={(value) => report(setTransparent(value))}
       />

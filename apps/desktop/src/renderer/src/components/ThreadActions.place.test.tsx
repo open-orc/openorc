@@ -108,6 +108,16 @@ it("holds the folder move while the agent works", async () => {
   expect((await screen.findByText("Move to the checkout")).closest("[role=menuitem]")?.getAttribute("aria-disabled")).toBe("true");
 });
 
+it("holds Fork while Codex works, saying why, and offers it once the turn is over", () => {
+  open({ activity: "running" });
+  const held = screen.getByText("Fork").closest("[role=menuitem]");
+  expect(held?.getAttribute("aria-disabled")).toBe("true");
+  expect(held?.getAttribute("data-tip")).toBe("Wait for Codex to finish before forking.");
+  cleanup();
+  open({});
+  expect(screen.getByText("Fork").closest("[role=menuitem]")?.getAttribute("aria-disabled")).not.toBe("true");
+});
+
 it("offers to remove an idle worktree thread's worktree, through its confirm", async () => {
   useUi.getState().setRemoveWorktree(null);
   open({}, { onRename: vi.fn() });

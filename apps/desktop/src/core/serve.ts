@@ -1,5 +1,6 @@
 import { ProtectedSecretsClient } from "./protected-secrets";
 import { BrowserClient } from "./browser-client";
+import { ComputerClient } from "./computer-client";
 import { PreviewClient } from "./preview-client";
 import { PresenceClient } from "./presence";
 import { DownloadClient } from "./download";
@@ -46,14 +47,16 @@ export interface CoreSession {
 interface MainClients {
   secrets: ProtectedSecretsClient;
   browser: BrowserClient;
+  computer: ComputerClient;
   preview: PreviewClient;
   presence: PresenceClient;
   downloads: DownloadClient;
 }
 
-function coreOptions(host: CoreHost, transport: Transport, { secrets, browser, preview, presence, downloads }: MainClients): OpenOrcOptions {
+function coreOptions(host: CoreHost, transport: Transport, { secrets, browser, computer, preview, presence, downloads }: MainClients): OpenOrcOptions {
   return {
     browser: browser.execute,
+    computer: computer.run,
     preview: preview.host,
     dataDir: host.dataDir,
     fileKey: host.fileKey,
@@ -87,6 +90,13 @@ const MID_REQUEST: Record<ClosePurpose, string> = {
   switch: "OpenOrc is processing a request. Try again in a moment.",
 };
 
+/** Stable ID shared by a delivery lookup and the three composer writes. */
+function messageId({ method, params }: RpcRequest) {
+  if (!params || typeof params !== "object") return;
+  if (method === "threads.queue" && "requestKey" in params) return params.requestKey;
+  if ((method === "runs.send" || method === "runs.start" || method === "runs.delivery") && "messageId" in params) return params.messageId;
+}
+
 /**
  * The core, served to main and the windows. Everything interesting lives in @openorc/core; this is the glue between
  * it and the app, shared by every place the core runs.
@@ -98,16 +108,17 @@ class CoreServer implements CoreSession {
   private readonly opened: Promise<OpenOrc>;
   /** The latest startup or ready push, for a window that connects after it was sent. */
   private lastStatus: Broadcast | null = null;
-  private pendingRequests = 0;
+  private readonly pendingRequests = new Map<Promise<RpcReply>, unknown>();
   /** What a request is told once the core is closing. */
   private closingWords = "OpenOrc is restarting to update. Please wait.";
-  private readonly windows = windowPorts((request) => this.answer(request));
+  private readonly windows = windowPorts((request) => this.dispatch(request));
   private readonly clients: MainClients;
 
   constructor(private readonly host: CoreHost) {
     this.clients = {
       secrets: new ProtectedSecretsClient(host.post),
       browser: new BrowserClient(host.post),
+      computer: new ComputerClient(host.post),
       preview: new PreviewClient(host.post),
       presence: new PresenceClient(host.post),
       downloads: new DownloadClient(host.post),
@@ -134,21 +145,30 @@ class CoreServer implements CoreSession {
       publish(core.environment.current());
     });
     // Phones use the same fenced path as windows, so an update waits for their requests and refuses new ones.
-    void this.core.then((core) => core.remote.attach((request, origin) => this.answer(request, origin)));
+    void this.core.then((core) => core.remote.attach((request, origin) => this.dispatch(request, origin)));
   }
 
   /**
    * Counted from the moment a request arrives, with no await before, so an update never fences one mid-flight. Only a
    * phone's session passes an origin; a window's request has none.
    */
-  private async answer(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
+  private async dispatch(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
     if (this.closing) return { type: "rpc.error", id: request.id, message: this.closingWords };
-    this.pendingRequests++;
+    // A new window may ask before the previous window's RPC has reached its handler.
+    const id = messageId(request);
+    const lookup = request.method === "runs.delivery";
+    const prior = lookup && id ? [...this.pendingRequests].filter(([, sent]) => sent === id).map(([reply]) => reply) : [];
+    const reply = prior.length ? Promise.allSettled(prior).then(() => this.answer(request, origin)) : this.answer(request, origin);
+    this.pendingRequests.set(reply, lookup ? undefined : id);
     try {
-      return await (await this.opened).handle(request, origin);
+      return await reply;
     } finally {
-      this.pendingRequests--;
+      this.pendingRequests.delete(reply);
     }
+  }
+
+  private async answer(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
+    return await (await this.opened).handle(request, origin);
   }
 
   /**
@@ -158,7 +178,7 @@ class CoreServer implements CoreSession {
    */
   private closeRefusal(core: OpenOrc, purpose: ClosePurpose): { reason: string; retry?: true } | null {
     if (this.closing) return { reason: "OpenOrc is already shutting down." };
-    if (this.pendingRequests > 0) return { reason: MID_REQUEST[purpose], retry: true };
+    if (this.pendingRequests.size > 0) return { reason: MID_REQUEST[purpose], retry: true };
     const reason = purpose === "update" ? core.prepareForUpdate() : core.prepareForSwitch();
     return reason ? { reason } : null;
   }
@@ -189,8 +209,8 @@ class CoreServer implements CoreSession {
   }
 
   receive(message: unknown): boolean {
-    const { browser, preview, presence, secrets, downloads } = this.clients;
-    if (browser.receive(message) || preview.receive(message) || presence.receive(message) || secrets.receive(message) || downloads.receive(message)) return true;
+    const { browser, computer, preview, presence, secrets, downloads } = this.clients;
+    if (browser.receive(message) || computer.receive(message) || preview.receive(message) || presence.receive(message) || secrets.receive(message) || downloads.receive(message)) return true;
     const { type, id, purpose } = (message && typeof message === "object" ? message : {}) as { type?: unknown; id?: unknown; purpose?: unknown };
     if (type === "update:prepare" && typeof id === "string") void this.prepareClose(id, purpose === "switch" ? "switch" : "update");
     else if (type === "shutdown") void this.shutdown();

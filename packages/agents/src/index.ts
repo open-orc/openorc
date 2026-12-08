@@ -1,6 +1,7 @@
 export { ClaudeAdapter, claudePermissionMode, type ClaudeAdapterOptions } from "./claude/adapter.js";
 export { listClaudeModels, type ClaudeCatalog, type ClaudeModel } from "./claude/models.js";
 export { claudeFastModeReason } from "./claude/fast-mode.js";
+export { CLAUDE_WRITE_TOOL, claudeCreatedFile } from "./claude/created-file.js";
 export { ClaudeStreamParser } from "./claude/stream-json.js";
 export { CodexExecParser } from "./codex/exec-json.js";
 export { withCodexConnection } from "./codex/connection.js";
@@ -47,11 +48,23 @@ export { listSkills } from "./skills.js";
 export { setSkillEnabled } from "./skill-switches.js";
 export { MAX_SKILL_ICON_BYTES, SKILL_ICON_TYPES, SKILL_INTERFACE_FILE, newSkillText, skillFolderOf, skillIconDataUrl, withSkillIcon } from "./skill-interface.js";
 export { instructionFiles } from "./instructions.js";
-export { readCodexUsage, consumeCodexReset, type CodexUsageOptions, type CodexAccountReport } from "./codex/usage.js";
+export { readCodexUsage, consumeCodexReset, type CodexUsageOptions, type CodexAccountReport, type CodexUsageReport } from "./codex/usage.js";
 export { readClaudeUsage, type ClaudeUsageResult, type ClaudeUsageOptions } from "./claude/usage.js";
 export { SHARED_CLAUDE_CONFIG_DIR, claudeConfigDir } from "./claude/config-dir.js";
 export { StdioJsonRpc, stripAnsi } from "./jsonrpc.js";
-export { listClaudeSessions, listCodexSessions, readClaudeSession, readCodexSession, claudeProjectDir, codexSessionsDir, type SessionFile, type ImportedSession, type SessionCache } from "./import.js";
+export {
+  listClaudeSessions,
+  listCodexSessions,
+  readClaudeSession,
+  readCodexSession,
+  claudeProjectDir,
+  codexSessionsDir,
+  sessionFolders,
+  type SessionFile,
+  type ImportedSession,
+  type SessionCache,
+  type SessionFolders,
+} from "./import.js";
 export {
   releaseOf,
   sessionId,
@@ -70,3 +83,4 @@ export { sessionSlots, slotFor } from "./session-slots.js";
 export { packSession, unpackSession } from "./session-pack.js";
 export { hostHome } from "./host-home.js";
 export { claudeSessionFile } from "./claude/session-slot.js";
+export { MESSAGE_NOT_IN_SESSION, type RewindCut, type RewindCutInput } from "./claude/rewind.js";

@@ -6,6 +6,7 @@ import { useLayout } from "../lib/layout";
 import { usePanelSessions } from "../lib/panel-tabs";
 import { queryClient } from "../lib/client";
 import { Panel } from "./Panel";
+import { ThreadTools } from "./ThreadTools";
 
 vi.mock("../lib/window", () => ({ useTrafficLights: () => false, useWindowsControls: () => false }));
 vi.mock("../panels/MemoryPanel", () => ({ MemoryPanel: () => <div>Project memory</div> }));
@@ -53,6 +54,7 @@ it("opens with a launcher, uses its tab for a tool without browser controls, and
   expect(screen.getAllByRole("tab")).toHaveLength(1);
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
   expect(within(screen.getByRole("tabpanel")).getByRole("button", { name: "Back" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("button", { name: "Memory" }));
   expect(await screen.findByText("Project memory")).toBeTruthy();
   expect(within(screen.getByRole("tabpanel")).queryByRole("button", { name: "Back" })).toBeNull();
@@ -63,6 +65,7 @@ it("opens with a launcher, uses its tab for a tool without browser controls, and
 
 it("adds and closes tabs, supports arrow navigation, and restores a reopened panel", async () => {
   mount();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("button", { name: "Memory" }));
   fireEvent.click(screen.getByRole("button", { name: "New tab" }));
   fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
@@ -75,8 +78,9 @@ it("adds and closes tabs, supports arrow navigation, and restores a reopened pan
   act(() => useLayout.getState().setPanel(true));
   expect(screen.getByRole("tab", { name: "Memory" }).getAttribute("aria-selected")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Close Memory" }));
+  expect(useLayout.getState().panelOpen).toBe(false);
+  act(() => useLayout.getState().setPanel(true));
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
-  expect(useLayout.getState().panelOpen).toBe(true);
 });
 
 it("hides the panel when its last New tab page closes", () => {
@@ -84,6 +88,22 @@ it("hides the panel when its last New tab page closes", () => {
   fireEvent.click(screen.getByRole("button", { name: "Close New tab" }));
   expect(useLayout.getState().panelOpen).toBe(false);
   act(() => useLayout.getState().setPanel(true));
+  expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
+});
+
+it("closes the last tool without showing the replacement launcher until the panel is reopened", async () => {
+  render(<ThreadTools threadId={thread.id} />);
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+  const tab = screen.getByRole("tab", { name: "Memory" });
+  tab.focus();
+  fireEvent.keyDown(tab, { key: "Delete" });
+  expect(screen.queryByPlaceholderText("Search or enter a URL")).toBeNull();
+  await new Promise(requestAnimationFrame);
+  const toggle = screen.getByRole("button", { name: "Show panel" });
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(toggle);
   expect(screen.getByRole("tab", { name: "New tab" })).toBeTruthy();
 });
 

@@ -1,60 +1,63 @@
-name: Automatic release
+name: Release main
 
-# When CI passes on a push to main with changes for users, that commit ships as the next release.
+# A maintainer runs this to ship main's newest commit as the next release. Merging alone never releases.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# One release at a time; a burst of pushes waits and ships together.
+# One release at a time.
 concurrency:
-  group: automatic-release
+  group: release-main
   cancel-in-progress: false
 
 jobs:
   plan:
     name: Choose the version
-    # Pushes to this repository only: a pull request from a fork can use a branch named main.
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # To read whether CI passed on the commit.
+      actions: read
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           # Release tags and every commit since the last one.
           fetch-depth: 0
       - name: Plan the release
         id: plan
         env:
-          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # Only main's newest commit ships; a newer push is released once its own CI passes.
-          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$TESTED_SHA" ]]; then
-            echo "::notice::main has moved past $TESTED_SHA; the newer commit is released after its CI passes."
-            exit 0
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Releases ship from main. Run this workflow on main."
+            exit 1
           fi
-          node scripts/desktop-release.cjs next >> "$GITHUB_OUTPUT"
+          # Only a push's CI run checks every platform; a pull request's run skips macOS.
+          passed="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main&status=success" --jq .total_count)"
+          if [[ "$passed" == "0" ]]; then
+            echo "::error::CI has not passed on $GITHUB_SHA, main's newest commit. Run this again once it has."
+            exit 1
+          fi
+          # The script says why there is nothing to release; show that on the run's page.
+          if ! reason="$(node scripts/desktop-release.cjs next 2>&1 >> "$GITHUB_OUTPUT")"; then
+            echo "::error::$reason"
+            exit 1
+          fi
       - name: Tag the tested commit
-        if: steps.plan.outputs.tag
         env:
           TAG: ${{ steps.plan.outputs.tag }}
-          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          git tag "$TAG" "$TESTED_SHA"
+          git tag "$TAG" "$GITHUB_SHA"
           git push origin "refs/tags/$TAG"
 
   release:
     name: Release
     needs: plan
-    if: needs.plan.outputs.tag
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
@@ -70,7 +73,7 @@ jobs:
   cleanup:
     name: Remove the unfinished release
     needs: [plan, release]
-    # A failed or cancelled release leaves no tag or draft behind, so the next push can take the same version.
+    # A failed or cancelled release leaves no tag or draft behind, so the next release can take the same version.
     if: (failure() || cancelled()) && needs.plan.outputs.tag
     runs-on: ubuntu-24.04
     permissions:

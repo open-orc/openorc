@@ -33,8 +33,7 @@
   overflow-wrap: break-word;
 }
 
-/* One piece on the writing-area role (the --well unless a palette names its own), drawn with the palette's
-   --well-ring: a thin ring and a faint shadow in light, none in dark, where the carved step is its edge. */
+/* The opaque writing area also serves as the fallback when transparency is reduced. */
 .composer-shell {
   position: relative;
   display: flex;
@@ -44,6 +43,16 @@
   border-radius: var(--radius-3xl);
   background: var(--composer-input);
   box-shadow: var(--well-ring);
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  @supports (backdrop-filter: blur(1px)) {
+    :where(:root[data-palette="openorc"][data-theme="dark"]) .composer-shell {
+      background-color: color-mix(in srgb, var(--composer-input) 82%, transparent);
+      backdrop-filter: blur(24px) saturate(1.1);
+      --well-ring: inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent), inset 0 0 0 var(--hairline) color-mix(in srgb, var(--ink) 6%, transparent);
+    }
+  }
 }
 
 /* The prompt: the editor's words, with the placeholder stacked in the same cell, so a placeholder that
@@ -236,7 +245,6 @@
   flex-shrink: 0;
   height: var(--control-sm);
   border-radius: var(--radius-pill);
-  transition: padding var(--duration-resize) var(--ease-out);
 }
 /* The pill's fill is a layer of its own, so it stays while the pill folds and goes only once it is nearly a key again. */
 .composer-dictate::before {
@@ -252,10 +260,6 @@
 .composer-dictate[data-state]::before {
   opacity: 1;
   transition: opacity var(--duration-quick) var(--ease-out);
-}
-/* Cancel sits two points in from the pill's edge, a circle inside its round end. */
-.composer-dictate[data-state] {
-  padding-left: 2px;
 }
 .composer-dictate-key,
 .composer-dictate-cancel {
@@ -275,6 +279,8 @@
 .composer-dictate-cancel {
   width: 24px;
   height: 24px;
+  /* The inset folds away with the cancel control. */
+  margin-inline-start: 2px;
   color: var(--ink-3);
 }
 .composer-dictate[data-state] > .composer-dictate-key {
@@ -831,14 +837,29 @@
 .composer-attachment {
   position: relative;
 }
+/* A picture keeps its own shape at the row's height, so what is attached can be told at a glance; only one far
+   wider or narrower than a screen is cropped. It opens at full size. */
+.composer-thumbnail-open {
+  display: block;
+  border-radius: var(--radius-lg);
+  cursor: zoom-in;
+}
+.composer-thumbnail-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .composer-thumbnail {
-  width: 56px;
+  display: block;
+  width: auto;
+  min-width: 40px;
+  max-width: 160px;
   height: 56px;
   border-radius: var(--radius-lg);
   object-fit: cover;
   background: var(--surface-2);
 }
 .composer-uploading {
+  width: 56px;
   animation: composer-uploading 1.2s ease-in-out infinite alternate;
 }
 @keyframes composer-uploading {
@@ -923,6 +944,13 @@
 }
 .quote-note {
   display: grid;
+  gap: 8px;
+}
+/* Under the note: its microphone, which opens leftward into the room beside it as the message's does, then Save. */
+.quote-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 /* The whole passage, where the chip cut it short: as much as fits, then it scrolls. */
@@ -1379,6 +1407,53 @@
   flex-shrink: 0;
   margin-left: auto;
 }
+/* The account in use, over its models, on the rows' own grid: its name starts where a model's does, what it has left
+   sits under it, and the way to its settings stands in the column the rows' checks use. Neither line wraps, so the
+   head is as tall for every account and the models never shift as accounts change. */
+.model-picker-account-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  height: 52px;
+  padding: 0 12px 0 10px;
+}
+.model-picker-account-words {
+  display: grid;
+  min-width: 0;
+}
+.model-picker-account-words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-picker-account-name {
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: var(--leading-21);
+}
+.model-picker-account-left {
+  color: var(--ink-4);
+  font-size: var(--text-xs);
+  line-height: var(--leading-18);
+}
+/* A 15px glyph, as a row's check is, in a round key that reaches past it without moving it off the checks' line. */
+.model-picker-account-manage {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 -6.5px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-3);
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out);
+}
+.model-picker-account-manage:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
 .model-picker-message {
   margin: 0;
   padding: 8px 10px;
@@ -1487,6 +1562,7 @@
 }
 .composer-effort-slider {
   position: relative;
+  container-type: inline-size;
   margin-top: 16px;
   height: var(--control-sm);
   border-radius: var(--radius-pill);
@@ -1496,11 +1572,12 @@
    round end wraps the knob. */
 .composer-effort-fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--effort-center) + var(--control-sm) / 2);
+  inset: 0;
+  --effort-fill-inset: calc(100% - var(--effort-center) - var(--control-sm) / 2);
+  clip-path: inset(0 var(--effort-fill-inset) 0 0 round var(--radius-pill));
   border-radius: var(--radius-pill);
   background: var(--accent);
-  transition: width var(--duration-leave) var(--ease-out);
+  transition: clip-path var(--duration-leave) var(--ease-out);
   pointer-events: none;
 }
 .composer-effort-slider[data-max] .composer-effort-fill {
@@ -1603,13 +1680,13 @@
 .composer-effort-thumb {
   position: absolute;
   top: 3px;
-  left: var(--effort-center);
+  left: 0;
   width: calc(var(--control-sm) - 6px);
   height: calc(var(--control-sm) - 6px);
-  transform: translateX(-50%);
+  transform: translateX(calc(var(--effort-center) - 50%));
   border-radius: var(--radius-pill);
   background: var(--accent-fg);
-  transition: left var(--duration-leave) var(--ease-out);
+  transition: transform var(--duration-leave) var(--ease-out);
   pointer-events: none;
 }
 .composer-effort-slider[data-max] .composer-effort-thumb {

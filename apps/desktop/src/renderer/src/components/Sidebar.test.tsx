@@ -210,7 +210,7 @@ it("fetches another child page and keeps rows while loading", async () => {
     id: `child-${i}`,
     title: `Child ${i}`,
     parentThreadId: parent.id,
-    parentRelation: "subagent" as const,
+    parentRelation: "started" as const,
     createdAt: i,
     activity: i === 0 ? ("running" as const) : ("idle" as const),
   }));
@@ -505,7 +505,7 @@ it("lists Settings' sections in place of the screens and threads, then goes back
     within(sections)
       .getAllByRole("button")
       .map((row) => row.textContent),
-  ).toEqual(["Usage", "Connections", "Account", "Slack", "Phone", "Skills", "Connectors", "Devices", "Appearance", "General", "Memory & models", "Data"]);
+  ).toEqual(["Usage", "Connections", "Account", "Slack", "Phone", "Skills", "Connectors", "Devices", "Computer use", "Appearance", "General", "Memory & models", "Data"]);
   expect(within(sections).getByRole("button", { name: "Slack" }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
   // The head names Settings and leaves it; the foot's gear is the way out too while Settings is open.
@@ -749,7 +749,7 @@ it("hides a workspace unticked in the filter, keeping the menu open, and names h
   mountSidebar();
   await screen.findByRole("button", { name: /Other notes/ });
   fireEvent.click(screen.getByRole("button", { name: "Filter threads" }));
-  expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent)).toEqual(["First project", "Second project"]);
+  expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent)).toEqual(["Subagents", "First project", "Second project"]);
   fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "First project" }));
   await waitFor(() => expect(drawnProjects()).toEqual(["Second project"]));
   await new Promise((resolve) => setTimeout(resolve, 300));

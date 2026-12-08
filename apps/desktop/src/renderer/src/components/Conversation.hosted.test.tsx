@@ -2,11 +2,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AccountStatus, Project, Run, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
+import { spaceNavigation } from "../lib/space-navigation";
 import { useRouter } from "../lib/router";
 import { runs as runStore } from "../lib/client";
 import { core } from "../lib/rpc";
 import type { ComposerProps } from "./Composer";
 import { Conversation } from "./Conversation";
+import { outbox } from "../lib/outbox";
+
+/** Messages a test left on their way would show in the next one's conversation, which has the same id. */
+const forgetOutgoing = () => outbox.forget(() => true);
 
 const queries = vi.hoisted(() => new Map<string, unknown>());
 const composer = vi.hoisted(() => ({ props: null as ComposerProps | null }));
@@ -90,7 +95,7 @@ const spaces: SpacesStatus = {
 };
 const catalog: SpaceProject[] = [{ key: "project", localProjectId: "project", hostedProjectId: "server-project", name: "project", repo: "sample/project", connected: true }];
 
-async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStatus = pro, status: SpacesStatus = spaces) {
+async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStatus = pro, status: SpacesStatus = spaces, client = new QueryClient()) {
   queries.set("account.status", account);
   queries.set("spaces.status", status);
   queries.set("spaces.projects", catalog);
@@ -98,7 +103,7 @@ async function open(overrides: Partial<ThreadSummary> = {}, account: AccountStat
     { id: RUN, threadId: "cloud", taskId: null, agent: "claude", model: "opus", mode: "act", permissionMode: "trusted", state: "success", startedAt: 1, endedAt: 2 } as unknown as Run,
   ]);
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <Conversation scope={{ kind: "thread", thread: thread(overrides) }} project={project} />
     </QueryClientProvider>,
   );
@@ -113,7 +118,11 @@ beforeEach(() => {
   vi.mocked(core.call).mockReset();
   vi.mocked(core.call).mockImplementation((async (method: string) => (method === "events.page" ? { events: [], fromTurn: 0, live: false } : undefined)) as never);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  forgetOutgoing();
+});
 
 it("offers Fork in a cloud thread only once its server serves it", async () => {
   queries.set("hosted.capabilities", { version: 1, features: {} });
@@ -127,6 +136,34 @@ it("offers Fork in a cloud thread only once its server serves it", async () => {
 
 it("still offers Fork on a thread of this Mac", async () => {
   await open({ owner: undefined });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+});
+
+it("offers Fork while Claude works, and another agent's only once its turn is over", async () => {
+  await open({ owner: undefined, activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex", activity: "running" });
+  expect(composer.props!.commands?.map((command) => command.name)).not.toContain("fork");
+  cleanup();
+  await open({ owner: undefined, agent: "codex" });
+  expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
+});
+
+it("holds Codex's Fork while a message sent from here starts its turn, and offers Claude's", async () => {
+  // The thread reads idle until the agent's process takes the message, while runs.start waits for that.
+  const starting = () => {
+    const client = new QueryClient();
+    void client
+      .getMutationCache()
+      .build(client, { mutationFn: () => new Promise(() => {}) })
+      .execute({ threadId: "cloud", prompt: "Go on" });
+    return client;
+  };
+  await open({ owner: undefined, agent: "codex" }, pro, spaces, starting());
+  expect(composer.props!.commands?.map((command) => command.name)).not.toContain("fork");
+  cleanup();
+  await open({ owner: undefined }, pro, spaces, starting());
   expect(composer.props!.commands?.map((command) => command.name)).toContain("fork");
 });
 
@@ -315,6 +352,38 @@ it("keeps a cloud thread's unsent words and files to the signed-in person and sp
   });
 });
 
+it("keeps a failed send private when another member opens the same cloud thread on this profile", async () => {
+  const membership = (userId: string): SpacesStatus => ({
+    ...spaces,
+    userId,
+    spaces: [...spaces.spaces, { kind: "organization", id: "shared-org", name: "Shared", logo: null, role: "member", memberId: userId + "-member", memberCount: 2 }],
+  });
+  const previous = spaceNavigation.getState().current;
+  spaceNavigation.setState({ current: "shared-org" });
+  try {
+    await open({}, pro, membership("ada"));
+    vi.mocked(core.call).mockImplementation((async (method: string) => {
+      if (method === "runs.start") throw new Error("offline");
+      if (method === "events.page") return { events: [], fromTurn: 0, live: false };
+    }) as never);
+    await act(async () => void (await composer.props!.onSubmit("Ada private words", [], false)));
+    await screen.findByRole("button", { name: "Retry" });
+    cleanup();
+    forgetOutgoing();
+    await open({}, pro, membership("bea"));
+    expect(composer.props!.draftKey).toContain("bea");
+    expect(composer.props!.draftKey).toContain("shared-org");
+    expect(screen.queryByText("Ada private words")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    cleanup();
+    await open({}, pro, membership("ada"));
+    expect(await screen.findByText("Ada private words")).toBeTruthy();
+  } finally {
+    cleanup();
+    spaceNavigation.setState({ current: previous });
+  }
+});
+
 it("says so when the account server can't be reached, rather than showing an empty thread", async () => {
   await open({}, pro, { state: "loading", error: "OpenOrc Cloud can't be reached." });
   expect(composer.props).toBeNull();
@@ -322,7 +391,7 @@ it("says so when the account server can't be reached, rather than showing an emp
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-it("sends a cloud message with files once under one id, again under the same id after a failure, and the next message under a new one", async () => {
+it("sends a cloud message with files once under one id, again under the same id on Retry after a failure, and the next message under a new one", async () => {
   await open();
   const sent: Record<string, unknown>[] = [];
   let failing = true;
@@ -334,10 +403,13 @@ it("sends a cloud message with files once under one id, again under the same id 
     return { id: RUN };
   }) as never);
   const files = ["/hosted/files/f1/notes.txt", "/hosted/files/f2/plan.md"];
-  await act(async () => void (await composer.props!.onSubmit("Read these", files, false).catch(() => undefined)));
+  await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
+  await waitFor(() => expect(screen.getByText("Message not sent")).toBeTruthy());
   failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
   await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
-  await act(async () => void (await composer.props!.onSubmit("Read these", files, false)));
+  await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent.map((params) => params["attachments"])).toEqual([files, files, files]);
   expect(sent[0]!["messageId"]).toMatch(/^[0-9a-f-]{36}$/);
   expect(sent[1]!["messageId"]).toBe(sent[0]!["messageId"]);

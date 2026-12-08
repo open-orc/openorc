@@ -16,7 +16,7 @@
   }
 }
 
-/* A turn: the prompt, 28px, then the agent's head where it has one, receipt, work, reply, change card and end 14px
+/* A turn: the prompt, 42px (room for its copy, fork and rewind with 8px clear), then the agent's head where it has one, receipt, work, reply, change card and end 14px
    apart. The next turn follows 24px later. */
 .work-turn {
   display: flex;
@@ -28,14 +28,14 @@
   margin-top: 0;
 }
 .work-turn > .transcript-block:has(> .journal-prompt):not(:last-child) {
-  margin-bottom: 14px;
+  margin-bottom: 28px;
 }
 .work-turn + .work-turn {
   margin-top: 24px;
 }
-/* A prompt whose answer came as a turn of its own still sits 28px above it. */
+/* A prompt whose answer came as a turn of its own still sits 42px above it. */
 .work-turn:has(> .transcript-block:last-child > .journal-prompt) + .work-turn {
-  margin-top: 28px;
+  margin-top: 42px;
 }
 /* Margins rather than gap, so the work folding away takes its spacing with it. */
 .work-section {
@@ -165,11 +165,30 @@
 .journal-message-actions {
   position: absolute;
   top: 100%;
+  /* A gap under the bubble, kept inside the actions so the pointer stays on the message on its way down. */
+  padding-top: 4px;
   right: 0;
   display: flex;
   align-items: center;
   gap: 2px;
   z-index: 1;
+}
+/* Under a message that did not go, in the flow so nothing covers it: the words in the bad tone, Retry and Edit quieter. */
+.message-not-sent {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  color: var(--bad);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+.message-not-sent button {
+  color: var(--ink-3);
+}
+.message-not-sent button:hover {
+  color: var(--ink);
 }
 .journal-reply-actions {
   display: flex;
@@ -884,8 +903,9 @@ button.system-notice-name:focus-visible {
 }
 
 /* Blocks below the fold skip layout until scrolled to. Only blocks that arrive while a turn runs, after the
-   conversation first filled, come in with the arrival: history loads and remounts never animate. A starting
-   style rather than an animation, so blocks already on screen stay put when a turn starts. */
+   conversation first filled, come in with the arrival, and the person's own message the moment they send it, whether
+   or not a turn runs: history loads and remounts never animate. A starting style rather than an animation, so blocks
+   already on screen stay put when a turn starts. */
 .transcript-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
@@ -894,8 +914,13 @@ button.system-notice-name:focus-visible {
     filter var(--duration-arrive) var(--ease-out),
     translate var(--duration-arrive) var(--ease-out);
 }
+/* A prompt's copy, fork and rewind hang below its box, where skipping its paint would clip them. */
+.transcript-block:has(> .journal-prompt) {
+  content-visibility: visible;
+}
 @starting-style {
-  [data-transcript][data-arrivals] .transcript-block {
+  [data-transcript][data-arrivals] .transcript-block,
+  [data-transcript][data-filled] .transcript-block[data-sending] {
     opacity: 0;
     filter: blur(var(--arrive-blur));
     translate: 0 var(--arrive-rise);

@@ -1,8 +1,9 @@
 import type { Project, RpcMethod, RpcParams, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
 import { WORKSPACE_ID } from "@openorc/protocol";
-import type { RpcQueryOptions } from "@openorc/client";
+import { useThreadStart, type RpcQueryOptions } from "@openorc/client";
 import { useEffect, useSyncExternalStore } from "react";
 import { useRpc, useRpcs } from "./client";
+import { starts } from "./outbox";
 import { core } from "./rpc";
 import { spaceNavigation, useSpaceNavigation } from "./space-navigation";
 import { purgeSpaceAccess } from "./space-access";
@@ -59,15 +60,20 @@ export function useSpaceRpcs<M extends RpcMethod>(method: M, params: readonly Rp
   return results;
 }
 
-/** Direct ID reads keep their wire shape; this window supplies the project's scoped presentation. */
+/**
+ * Direct ID reads keep their wire shape; this window supplies the project's scoped presentation. A thread this window is
+ * starting shows as its start describes it until the Mac holds it; `starting` says so, and why the Mac refused it.
+ */
 export function useSpaceThread(id: string, options?: RpcQueryOptions<"threads.get">) {
   const frozen = useFrozenSpace(useSpaceNavigation((state) => state.current));
   const unavailable = Boolean(useUnavailableThread(id)) || frozen;
   const result = useRpc("threads.get", { id }, { ...options, ...(unavailable && { enabled: false }) });
   const known = useSpaceNavigation((state) => state.inventory.find((space) => space.id === state.current)?.threads.find((thread) => thread.id === id));
+  const start = useThreadStart(starts, id);
+  const starting = result.data ? null : start;
   const awaitingAccess = !unavailable && result.isSuccess && result.data === null && known?.owner?.brain === "hosted";
   const data = result.data && known?.projectId ? { ...result.data, projectId: known.projectId } : result.data;
-  return { ...result, awaitingAccess, knownTitle: frozen ? undefined : known?.title, data: unavailable ? null : data };
+  return { ...result, awaitingAccess, starting, knownTitle: frozen ? undefined : known?.title, data: unavailable ? null : (starting?.thread ?? data) };
 }
 
 export function useUnavailableThread(id: string) {

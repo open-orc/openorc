@@ -32,6 +32,7 @@ import {
 import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { useRpcMutation } from "../lib/client";
 import { cn } from "../lib/cn";
+import { withReturnedWords } from "../lib/conversation-draft";
 import { useComposerFiles } from "./useComposerFiles";
 import { type MentionEntry } from "../lib/composer-mentions";
 import { useComposerFit } from "../lib/composer-fit";
@@ -41,7 +42,7 @@ import { ComposerChoice } from "./ComposerChoice";
 import { ComposerReadOnly } from "./composer-read-only";
 import { ComposerDropZone, useComposerDrop } from "./ComposerDropZone";
 import { ComposerCommitChip } from "./ComposerCommitChip";
-import { ComposerDictation, useComposerDictation, useDictatedSend } from "./ComposerDictation";
+import { ComposerDictation, useComposerDictation, useDictatedPaste, useDictatedSend } from "./ComposerDictation";
 import { ComposerAddMenu, type AddOffers } from "./ComposerAddMenu";
 import { ComposerAsk } from "./ComposerAsk";
 import { ComposerInput, type ComposerLists } from "./ComposerInput";
@@ -268,6 +269,7 @@ export function Composer(props: ComposerProps) {
   const { value, onChange } = props;
   const editor = useRef<ComposerEditorHandle>(null);
   const dictation = useComposerDictation(editor, shell, props.draftKey);
+  useDictatedPaste(dictation, shell, (pasted) => void addFiles(pasted));
   const appendFiles = files.append;
   const quoted = useComposerQuotes(props.draftKey);
   const note = useDraftNote(props.notes, props.draftKey, value, attachments.length + uploading + quoted.quotes.length);
@@ -276,8 +278,7 @@ export function Composer(props: ComposerProps) {
     props.handle,
     () => ({
       append: (text, paths) => {
-        const kept = value.trimEnd();
-        const next = kept ? `${kept}\n${text}` : text;
+        const next = withReturnedWords(value, text);
         editor.current?.write(next, next.length);
         appendFiles(paths);
       },
@@ -388,7 +389,7 @@ export function Composer(props: ComposerProps) {
             onFiles={addFiles}
             onReady={props.readOnlyReason || note.isNote ? undefined : readyForMessages(props.onReady, Boolean(props.notes))}
             draftKey={props.draftKey}
-            disabled={Boolean(props.busy || submitting || dictation.phase)}
+            disabled={Boolean(props.busy || dictation.phase)}
             placeholder={dictation.phase ? "Listening…" : props.placeholder}
             autoFocus={props.autoFocus}
             fileSearch={props.fileSearch}

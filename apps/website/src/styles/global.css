@@ -46,8 +46,18 @@
   --selection: #17171724;
   --scrollbar: #1717172e;
   --hairline: 1px;
+  /* A sheet, the fill of a control that rests on it, and its hairline: the colour, and how strong it is at the top, a
+     little way down, and below. */
+  --sheet: var(--surface);
+  --well: rgb(2 2 2 / 0.04);
+  --well-hover: rgb(2 2 2 / 0.07);
+  --edge: 20 20 20;
+  --edge-top: 0.07;
+  --edge-mid: 0.07;
+  --edge-low: 0.07;
 
   --gutter: 32px;
+  --header-height: 64px;
   --radius-tile: 16px;
   --radius-card: 14px;
   --radius-row: 10px;
@@ -78,27 +88,38 @@
   scrollbar-color: var(--scrollbar) var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-/* Planes and controls step up from the dark ground. */
+/* The app's dark: a near-black ground and charcoal pieces that step up from it. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #050505;
-  --surface: #101010;
-  --paper: #191919;
-  --tint: #191919;
-  --tint-strong: #222222;
-  --rule: #181818;
-  --rule-strong: #2b2b2b;
+  --bg: #060606;
+  --surface: #141414;
+  --paper: #1b1b1b;
+  --tint: #1b1b1b;
+  --tint-strong: #282828;
+  --rule: #202020;
+  --rule-strong: #323232;
   --text: #ededeb;
   --text-2: #b9b9b6;
-  --muted: #b9b9b6;
-  --faint: #8f8f8c;
+  --muted: #a8a8a8;
+  --faint: #8e8e8b;
   --ok: #58b98a;
   --bad: #d98a7e;
   --ink-button: #ffffff;
   --ink-button-hover: #e6e6e6;
-  --on-ink: #050505;
+  --on-ink: #060606;
   --selection: #2c2c2c;
   --scrollbar: #ffffff2e;
+  /* Smoked glass: a sheet is solid, a window's panes lay a darker coat on it, and its controls are wells with a lit
+     edge. */
+  --sheet: #080808;
+  --coat: rgb(3 3 3 / 0.3);
+  --well: rgb(255 255 255 / 0.065);
+  --well-hover: rgb(255 255 255 / 0.11);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.12), inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
+  --edge: 255 255 255;
+  --edge-top: 0.2;
+  --edge-mid: 0.08;
+  --edge-low: 0.05;
 }
 @media (min-resolution: 2dppx) {
   :root {
@@ -212,21 +233,24 @@ h3 {
 
 /*
  * Header: three zones. The mark and pill links with a fill on the current page; the search at the center; then sound,
- * theme, GitHub and the one ink pill.
+ * theme, GitHub and the one ink pill. It has no container: its row lies on the page's own ground, and the page fades
+ * into that ground as it passes beneath, whole to 12px under the row's controls and gone over the next 16.
  */
 .site-header {
-  --header-height: 64px;
   position: sticky;
   top: 0;
   z-index: 50;
   min-height: var(--header-height);
-  background: color-mix(in srgb, var(--bg) 84%, transparent);
-  -webkit-backdrop-filter: saturate(1.4) blur(16px);
-  backdrop-filter: saturate(1.4) blur(16px);
-  transition: background-color var(--duration-leave) ease;
 }
-.site-header[data-at-top] {
+.site-header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: calc(var(--header-height) / 2 + 46px);
   background: var(--bg);
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  pointer-events: none;
 }
 .nav {
   display: flex;
@@ -270,11 +294,15 @@ h3 {
     color var(--duration-leave) ease;
 }
 .nav-links a:hover {
-  background: var(--tint);
+  background: var(--well-hover);
   color: var(--text);
 }
 .nav-links a[aria-current="page"] {
-  background: var(--tint);
+  background: var(--well);
+  color: var(--text);
+}
+/* On the home page, the link of the part of the page in front (scripts/nav-front.ts). */
+.nav-links a[data-front] {
   color: var(--text);
 }
 .nav-actions {
@@ -486,8 +514,6 @@ h3 {
     --type-title: 1.125rem;
     --type-lead: 1rem;
     --section-space: 4.5rem;
-  }
-  .site-header {
     --header-height: 56px;
   }
   .nav {
@@ -548,14 +574,33 @@ h3 {
   border-radius: var(--radius-tile);
   background: var(--surface);
 }
+/* Every sheet has one edge: a hairline all round, brightest along the top. In the dark a window that fills its tile is
+   as black as the page, so the edge is what shows where it ends. */
+.home-page .closing::after,
+:root[data-theme="dark"] .home-page :is(.preview-window, .demo-stage, .showcase-card, .setup-card, .release-card)::after,
+:root[data-theme="dark"] .docs-stage:has(.hs-mock-worktree)::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  padding: var(--hairline, 0.5px);
+  border-radius: inherit;
+  background: linear-gradient(rgb(var(--edge) / var(--edge-top)), rgb(var(--edge) / var(--edge-mid)) 28%, rgb(var(--edge) / var(--edge-low)));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
 .mock-window,
 .demo-window {
   position: relative;
   overflow: hidden;
   container-type: inline-size;
-}
-.demo-window {
-  aspect-ratio: 1512 / 945;
 }
 
 /* Switchers: a fill track at natural width, with a raised knob that slides to the choice (scripts/segmented.ts). */

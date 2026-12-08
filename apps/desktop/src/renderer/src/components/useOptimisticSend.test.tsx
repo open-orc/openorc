@@ -1,116 +1,133 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { emptyRun, type Block, type OutgoingMessage, type RunTranscript, type SubmitRequest } from "@openorc/client";
-
-const { restored } = vi.hoisted(() => ({ restored: [] as unknown[] }));
-vi.mock("../lib/composer-attachments", () => ({
-  draftAttachments: (_key: string, paths: string[]) => paths.map((path) => ({ path, url: null, name: path })),
-  restoreDraftAttachments: (_key: string, files: unknown[]) => restored.push(...files),
-}));
-
+import type { OutgoingMessage, SubmitPlan, SubmitRequest } from "@openorc/client";
+import type { HostedFileScope } from "@openorc/protocol";
+import { useConversationDraft } from "../lib/conversation-draft";
+import { readDraft, writeDraft } from "../lib/drafts";
+import { outbox } from "../lib/outbox";
+import { useTaskComposerDraft } from "../lib/task-composer-draft";
+import { hostedConversationDraftKey, preparedTaskDraft, stageStoredTask } from "../lib/task-thread-storage";
+import { onlineReference, onlineTask } from "../lib/test-fixtures/online-task";
 import { useOptimisticSend } from "./useOptimisticSend";
 
-afterEach(() => {
-  cleanup();
-  restored.length = 0;
-});
+vi.mock("../lib/organization-content-gate", () => ({ organizationContentGate: { capture: () => ({ current: () => true }) } }));
+vi.mock("../lib/client", () => ({ useRpcMutation: () => ({ mutate: vi.fn(), error: null }) }));
 
-const request: Omit<SubmitRequest, "now"> = {
-  target: { kind: "thread", threadId: "home" },
+const idle: Omit<SubmitRequest, "now"> = {
+  target: { kind: "thread", threadId: "thread" },
   working: false,
-  live: true,
-  activeRun: { id: "run-1", agent: "codex", mode: "act", permissionMode: "autonomous" },
-  agentsUsed: ["codex"],
-  choice: { agent: "codex", model: "fixture", effort: null, fastMode: false },
+  live: false,
+  activeRun: undefined,
+  agentsUsed: [],
+  choice: { agent: "codex", model: "model-one", effort: null },
   mode: "act",
-  permission: "autonomous",
+  permission: "review",
   permissionReady: true,
   compacting: false,
   waitForSave: async () => undefined,
 };
+const working = { ...idle, working: true };
 
-function deferred() {
-  let resolve!: (kind: "continue") => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<"continue">((yes, no) => ((resolve = yes), (reject = no)));
-  return { promise, resolve, reject };
+type Call = { request: SubmitRequest; message: OutgoingMessage; reject(error: Error): void };
+function sends() {
+  const calls: Call[] = [];
+  const submit = (request: SubmitRequest, message: OutgoingMessage) => new Promise<SubmitPlan["kind"]>((_resolve, reject) => calls.push({ request, message, reject }));
+  return { calls, submitter: { submit, status: async () => false } };
 }
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
-function setup(calls: { request: SubmitRequest; message: OutgoingMessage; reply: ReturnType<typeof deferred> }[]) {
-  const submitter = {
-    pending: false,
-    submit: (sent: SubmitRequest, message: OutgoingMessage) => {
-      const reply = deferred();
-      calls.push({ request: sent, message, reply });
-      return reply.promise;
-    },
+it("gives a queued message the queue refused back to the composer while it shows", async () => {
+  const { calls, submitter } = sends();
+  const hook = renderHook(() => useOptimisticSend({ submitter, request: working, run: null, draftKey: "conversation.thread" }));
+  act(() => hook.result.current.send({ ...working, now: false }, { text: "keep these words", attachments: ["/a/shot.png"] }));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.reject(new Error("Queue is full")));
+  expect(readDraft("conversation.thread", { text: "untouched" }).text).toBe("keep these words");
+});
+
+it.each([
+  { files: "this Mac's", hostedFiles: undefined, kept: () => readDraft("conversation.thread.attachments", { attachments: [] as { path: string }[] }).attachments.map((file) => file.path) },
+  { files: "a cloud draft's", hostedFiles: null, kept: () => readDraft("conversation.thread.attachments.returned", { paths: [] as string[] }).paths },
+])("keeps a queued message refused after its composer closed in the saved draft, after what was typed since, with $files files", async ({ hostedFiles, kept }) => {
+  const { calls, submitter } = sends();
+  const hook = renderHook(() => useOptimisticSend({ submitter, request: working, run: null, draftKey: "conversation.thread", hostedFiles }));
+  act(() => hook.result.current.send({ ...working, now: false }, { text: "keep these words", attachments: ["/a/shot.png"] }));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  // The person typed on and opened another thread: the composer is gone when the queue refuses the message.
+  writeDraft("conversation.thread", { text: "typed since" });
+  hook.unmount();
+  await act(async () => calls[0]!.reject(new Error("Queue is full")));
+  expect(readDraft("conversation.thread", { text: "" }).text).toBe("typed since\nkeep these words");
+  expect(kept()).toEqual(["/a/shot.png"]);
+  expect(outbox.read("conversation.thread")).toEqual([]);
+});
+
+it("puts the prepared task back with a task's message that did not go and is edited, so sending it again is the same task send", async () => {
+  const threadId = "carrying-thread";
+  const scope: HostedFileScope = {
+    apiOrigin: "https://example.com",
+    accountId: onlineReference.accountId,
+    spaceId: onlineReference.spaceId,
+    destination: { kind: "hosted", projectId: onlineReference.projectId, threadId },
   };
-  const restore = vi.fn();
-  const hook = renderHook(({ run, current }: { run: RunTranscript | null; current: typeof request }) => useOptimisticSend({ submitter, request: current, run, attachmentsKey: "draft", restore }), {
-    initialProps: { run: null as RunTranscript | null, current: request },
+  const key = hostedConversationDraftKey(scope, threadId);
+  stageStoredTask(scope, onlineReference, { accessRevision: 1, task: onlineTask(), threadId, created: true, draft: "Task prompt" });
+  const { calls, submitter } = sends();
+  const hook = renderHook(() => {
+    const draft = useConversationDraft({ draftKey: key, threadId: null, initialText: "" });
+    const task = useTaskComposerDraft({ scope, threadId, draftKey: key, prompt: draft.prompt, setPrompt: draft.setPrompt });
+    const optimistic = useOptimisticSend({ submitter, request: { ...idle, task: task.task }, run: null, draftKey: key, hostedFiles: scope, task });
+    return { draft, task, optimistic };
   });
-  return { hook, restore };
-}
+  const prepared = hook.result.current.task.task!;
+  expect(hook.result.current.draft.prompt).toBe("Task prompt");
 
-const recorded = (id: string, text: string): RunTranscript => {
-  const run = emptyRun("run-1");
-  const block: Block = { id, kind: "message", role: "user", text, streaming: false, at: 1 };
-  return { ...run, blocks: [block], blockIndex: new Map([[id, 0]]) };
-};
-
-it("shows a message as sent at once, under the id the core records it with, and lets the recorded copy take its place", async () => {
-  const calls: Parameters<typeof setup>[0] = [];
-  const { hook } = setup(calls);
-  await act(() => hook.result.current.send({ ...request, now: true }, { text: "hey", attachments: [] }));
-  const echo = hook.result.current.run!.blocks.at(-1)!;
-  expect(echo).toMatchObject({ role: "user", text: "hey", pending: true });
-  await vi.waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]!.message.messageId).toBe(echo.id);
-
-  hook.rerender({ run: recorded(echo.id, "hey"), current: request });
-  expect(hook.result.current.run!.blocks.map((block) => block.id)).toEqual([echo.id]);
-  expect(hook.result.current.run!.blocks[0]).not.toHaveProperty("pending");
-});
-
-it("gives a failed send back to the composer, words and files", async () => {
-  const calls: Parameters<typeof setup>[0] = [];
-  const { hook, restore } = setup(calls);
-  await act(() => hook.result.current.send({ ...request, now: true }, { text: "see this", attachments: ["/tmp/shot.png"] }));
-  await vi.waitFor(() => expect(calls).toHaveLength(1));
-  await act(async () => calls[0]!.reply.reject(new Error("offline")));
-  expect(restore).toHaveBeenCalledWith("see this");
-  expect(restored).toEqual([{ path: "/tmp/shot.png", url: null, name: "/tmp/shot.png" }]);
-  expect(hook.result.current.run).toBeNull();
-});
-
-it("sends a second quick message only after the first took hold, planned on what the conversation then shows", async () => {
-  const calls: Parameters<typeof setup>[0] = [];
-  const { hook } = setup(calls);
-  await act(() => hook.result.current.send({ ...request, now: true }, { text: "one", attachments: [] }));
-  await act(() => hook.result.current.send({ ...request, now: true }, { text: "two", attachments: [] }));
-  expect(hook.result.current.run!.blocks.map((block) => block.kind === "message" && block.text)).toEqual(["one", "two"]);
-  await vi.waitFor(() => expect(calls).toHaveLength(1));
-
-  await act(async () => calls[0]!.reply.resolve("continue"));
-  hook.rerender({ run: null, current: { ...request, working: true } });
-  await vi.waitFor(() => expect(calls).toHaveLength(2));
-  expect(calls[1]!.request.working).toBe(true);
-  expect(calls[1]!.message.text).toBe("two");
-});
-
-it("awaits a message that names its own request id, shows no copy of it, and leaves its files to the composer when it fails", async () => {
-  const calls: Parameters<typeof setup>[0] = [];
-  const { hook, restore } = setup(calls);
-  let failed: unknown = null;
-  const sending = hook.result.current.send({ ...request, now: true }, { text: "read these", attachments: ["/hosted/files/f1/notes.txt"], requestId: "exact" }).catch((error: unknown) => {
-    failed = error;
+  // As the conversation sends it: the message shows at once and the draft gives up its task.
+  act(() => {
+    hook.result.current.optimistic.send({ ...idle, task: prepared, now: false }, { text: "Task prompt", attachments: [] });
+    hook.result.current.task.accepted("Task prompt");
   });
+  expect(preparedTaskDraft(key)).toBeNull();
+  expect(hook.result.current.task.task).toBeUndefined();
   await vi.waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]!.message).toEqual({ text: "read these", attachments: ["/hosted/files/f1/notes.txt"], requestId: "exact" });
-  expect(hook.result.current.run).toBeNull();
-  await act(async () => calls[0]!.reply.reject(new Error("Your OpenOrc session changed. Try again.")));
-  await sending;
-  expect(failed).toEqual(new Error("Your OpenOrc session changed. Try again."));
-  expect(restore).not.toHaveBeenCalled();
-  expect(restored).toEqual([]);
+  expect(JSON.parse(calls[0]!.request.sender!)).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), scope.accountId, scope.spaceId]);
+  expect(calls[0]!.request.task).toEqual(prepared);
+  await act(async () => calls[0]!.reject(new Error("offline")));
+
+  act(() => outbox.edit(key, prepared.requestId));
+  expect(hook.result.current.draft.prompt).toBe("Task prompt");
+  expect(hook.result.current.task.task).toEqual(prepared);
+  expect(outbox.read(key)).toEqual([]);
+});
+
+it.each(["conversation.quota", "conversation.quota.attachments"])("retains the entire recovery row when Edit cannot write %s, then restores it once", async (blocked) => {
+  const key = "conversation.quota";
+  const text = "x".repeat(4631);
+  const { calls, submitter } = sends();
+  const hook = renderHook(() => useOptimisticSend({ submitter, request: idle, run: null, draftKey: key }));
+  act(() => hook.result.current.send({ ...idle, now: false }, { text, attachments: ["/a/file"] }));
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.reject(new Error("offline")));
+  const original = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+    if (name === `openorc.draft.${blocked}`) throw new DOMException("Quota exceeded", "QuotaExceededError");
+    original.call(this, name, value);
+  });
+  const id = outbox.read(key)[0]!.id;
+  try {
+    act(() => outbox.edit(key, id));
+    expect(outbox.read(key)[0]?.error).toMatch(/saved/);
+    expect(readDraft(key, { text: "" }).text).toBe("");
+    outbox.forget((scope) => scope === key);
+    expect(outbox.read(key)[0]?.draft).toEqual({ text, attachments: ["/a/file"] });
+  } finally {
+    full.mockRestore();
+  }
+  act(() => outbox.edit(key, id));
+  expect(outbox.read(key)).toEqual([]);
+  expect(readDraft(key, { text: "" }).text).toBe(text);
+  expect(readDraft(key + ".attachments", { attachments: [] }).attachments).toMatchObject([{ path: "/a/file" }]);
 });

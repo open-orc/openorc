@@ -1,4 +1,4 @@
-import { BookText, Brain, CircleUser, Cloud, Laptop, Link2, MessageSquare, Plug, Signal, SlidersHorizontal, Smartphone, SunMoon, Tablet } from "../components/icons";
+import { BookText, Brain, CircleUser, Cloud, Laptop, Link2, MessageSquare, Monitor, Plug, Signal, SlidersHorizontal, Smartphone, SunMoon, Tablet } from "../components/icons";
 import { useRpc } from "./client";
 import { SETTINGS_SECTIONS, type Route, type SettingsSection } from "./router";
 
@@ -13,6 +13,7 @@ const presentation: Record<SettingsSection, { label: string; description?: strin
   skills: { label: "Skills", Icon: BookText },
   connectors: { label: "Connectors", description: "The tools and services your agents reach.", Icon: Plug },
   devices: { label: "Devices", description: "Simulators and emulators for you and your agents.", Icon: Tablet },
+  computer: { label: "Computer use", description: "Your agents, working in the apps on this computer.", Icon: Monitor },
   appearance: { label: "Appearance", description: "Your workspace, in your own colors.", Icon: SunMoon },
   general: { label: "General", description: "Everyday preferences for the way you work.", Icon: SlidersHorizontal },
   memory: { label: "Memory & models", description: "What OpenOrc remembers, and which models help.", Icon: Brain },

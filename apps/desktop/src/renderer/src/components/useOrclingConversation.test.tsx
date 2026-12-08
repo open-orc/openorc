@@ -36,7 +36,13 @@ function Harness() {
           <li key={entry.key}>{entry.name}</li>
         ))}
       </ul>
-      <button type="button" onClick={() => void orclings.ask("@Bo what do you think?", []).then(setAsked)}>
+      <button
+        type="button"
+        onClick={() => {
+          const to = orclings.route({ text: "@Bo what do you think?", attachments: [], messageId: "user-1" });
+          void (to ? to({ text: "@Bo what do you think?", attachments: [], messageId: "user-1" }).then(() => setAsked(true)) : setAsked(false));
+        }}
+      >
         Send to Bo
       </button>
       {asked === undefined ? null : <output>{asked ? "Bo was asked" : "Sent as a message"}</output>}
@@ -93,7 +99,7 @@ it("asks an Orcling named with @, whatever its account", async () => {
   await waitFor(() => expect(askable()).toEqual(["Pip", "Bo"]));
   fireEvent.click(screen.getByRole("button", { name: "Send to Bo" }));
   expect((await screen.findByRole("status")).textContent).toBe("Bo was asked");
-  expect(calls("orclings.ask")).toEqual([{ id: "bo", threadId: "thread", prompt: "@Bo what do you think?", attachments: [] }]);
+  expect(calls("orclings.ask")).toEqual([{ id: "bo", threadId: "thread", prompt: "@Bo what do you think?", attachments: [], messageId: "user-1" }]);
 });
 
 it("sends a message naming an Orcling on another account as an ordinary one while accounts are kept separate", async () => {

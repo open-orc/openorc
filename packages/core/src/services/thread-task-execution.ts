@@ -53,12 +53,16 @@ interface TaskThreadContext {
   delete(id: string): Promise<void>;
   handoffBrief(thread: Thread, own: Run[]): string;
   rejectRetiredThread(id: string | null): void;
+  /** Resolves once no rewind, undo or redo is changing the conversation. */
+  rewindSettled(id: string): Promise<void>;
 }
 
 /** Owns task assignment, start identity, workspace preparation, and return reports. */
 export class ThreadTaskExecution {
   private readonly startingTaskThreads = new Map<string, { key: string; promise: Promise<Run> }>();
   private readonly startingTasks = new Map<string, { location: WorkspaceMode; promise: Promise<Task> }>();
+  /** Each thread's last task report on its way to it, which the next one waits for. */
+  private readonly reporting = new Map<string, Promise<void>>();
 
   constructor(
     private readonly db: Db,
@@ -615,8 +619,23 @@ export class ThreadTaskExecution {
    * plan mode the result waits in the thread for the user.
    */
   async onTaskRunFinished(run: Run, task: Task): Promise<void> {
-    if (!task.threadId) return;
-    const thread = threads.get(this.db, task.threadId);
+    const threadId = task.threadId;
+    if (!threadId) return;
+    // One at a time, so a report that comes in while the one before starts Claude goes into that run, not a second start.
+    const report = (this.reporting.get(threadId) ?? Promise.resolve()).then(() => this.reportToThread(threadId, run, task));
+    const reported = report.catch(() => undefined);
+    this.reporting.set(threadId, reported);
+    try {
+      await report;
+    } finally {
+      if (this.reporting.get(threadId) === reported) this.reporting.delete(threadId);
+    }
+  }
+
+  private async reportToThread(threadId: string, run: Run, task: Task): Promise<void> {
+    // A rewind under way would fail on the report's notice and refuse the report, so both wait until it is done.
+    await this.context.rewindSettled(threadId);
+    const thread = threads.get(this.db, threadId);
     if (!thread) return;
     threads.touch(this.db, thread.id);
     this.invalidate(["threads", `thread:${thread.id}`, "tasks"]);

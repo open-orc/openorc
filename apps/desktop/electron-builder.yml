@@ -50,6 +50,8 @@ asarUnpack:
   # Dictation's speech library is loaded by path through its FFI binding; both are native code.
   - node_modules/@transcribe-cpp/**
   - node_modules/@koromix/**
+  # Computer use's engine is a program started by its path, and a program cannot be run from inside the archive.
+  - node_modules/agent-desktop/bin/**
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools

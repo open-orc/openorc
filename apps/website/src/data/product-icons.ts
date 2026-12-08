@@ -96,7 +96,6 @@ export const productIcons = {
   panelRight: '<rect x="3" y="4.5" width="18" height="15" rx="3.5"></rect><path d="M16 9v6"></path>',
   panelRightClose: '<rect x="3" y="4.5" width="18" height="15" rx="3.5"></rect><path d="M15.5 4.5v15 M8 9.5l2.5 2.5L8 14.5"></path>',
   pause: '<path d="M8 5v14 M16 5v14"></path>',
-  penSquare: '<path d="M12 4H7.5A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5V12 M17.9 3.6a1.77 1.77 0 0 1 2.5 2.5L12.5 14 9 15l1-3.5Z"></path>',
   pencil: '<path d="M16.2 4.6a2.26 2.26 0 0 1 3.2 3.2L8.5 18.7 4 20l1.3-4.5Z"></path>',
   people:
     '<circle cx="9" cy="8.5" r="3.25"></circle><path d="M3.5 19c.6-3 2.8-4.75 5.5-4.75s4.9 1.75 5.5 4.75"></path><path d="M15.25 5.6a3.25 3.25 0 0 1 0 5.8"></path><path d="M17 14.6c1.9.6 3.15 2.1 3.5 4.4"></path>',
@@ -107,6 +106,7 @@ export const productIcons = {
   plug: '<path d="M9 3v4.5 M15 3v4.5 M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0z M12 16.5V21"></path>',
   plus: '<path d="M12 4.5v15 M4.5 12h15"></path>',
   power: '<path d="M12 3v8 M7.4 6.2a7.5 7.5 0 1 0 9.2 0"></path>',
+  pulse: '<path d="M3 12h4l2.5-6.5 4.5 13 2.5-6.5H21"></path>',
   queue: '<rect x="4" y="11" width="16" height="9" rx="2.5"></rect><path d="M7 7.5h10 M10 4h4"></path>',
   quote: '<path d="M4 7h6v7H5c0 3 1 4 3 5 M14 7h6v7h-5c0 3 1 4 3 5"></path>',
   refreshCw: '<path d="M3.5 10A8.5 8.5 0 0 1 18 6l2.5 3 M20.5 3v6h-6 M20.5 14A8.5 8.5 0 0 1 6 18l-2.5-3 M3.5 21v-6h6"></path>',

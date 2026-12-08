@@ -4,6 +4,7 @@ import type { Db } from "./database.js";
 import { FragmentTracker, factsOf } from "./fragments.js";
 import { redactValue } from "./redact.js";
 import { messages } from "./search.js";
+import { shownIn, type RunView } from "./fork-views.js";
 
 export interface LedgerOptions {
   /** How long to wait before flushing a partial batch. */
@@ -155,21 +156,26 @@ export interface ListEventsOptions {
   kinds?: readonly AgentEvent["type"][];
   /** When `limit` cuts the run short, keep its newest events instead of its first. They still come back oldest first. */
   newest?: boolean;
+  /** Events a rewind took out of the conversation too: the run's whole history, not only what the conversation shows. */
+  includeRewound?: boolean;
+  /** A fork's view of its parent's run: the run as it was when the fork was made, rather than as its own thread shows it now. */
+  view?: RunView | null;
 }
 
-/** Read events back as AgentEvents, re-inflating artifact payloads. */
+/** Read events back as AgentEvents, re-inflating artifact payloads. What a rewind took out of the conversation is left out unless asked for. */
 export function listEvents(db: Db, runId: string, options: ListEventsOptions = {}): AgentEvent[] {
   const afterSeq = options.afterSeq ?? 0;
   const limit = options.limit ?? 5000;
   const kinds = eventKindFilter(options);
+  const shown = options.includeRewound ? { sql: "1", params: [] } : shownIn(options.view ?? null);
   const rows = db
     .stmt(
       `SELECT e.id, e.run_id, e.seq, e.ts, e.kind, COALESCE(a.content, e.payload) AS payload
        FROM events e LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
-       WHERE e.run_id = ? AND e.seq > ? ${kinds}
+       WHERE e.run_id = ? AND e.seq > ? ${kinds} AND ${shown.sql}
        ORDER BY e.seq ${options.newest ? "DESC" : ""} LIMIT ?`,
     )
-    .all(runId, afterSeq, ...(options.kinds ?? []), limit) as unknown as EventRow[];
+    .all(runId, afterSeq, ...(options.kinds ?? []), ...shown.params, limit) as unknown as EventRow[];
   if (options.newest) rows.reverse();
   const out: AgentEvent[] = [];
   for (const r of rows) {
@@ -242,4 +248,37 @@ function eventKindFilter(options: ListEventsOptions): string {
   if (options.kinds) return `AND e.kind IN (${options.kinds.map(() => "?").join(", ")})`;
   if (options.includeRaw) return "";
   return "AND e.kind <> 'raw'";
+}
+
+/** One event that may say a thread's agent made a file, with only the fields that say so. */
+export interface FileCreationRow {
+  ts: number;
+  kind: string;
+  /** A `file.changed` event's file and what happened to it. */
+  path: string | null;
+  change: string | null;
+  /** What a write tool said when it finished. */
+  output: string | null;
+  /** The file of an image the agent generated. */
+  imagePath: string | null;
+}
+
+/**
+ * The events of a thread's runs that can name a file its agent created, newest first: a file an agent reported
+ * changing, what `writeTool` said on finishing, and an image an agent generated. Deciding which of them did make a
+ * file is the reader's.
+ */
+export function fileCreationRows(db: Db, threadId: string, writeTool: string, limit: number): FileCreationRow[] {
+  const body = "COALESCE(a.content, e.payload)";
+  return db
+    .stmt(
+      `SELECT e.ts AS ts, e.kind AS kind, json_extract(${body}, '$.path') AS path, json_extract(${body}, '$.kind') AS change,
+        substr(json_extract(${body}, '$.output'), 1, 2000) AS output, json_extract(${body}, '$.imagePath') AS imagePath
+       FROM runs r JOIN events e ON e.run_id = r.id
+       LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+       WHERE r.thread_id = ? AND (e.kind = 'file.changed' OR (e.kind = 'tool.completed' AND e.tool_name = ?)
+         OR (e.kind = 'activity.updated' AND e.payload LIKE '%"imagePath"%'))
+       ORDER BY e.ts DESC LIMIT ?`,
+    )
+    .all(threadId, writeTool, limit) as unknown as FileCreationRow[];
 }
