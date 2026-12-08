@@ -99,7 +99,7 @@ describe("commands left running in the background", () => {
     expect(core.threads.get(thread.id)?.queued).toHaveLength(1);
     handle.emit("event", { type: "turn.completed", runId: run.id, ts: Date.now(), turnId: "first", status: "success", durationMs: 0 });
     // The server runs on, but the turn is over: the queued message goes out on the same session.
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("More changes", []));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("More changes", [], expect.any(String)));
     expect(core.threads.get(thread.id)).toMatchObject({ queued: [], backgroundCommands: [server] });
 
     await core.handle({ type: "rpc", id: 1, method: "threads.stopCommand", params: { id: thread.id, commandId: "b1" } });
@@ -147,7 +147,7 @@ describe("work left running after the turn", () => {
       handle.emit("event", { type: "background.updated", runId: run.id, ts: Date.now(), running: 1 });
       core.threads.queue(thread.id, "Also check the sidebar");
       turnEnds("first");
-      await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Also check the sidebar", []));
+      await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Also check the sidebar", [], expect.any(String)));
       expect(core.threads.get(thread.id)).toMatchObject({ queued: [], activity: "running" });
 
       turnEnds("second");
@@ -219,7 +219,7 @@ describe("compaction and delivery recovery", () => {
       finish();
       await Promise.all([first, second, delivery]);
       expect(events.mock.calls.flat().filter((e) => e.type === "message.completed" && e.role === "system")).toHaveLength(1);
-      expect(send).toHaveBeenCalledWith("After compaction", ["/tmp/image.png"]);
+      expect(send).toHaveBeenCalledWith("After compaction", ["/tmp/image.png"], expect.any(String));
       expect(core.runs.threadActivity(thread.id)).toBe("running");
     } finally {
       events.mockRestore();
@@ -241,6 +241,43 @@ describe("compaction and delivery recovery", () => {
     }
   });
 
+  it("joins an interrupted Retry across send, start and queue and replays its acceptance", async () => {
+    let accept!: () => void;
+    const accepted = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => accepted);
+    const { run, thread } = await idleSession({ compact: async () => {}, send });
+    const id = "user-stable";
+    const params = { runId: run.id, text: "Retry after reload", messageId: id };
+    const retry = () => core.handle({ type: "rpc", id: 1, method: "runs.send", params });
+    const start = () =>
+      core.handle({ type: "rpc", id: 2, method: "runs.start", params: { threadId: thread.id, prompt: params.text, messageId: id, agent: "codex", mode: "act", permissionMode: "trusted" } });
+    const queue = () => core.handle({ type: "rpc", id: 3, method: "threads.queue", params: { id: thread.id, text: params.text, requestKey: id } });
+    expect(await retry()).toMatchObject({ type: "rpc.error", message: "offline" });
+    const known = () => core.handle({ type: "rpc", id: 4, method: "runs.delivery", params: { threadId: thread.id, messageId: id } });
+    expect(await known()).toMatchObject({ type: "rpc.result", result: false });
+    const inFlight = retry();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const response = known();
+    const heard = vi.fn();
+    void response.then(heard);
+    const joined = [retry(), start(), queue()];
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(heard).not.toHaveBeenCalled();
+    accept();
+    for (const reply of await Promise.all([inFlight, ...joined, retry()])) expect(reply.type).toBe("rpc.result");
+    expect(await response).toMatchObject({ type: "rpc.result", result: true });
+    expect(await start()).toMatchObject({ type: "rpc.result", result: { id: run.id } });
+    expect(await queue()).toMatchObject({ type: "rpc.result", result: [] });
+    expect(send).toHaveBeenCalledTimes(2);
+    core.ledger.flush();
+    expect(listEvents(core.db, run.id, { kinds: ["message.completed"] }).filter((e) => e.type === "message.completed" && e.messageId === id)).toHaveLength(1);
+  });
+
   it("drains a message queued during manual compaction when maintenance finishes", async () => {
     let finish!: () => void;
     const compact = () =>
@@ -250,11 +287,13 @@ describe("compaction and delivery recovery", () => {
     const send = vi.fn(async () => {});
     const { thread } = await idleSession({ compact, send });
     const pending = core.threads.compact(thread.id);
-    core.threads.queue(thread.id, "Queued while compacting");
+    core.threads.queue(thread.id, "Queued while compacting", [], "user-before-reload");
+    expect(core.threads.get(thread.id)?.queued[0]?.requestKey).toBe("user-before-reload");
+    expect(await core.handle({ type: "rpc", id: 5, method: "runs.delivery", params: { threadId: thread.id, messageId: "user-before-reload" } })).toMatchObject({ result: true });
     expect(send).not.toHaveBeenCalled();
     finish();
     await pending;
-    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Queued while compacting", []));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("Queued while compacting", [], "user-before-reload"));
     await vi.waitFor(() => expect(core.threads.get(thread.id)?.queued).toHaveLength(0));
   });
 });
@@ -1148,7 +1187,7 @@ describe("thread lifecycle", () => {
     expect(core.threads.get(t.id)?.queued.map((m) => m.id)).toEqual([second.messageId, third.messageId]);
     await expect(core.threads.sendQueued(t.id, first.messageId)).rejects.toThrow(/gone/);
     await core.threads.sendQueued(t.id, third.messageId);
-    expect(send.mock.calls.map((args) => args[1])).toEqual(["First", "Third"]);
+    expect(send.mock.calls.map((args) => args[2]?.messageId)).toEqual(["first", "third"]);
     core.threads.unqueue(t.id, second.messageId);
     expect(core.threads.get(t.id)?.queued).toEqual([]);
     expect(core.db.stmt("SELECT state FROM thread_queue WHERE id = ?").get(second.messageId)).toEqual({ state: "cancelled" });

@@ -55,13 +55,12 @@ function useSkillsSending(agent: string) {
  * where the thread will be, and the landing again if it fails. A start on this Mac opens its thread at once, so it shows
  * none.
  */
-export function useCloudStart(): { start: CloudStart | null; run: <T>(cloud: boolean, message: Omit<CloudStart, "at">, starting: Promise<T>) => Promise<T> } {
+export function useCloudStart(): { start: CloudStart | null; run: <T>(message: Omit<CloudStart, "at">, starting: Promise<T>) => Promise<T> } {
   const [start, setStart] = useState<CloudStart | null>(null);
   const mounted = useMounted();
   return {
     start,
-    run: (cloud, message, starting) => {
-      if (!cloud) return starting;
+    run: (message, starting) => {
       setStart({ ...message, at: Date.now() });
       return starting.finally(() => {
         if (mounted.current) setStart(null);

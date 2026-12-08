@@ -25,6 +25,14 @@
   box-shadow: var(--raised-shadow);
   outline: none;
 }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  @supports (backdrop-filter: blur(1px)) {
+    :where(:root[data-palette="openorc"][data-theme="dark"]) :is(.menu-popup, .floating-popover, .project-picker-popup) {
+      background-color: color-mix(in srgb, var(--float-fill) 88%, transparent);
+      backdrop-filter: blur(20px) saturate(1.1);
+    }
+  }
+}
 /* A layer that lands across the tile and a plane (a composer picker over the conversation) has
    no fill step away from both, so a hairline ring draws its edge. */
 [data-ground][data-straddles] {

@@ -210,6 +210,7 @@ export const remoteGuards: { [M in RemoteMethod]: Guard<M> } = {
   "threads.get": allow,
   "threads.messages": allow,
   "threads.lastMessage": allow,
+  "runs.delivery": allow,
   "runs.listForThread": allow,
   "events.page": allow,
   "events.toolOutput": allow,
@@ -236,8 +237,6 @@ export const remoteGuards: { [M in RemoteMethod]: Guard<M> } = {
   "threads.movePreview": allow,
   "threads.start": (params, context) => {
     if (params.workingDirectory !== undefined) return "Choose a folder for this conversation on your Mac.";
-    // A phone never names a new thread's id.
-    if (params.id !== undefined) return NOT_FROM_PHONE;
     return phoneTitle(params.title) ?? storedImages(params.attachments, context);
   },
   "threads.update": threadUpdate,
@@ -323,6 +322,7 @@ export const remoteReplies: { [M in RemoteMethod]: Reply<M> } = {
   "threads.get": (row, { capabilities }) => (!supportsSubagents(capabilities) && row?.parentRelation === "subagent" ? null : row),
   "threads.messages": same,
   "threads.lastMessage": same,
+  "runs.delivery": same,
   "runs.listForThread": same,
   "events.page": (page, { capabilities }) => ({ ...page, events: phoneEvents(page.events, capabilities) }),
   "events.toolOutput": same,
@@ -440,7 +440,7 @@ export type RemoteAdmission = { ok: true } | { ok: false; message: string };
  */
 const personGuards: Partial<{ [M in RemoteMethod]: Guard<M> }> = {
   "threads.update": allow,
-  "threads.start": ({ id: _id, ...params }, context) => remoteGuards["threads.start"]({ ...params, attachments: undefined }, context) ?? storedFiles(params.attachments, context),
+  "threads.start": (params, context) => remoteGuards["threads.start"]({ ...params, attachments: undefined }, context) ?? storedFiles(params.attachments, context),
   "runs.start": (params, context) => storedFiles(params.attachments, context),
   "runs.send": (params, context) => storedFiles(params.attachments, context),
   "threads.queue": (params, context) => storedFiles(params.attachments, context),
@@ -472,7 +472,7 @@ const pushes: { [T in Broadcast["type"]]: (push: Extract<Broadcast, { type: T }>
   "device.panel": () => null,
   // Nor a cloud thread's terminal: its output is the Mac's windows' alone.
   "hosted.terminal": () => null,
-  // Only for the Mac's windows: phones hear the brain themselves.
+  // Not forwarded whole: RemoteAccess tells each phone only of the runs it follows, and phones hear the brain themselves.
   gap: () => null,
 };
 

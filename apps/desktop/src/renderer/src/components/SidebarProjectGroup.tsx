@@ -12,7 +12,7 @@ import { useProjectAccess } from "../lib/project-access";
 import { useProjectEnvironment } from "../lib/project-environment";
 import { useThreadPrefsSave, type ThreadPrefsSave } from "../lib/thread-prefs";
 import { floatingGround } from "../lib/use-anchor-ground";
-import { ArrowDownUp, Check, ChevronRight, CircleCheck, Image as ImageIcon, MoreHorizontal, PenSquare, People, Plus, Settings, SlidersHorizontal, X } from "./icons";
+import { ArrowDownUp, Check, ChevronRight, CircleCheck, Image as ImageIcon, MoreHorizontal, People, Plus, Settings, SlidersHorizontal, X } from "./icons";
 import { menuItem, menuItemDanger, menuPopup, menuSeparator } from "./menu";
 import { ProjectIconChooser, ProjectLogo } from "./ProjectIconPicker";
 import { RemoveProjectDialog } from "./ProjectMenu";
@@ -85,7 +85,7 @@ export function SidebarProjectGroup({
             <ProjectMoreMenu project={project} actions={actions} />
             <Tooltip label="New thread">
               <button type="button" aria-label={`New thread in ${project.name}`} className="sidebar-project-tool no-drag" onClick={() => startThread(project.id)}>
-                <PenSquare size={14} />
+                <Plus size={14} />
               </button>
             </Tooltip>
           </div>
@@ -147,7 +147,7 @@ function ProjectMenuItems({ project, parts: M, actions }: { project: GroupProjec
   return (
     <>
       <M.Item className={menuItem} onClick={() => startThread(project.id)}>
-        <PenSquare size={13} /> New thread
+        <Plus size={13} /> New thread
       </M.Item>
       {actions.access ? (
         <M.Item className={menuItem} onClick={actions.access}>

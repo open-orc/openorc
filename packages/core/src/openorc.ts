@@ -2,24 +2,13 @@ import { captureLaunchEnvironment, claudeConfigDir, recoverAgentProcesses } from
 import { claudeAccounts as storedClaudeAccounts, cloudMoves as moveJournal, Db, LedgerWriter, plans, redact, settings as storedSettings } from "@openorc/db";
 import type { Hosted, HostedThreads, OwnSkills } from "@openorc/hosted";
 import type { OpenOrcMcpServer } from "@openorc/mcp";
-import {
-  computerNames,
-  harnessAvailability,
-  harnessInfo,
-  harnessLoggedIn,
-  isSuperseded,
-  rpcParams,
-  type CloudSessionGrant,
-  type CloudSessionOwner,
-  type HarnessId,
-  type RpcMethod,
-  type RpcRequest,
-} from "@openorc/protocol";
+import { computerNames, harnessAvailability, harnessInfo, isSuperseded, rpcParams, type CloudSessionGrant, type CloudSessionOwner, type RpcMethod, type RpcRequest } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { busyReason, fenceForSwitch, fenceForUpdate, type BusyReason } from "./activity.js";
 import { BenchGenerator } from "./bench.js";
+import { ComputerService } from "./computer/service.js";
 import { DeviceService } from "./devices/service.js";
 import { FrameCoalescer } from "./frames.js";
 import { createHostedHandlers } from "./handlers/hosted.js";
@@ -48,6 +37,7 @@ import { PlaceRouter } from "@openorc/hosted/router";
 import { rememberedConnectors } from "./services/remembered-connectors.js";
 import { createCloudHandlers } from "./handlers/cloud.js";
 import { createCodeExplanationHandlers } from "./handlers/code-explanations.js";
+import { createComputerHandlers } from "./handlers/computer.js";
 import { createDeviceHandlers } from "./handlers/devices.js";
 import { invalidParamsMessage, logRpc } from "./handlers/diagnostics.js";
 import { createEventsHandlers } from "./handlers/events.js";
@@ -66,6 +56,7 @@ import { createReviewCommentsHandlers } from "./handlers/review-comments.js";
 import { createReviewThreadHandlers } from "./handlers/review-thread.js";
 import { createReviewWorkspaceHandlers } from "./handlers/review-workspace.js";
 import { createReviewerAppHandlers } from "./handlers/reviewer-app.js";
+import { withMessageDelivery } from "./handlers/message-delivery.js";
 import { createRunsHandlers } from "./handlers/runs.js";
 import { createSchedulesHandlers } from "./handlers/schedules.js";
 import { createSettingsHandlers } from "./handlers/settings.js";
@@ -78,6 +69,7 @@ import { createThreadOverviewHandlers } from "./handlers/thread-overview.js";
 import { createThreadQueriesHandlers } from "./handlers/thread-queries.js";
 import { createThreadWorkspaceHandlers } from "./handlers/thread-workspace.js";
 import { composeHandlers, type Handlers } from "./handlers/types.js";
+import { createWorkSuggestionHandlers, createWorkSuggestions } from "./handlers/work-suggestions.js";
 import { createWorktreeHandlers } from "./handlers/worktrees.js";
 import type { OpenOrcOptions } from "./options.js";
 import { DATABASE_FILE, PROVIDER_LOGS } from "./data-dir.js";
@@ -86,6 +78,7 @@ import { NO_CLOUD_SESSION, RemoteAccess } from "./remote/remote-access.js";
 import { requestOrigin, type RequestOrigin } from "./request-origin.js";
 import { AgentUpdateService } from "./services/agent-updates.js";
 import { AttachmentService } from "./services/attachments.js";
+import { backgroundProviders } from "./services/background-providers.js";
 import { ClaudeAccountSwitch } from "./services/claude-account-switch.js";
 import { ClaudeSignInRetry } from "./services/claude-sign-in-retry.js";
 import { ClaudeAccountChecks } from "./services/claude-account-checks.js";
@@ -96,7 +89,7 @@ import type { FileService } from "./services/files.js";
 import { ImportService } from "./services/imports.js";
 import { LedgerUpkeep } from "./services/ledger-upkeep.js";
 import { LifecycleService } from "./services/lifecycle.js";
-import { MemoryService, type ProviderInfo } from "./services/memory.js";
+import { MemoryService } from "./services/memory.js";
 import { OrclingService } from "./services/orclings.js";
 import { removeOwnCloud } from "./services/own-cloud-cleanup.js";
 import { readPlanLimits } from "./services/plan-limits.js";
@@ -104,6 +97,7 @@ import { invalidateOnLifecycle } from "./services/preview.js";
 import { ProjectService } from "./services/projects.js";
 import { ProviderLog } from "./services/provider-log.js";
 import { ProviderUsageService } from "./services/provider-usage.js";
+import { pullRequestMedia } from "./services/pull-request-media.js";
 import { PullRequestService } from "./services/pull-requests.js";
 import { inUnvettedCopy } from "./services/review-copies.js";
 import { ReviewService } from "./services/review.js";
@@ -132,9 +126,8 @@ import { answeredEarly } from "./early-reads.js";
 import { startCoreMcp } from "./mcp-host/core-tools.js";
 
 /**
- * The application core. One instance per app, living in the utility process.
- * The renderer talks to it only through `handle`, so every capability is a
- * validated method and every push is a typed message.
+ * The application core. One instance per app, living in the utility process. The renderer talks to it only through
+ * `handle`, so every capability is a validated method and every push is a typed message.
  */
 export class OpenOrc {
   readonly slack: SlackService;
@@ -186,6 +179,7 @@ export class OpenOrc {
   private hostedSkills: HostedSkills | null = null;
   readonly imports: ImportService;
   readonly devices: DeviceService;
+  readonly computer: ComputerService;
   readonly workspaceWriters = new WorkspaceWriters();
   private readonly log: Logger;
   private readonly bench: BenchGenerator;
@@ -243,6 +237,7 @@ export class OpenOrc {
     this.settings = new AppSettingsService(db);
     this.environment = new ShellEnvironment({ probe: options.shellProbe ?? (options.ephemeral ? inheritedProbe() : undefined), ...(options.shellEnv ? { env: options.shellEnv } : {}) });
     this.devices = new DeviceService({ db, dataDir: options.dataDir, environment: () => this.environment.current(), transport: options.transport, log: this.log, system: options.deviceSystem });
+    this.computer = new ComputerService({ db, engine: options.computer, invalidate });
     this.system = new SystemService(options.dataDir, this.environment, { kept: keptChecks(db), changed: () => invalidate(["system"]) });
     this.claudeAccounts = new ClaudeAccountService(
       db,
@@ -269,9 +264,9 @@ export class OpenOrc {
     const notify = (n: Omit<Notification, "type">) => this.notify(n);
     this.projects = new ProjectService(db);
     this.workspaces = new WorkspaceService(db, { dataDir: options.dataDir }, this.log, this.workspaceWriters);
-    const backgroundProviders = this.backgroundProviders();
-    this.memory = new MemoryService(db, { dataDir: options.dataDir, secrets: options.memorySecrets, embedder: options.embedder }, backgroundProviders, invalidate, this.log);
-    this.textGeneration = new TextGenerationService(db, backgroundProviders, invalidate);
+    const providers = backgroundProviders({ runs: () => this.runs, checks: this.claudeChecks, settings: this.settings, environment: this.environment, claudeAccounts: this.claudeAccounts });
+    this.memory = new MemoryService(db, { dataDir: options.dataDir, secrets: options.memorySecrets, embedder: options.embedder }, providers, invalidate, this.log);
+    this.textGeneration = new TextGenerationService(db, providers, invalidate);
     this.orclings = new OrclingService({ db, dataDir: options.dataDir, memory: this.memory, runs: () => this.runs, threads: () => this.threads, invalidate, log: this.log });
     this.memory.extractionOwner = (run, thread) => this.orclings.memoryOwner(run, thread);
     this.runs = new RunService(db, this.ledger, this.frames, () => this.mcpServer(), invalidate, this.log, this.runHooks(notify), undefined, this.workspaceWriters);
@@ -285,6 +280,7 @@ export class OpenOrc {
       this.workspaceWriters,
       (id) => this.previewGone(id),
       (id) => claudeConfigDir(undefined, this.claudeAccounts.environment(this.environment.current(), id).env),
+      { flush: () => this.ledger.flush(), reload: (runIds) => options.transport.push({ type: "gap", runIds }) },
     );
     this.comments = new TaskCommentService(db, this.runs, this.threads, invalidate, options.dataDir);
     this.refines = new TaskRefineService(db, this.runs, invalidate, options.dataDir);
@@ -422,31 +418,12 @@ export class OpenOrc {
     this.options.preview?.threadGone(threadId);
   }
 
-  private backgroundProviders(): ProviderInfo {
-    return {
-      models: (agent, accountId) => this.runs.models(agent, undefined, undefined, accountId),
-      loggedIn: (accountId) =>
-        this.claudeChecks
-          .info(accountId)
-          .then((info) => Object.fromEntries(info.harnesses.map((row) => [row.id, this.settings.enabledHarnesses().includes(row.id) && harnessLoggedIn(row)])) as Record<HarnessId, boolean>),
-      launch: (agent, accountId) => {
-        if (!this.settings.enabledHarnesses().includes(agent)) return null;
-        if (this.runs.agentUpdating(agent)) return null;
-        try {
-          const snapshot = this.environment.current();
-          return captureLaunchEnvironment(agent, agent === "claude" ? this.claudeAccounts.environment(snapshot, accountId) : snapshot);
-        } catch {
-          return null;
-        }
-      },
-    };
-  }
-
   /** What the run module asks of the rest of the app: briefs, permissions, the environment, and what to do as turns end. */
   private runHooks(notify: (n: Omit<Notification, "type">) => void): RunHooks {
     const { options, db } = this;
     return {
       browserAvailable: Boolean(options.browser),
+      computerAvailable: () => this.computer.available(),
       enabledHarnesses: () => this.settings.enabledHarnesses(),
       processRegistry: path.join(options.dataDir, "agent-processes"),
       idleTimeoutMs: () => {
@@ -572,19 +549,7 @@ export class OpenOrc {
   }
 
   mcpServer(): Promise<OpenOrcMcpServer> {
-    this.mcp ??= startCoreMcp({
-      db: this.db,
-      taskAutomation: this.taskAutomation,
-      threads: this.threads,
-      runs: this.runs,
-      comments: this.comments,
-      refines: this.refines,
-      devices: this.devices,
-      memory: this.memory,
-      slack: this.slack,
-      orclings: this.orclings,
-      settings: this.settings,
-      pullRequests: this.pullRequests,
+    this.mcp ??= startCoreMcp(this, {
       account: () => this.account,
       browser: this.options.browser,
       dataDir: this.options.dataDir,
@@ -600,13 +565,15 @@ export class OpenOrc {
    * posts the reply on the port the request came from, because every window counts request ids from 1. A phone's
    * request names its origin, which the handler's audit rows can read for as long as it runs.
    */
-  async handle(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
-    if (!answeredEarly(this.db, request)) await this.started;
-    // A window's call may be about a thread OpenOrc Cloud holds.
-    if (!origin) return this.places.handle(request);
-    // A phone's stays on this Mac, unless its session shares cloud threads: then it asks what a phone may, as itself.
-    if (!origin.cloud) return this.dispatch(request, origin);
-    return requestOrigin.run(origin, () => this.phonePlaces.handle(request));
+  handle(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
+    // A thread whose window or phone made its id can be asked about before it exists: the call waits for it.
+    return this.threads.pending.hold(request, async () => {
+      if (!answeredEarly(this.db, request)) await this.started;
+      // A window's call may be about a thread OpenOrc Cloud holds.
+      if (!origin) return this.places.handle(request);
+      // A phone's stays on this Mac, unless its session shares cloud threads: then it asks what a phone may, as itself.
+      return origin.cloud ? requestOrigin.run(origin, () => this.phonePlaces.handle(request)) : this.dispatch(request, origin);
+    });
   }
 
   /** OpenOrc Cloud's threads first, by lookup; then this Mac. */
@@ -722,6 +689,7 @@ export class OpenOrc {
   }
 
   private buildHandlers(invalidate: (keys: string[]) => void): Handlers {
+    const suggestions = createWorkSuggestions({ db: this.db, memory: this.memory, runs: this.runs, pullRequests: this.pullRequests, textGeneration: this.textGeneration, invalidate, log: this.log });
     return composeHandlers(
       createSlackHandlers({ slack: this.slack, invalidate }),
       createCloudHandlers(),
@@ -759,15 +727,17 @@ export class OpenOrc {
         invalidate,
       }),
       createProjectsHandlers({ db: this.db, projectService: this.projects, invalidate, transport: this.options.transport }),
-      createPullRequestHandlers({ pullRequests: this.pullRequests }),
+      createPullRequestHandlers({ pullRequests: this.pullRequests, media: pullRequestMedia(this.options.dataDir, this.pullRequests, this.files) }),
       createReviewerAppHandlers({ reviewerApp: this.reviewerApp }),
       createThreadQueriesHandlers({ threadService: this.threads, db: this.db, ledger: this.ledger, imports: this.imports }),
-      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports, resolving: { db: this.db, runs: this.runs, invalidate } }),
+      createThreadLaunchHandlers({ threadService: this.threads, orclings: this.orclings, imports: this.imports, suggestions, resolving: { db: this.db, runs: this.runs, invalidate } }),
       createThreadWorkspaceHandlers({ db: this.db, threadService: this.threads, upkeep: this.upkeep, teamTasks: this.taskAutomation.here }),
-      createThreadMessagesHandlers({ db: this.db, threadService: this.threads }),
       createTaskHandlers(this, { dataDir: this.options.dataDir, upkeep: this.upkeep, log: this.log, invalidate }),
       createWorktreeHandlers({ worktrees: new WorktreeCleanup({ db: this.db, workspaces: this.workspaces, runs: this.runs, writers: this.workspaceWriters, invalidate }) }),
-      createRunsHandlers({ threadService: this.threads, runService: this.runs, db: this.db, dataDir: this.options.dataDir }),
+      withMessageDelivery(this.db, {
+        ...createThreadMessagesHandlers({ db: this.db, threadService: this.threads }),
+        ...createRunsHandlers({ threadService: this.threads, runService: this.runs, db: this.db, dataDir: this.options.dataDir }),
+      }),
       createAttachmentsHandlers({ db: this.db, dataDir: this.options.dataDir }),
       createEventsHandlers({ frames: this.frames, ledger: this.ledger, db: this.db, runService: this.runs }),
       createMcpAppsHandlers({ runService: this.runs }),
@@ -784,6 +754,7 @@ export class OpenOrc {
         trash: this.options.trash,
       }),
       createCodeExplanationHandlers({ db: this.db, files: this.files, textGeneration: this.textGeneration, settings: this.settings, dataDir: this.options.dataDir }),
+      createWorkSuggestionHandlers({ suggestions }),
       createInstructionsHandlers({ db: this.db, files: this.files, claudeEnvironment: (id) => this.claudeAccounts.environment(this.environment.current(), id).env }),
       createSettingsHandlers({ settings: this.settings, textGeneration: this.textGeneration, invalidate, claudeSessions: this.claudeAccounts }),
       createSchedulesHandlers({ schedules: this.schedules }),
@@ -791,6 +762,7 @@ export class OpenOrc {
       createMemoryHandlers({ memory: this.memory, db: this.db, files: this.files }),
       createOrclingHandlers({ orclings: this.orclings, threads: this.threads, db: this.db, ledger: this.ledger }),
       createDeviceHandlers({ devices: this.devices }),
+      createComputerHandlers({ computer: this.computer }),
       createInboxHandlers({ runService: this.runs, db: this.db }),
       createRemoteHandlers({ remote: this.remote }),
       createPreviewHandlers({ db: this.db, preview: this.options.preview }),

@@ -1,4 +1,4 @@
-import { Automation, Brain, FileCode2, FolderPlus, ListTodo, Moon, PenSquare, Plus, Settings, Sun, SunMoon } from "../components/icons";
+import { Automation, Brain, FileCode2, FolderPlus, LayoutGrid, ListTodo, Moon, Plus, Settings, Sun, SunMoon } from "../components/icons";
 import { fileTarget, focusedThread } from "./files-tool";
 import { newThread, useRouter, type Route } from "./router";
 import { useTheme } from "./theme";
@@ -16,7 +16,7 @@ const go = (route: Route) => useRouter.getState().navigate(route);
 
 /** The command palette's Actions group, in the order it lists them. */
 export const paletteActions: readonly PaletteAction[] = [
-  { label: "New thread", icon: PenSquare, run: () => newThread() },
+  { label: "New thread", icon: Plus, run: () => newThread() },
   { label: "New task", icon: Plus, run: () => useUi.getState().openNewTask() },
   {
     label: "New file",
@@ -25,6 +25,7 @@ export const paletteActions: readonly PaletteAction[] = [
     run: () => useUi.getState().setNewFile(fileTarget(focusedThread())),
   },
   { label: "Add project", icon: FolderPlus, run: () => useUi.getState().setImportProject(true) },
+  { label: "Dashboard", icon: LayoutGrid, run: () => go({ view: "dashboard" }) },
   { label: "All tasks", icon: ListTodo, run: () => go({ view: "tasks" }) },
   { label: "Automations", icon: Automation, run: () => go({ view: "scheduled" }) },
   { label: "Memory", icon: Brain, run: () => go({ view: "memory" }) },

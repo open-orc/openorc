@@ -31,17 +31,17 @@ const {
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex" />}
-    <meta name="theme-color" content="#f5f5f2" />
+    <meta name="theme-color" content="#060606" />
     <script is:inline>
-      // Before the first paint: the saved theme, or the system's until one is chosen.
+      // Before the first paint: the site is dark until a visitor turns the lights on, and remembers that they did.
       (() => {
         let saved = null;
         try {
           saved = localStorage.getItem("openorc-site-theme");
         } catch {}
-        const theme = saved === "dark" || saved === "light" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        const theme = saved === "light" ? "light" : "dark";
         document.documentElement.dataset.theme = theme;
-        document.querySelector('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#050505" : "#f5f5f2");
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", theme === "dark" ? "#060606" : "#f5f5f2");
       })();
     </script>
     <meta property="og:title" content={title} />

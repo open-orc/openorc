@@ -16,6 +16,7 @@ export const PHONE_CAPABILITIES = [
   "task-work",
   "look-backdrop",
   "board-columns",
+  "start-ids",
   "thread-prefs",
 ] as const;
 export const supportsSubagents = (capabilities: readonly string[] = []): boolean => capabilities.includes("subagent-threads");
@@ -42,6 +43,9 @@ export const supportsBoardColumns = (capabilities: readonly string[] = []): bool
 /** A Mac that shares it finds the commit an id names and reads one commit's changes for a phone; an older Mac refuses `git.threadCommit`, `review.threadCommitChanges` and `review.threadCommitFileDiff`. */
 export const COMMIT_READS = "commit-reads";
 export const supportsCommitReads = (capabilities: readonly string[] = []): boolean => capabilities.includes(COMMIT_READS);
+/** A Mac that shares it starts a phone's thread under the ids the phone made for it and its first message; an older Mac refuses `threads.start` with `id`. */
+export const START_IDS = "start-ids";
+export const supportsStartIds = (capabilities: readonly string[] = []): boolean => capabilities.includes(START_IDS);
 /**
  * A Mac that shares it lists each project's threads as the project's settings choose and reads them by when they started;
  * an older Mac refuses `threads.list` with `orderBy` "created" and lists every project as the defaults, whatever its

@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { git } from "./exec.js";
-import { GhError, GitHubPulls, fetchPullRequest, pullRequestSource, pullRequestSummary, remoteRepository, reviewPayload, searchQuery, type GhRunner } from "./github.js";
+import { GhError, GitHubPulls, fetchPullRequest, pullRequestSource, pullRequestSummary, remoteRepository, reviewPayload, type GhRunner } from "./github.js";
+import { GitHubUnreachable, type GitHubApi, type GitHubRequest } from "./github-api.js";
+import { searchQuery } from "./pull-request-search.js";
 import { commitAll } from "./publish.js";
 import * as worktree from "./worktree.js";
 
@@ -29,6 +31,40 @@ const raw = {
 const REPO_URL = "https://github.com/acme/app\n";
 
 const EMPTY_LIST = JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } });
+
+const HEAD = "h".repeat(40);
+const BASE = "b".repeat(40);
+
+/** The pull request as a GraphQL list gives it. */
+const node = { ...raw, author: { __typename: "User", login: "ada" }, labels: { nodes: [] }, totalCommentsCount: 4, headRefOid: HEAD, baseRefOid: BASE };
+
+/** GitHub's answer to the read of one pull request. */
+const detail = (pull: object = {}) => ({
+  data: { viewer: { login: "ada" }, repository: { pullRequest: { ...node, body: null, isCrossRepository: false, headRepositoryOwner: { login: "acme" }, ...pull } } },
+});
+
+/** Records each request made of GitHub directly and answers it, at once or in time: an object as GitHub's JSON, an error by rejecting. */
+function fakeApi(answer: (request: GitHubRequest) => unknown) {
+  const requests: GitHubRequest[] = [];
+  const api: GitHubApi = async (request) => {
+    requests.push(request);
+    const sent = await answer(request);
+    if (sent instanceof Error) throw sent;
+    return typeof sent === "string" ? sent : JSON.stringify(sent);
+  };
+  return { api, requests };
+}
+
+/** What a GraphQL request asked, and with which variables. */
+const asked = (request: { body?: unknown }) => request.body as { query: string; variables: Record<string, unknown> };
+
+/** The direct connection where nothing answers it, which leaves every request to gh. */
+const unreachable: GitHubApi = async () => {
+  throw new GitHubUnreachable(new Error("connect ECONNREFUSED"));
+};
+
+/** A gh that only knows which repository the folder holds. */
+const inRepo = () => fakeGh({ "repo view": REPO_URL }).gh;
 
 /** Records each gh call and answers from a table keyed by the first two arguments. */
 function fakeGh(answers: Record<string, string | GhError>) {
@@ -95,87 +131,90 @@ describe("pull request records", () => {
 
 describe("GitHubPulls", () => {
   it("reads open, merged, closed and every pull request from the repository's own list, and drafts from a search", async () => {
-    const node = { ...raw, author: { __typename: "User", login: "ada" }, labels: { nodes: [] }, totalCommentsCount: 4 };
-    const answer = (args: string[]) => (args.some((arg) => arg.startsWith("q=")) ? { data: { search: { nodes: [] } } } : { data: { repository: { pullRequests: { nodes: [node] } } } });
-    const calls: string[][] = [];
-    const gh: GhRunner = async (_cwd, args) => {
-      calls.push(args);
-      return args[0] === "repo" ? REPO_URL : JSON.stringify(answer(args));
-    };
-    const pulls = new GitHubPulls(gh);
+    const { api, requests } = fakeApi((request) => ("q" in asked(request).variables ? { data: { search: { nodes: [] } } } : { data: { repository: { pullRequests: { nodes: [node] } } } }));
+    const { gh, calls } = fakeGh({ "repo view": REPO_URL });
+    const pulls = new GitHubPulls(gh, api);
     expect(await pulls.list("/repo", "open")).toEqual([expect.objectContaining({ number: 7, author: "ada", comments: 4 })]);
     await pulls.list("/repo", "merged");
     await pulls.list("/repo", "any");
     await pulls.list("/repo", "draft");
     await pulls.list("/repo", "closed");
-    // The repository is read once for the checkout, and named as raw fields so gh leaves a name of digits a string.
-    expect(calls.filter((args) => args[0] === "repo")).toHaveLength(1);
-    const requests = calls.filter((args) => args[1] === "graphql");
-    const query = (args: string[]) => args.find((arg) => arg.startsWith("query="))!;
-    expect(requests[0]).toEqual(expect.arrayContaining(["-f", "owner=acme", "-f", "repo=app"]));
-    const listed = requests.filter((args) => !args.some((arg) => arg.startsWith("q=")));
-    expect(listed.map((args) => /states: (\[[A-Z, ]+\])/.exec(query(args))?.[1])).toEqual(["[OPEN]", "[MERGED]", "[OPEN, CLOSED, MERGED]", "[CLOSED]"]);
-    expect(query(requests[0]!)).toContain("orderBy: { field: CREATED_AT, direction: DESC }");
-    expect(query(requests[0]!)).toContain("totalCommentsCount");
+    // The repository is read once for the checkout, and nothing else goes through gh.
+    expect(calls).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ host: "github.com", path: "graphql" });
+    expect(asked(requests[0]!).variables).toEqual({ owner: "acme", repo: "app" });
+    const listed = requests.filter((request) => !("q" in asked(request).variables));
+    expect(listed.map((request) => /states: (\[[A-Z, ]+\])/.exec(asked(request).query)?.[1])).toEqual(["[OPEN]", "[MERGED]", "[OPEN, CLOSED, MERGED]", "[CLOSED]"]);
+    expect(asked(requests[0]!).query).toContain("orderBy: { field: CREATED_AT, direction: DESC }");
+    expect(asked(requests[0]!).query).toContain("totalCommentsCount");
     // The repository's list has no drafts alone, so drafts are a search.
-    expect(requests[3]).toContain("q=repo:acme/app is:pr is:open draft:true sort:created-desc");
+    expect(asked(requests[3]!).variables).toEqual({ q: "repo:acme/app is:pr is:open draft:true sort:created-desc" });
   });
 
   it("counts every state under the same filters in one request", async () => {
     const counts = { open: { issueCount: 6 }, draft: { issueCount: 1 }, merged: { issueCount: 12 }, closed: { issueCount: 3 }, any: { issueCount: 21 } };
-    const { gh, calls } = fakeGh({ "repo view": REPO_URL, "api graphql": JSON.stringify({ data: counts }) });
-    expect(await new GitHubPulls(gh).counts("/repo", { labels: ["area:repo"], sort: "oldest" })).toEqual({ open: 6, draft: 1, merged: 12, closed: 3, any: 21 });
-    const [, request] = calls;
-    expect(calls).toHaveLength(2);
-    // Raw fields, so gh leaves ":repo" in a label's name alone.
-    expect(request!.args).toEqual(expect.arrayContaining(["-f", 'merged=repo:acme/app is:pr is:merged label:"area:repo" sort:created-desc']));
-    expect(request!.args).toContain('any=repo:acme/app is:pr label:"area:repo" sort:created-desc');
-    expect(request!.args).not.toContain("-F");
+    const { api, requests } = fakeApi(() => ({ data: counts }));
+    expect(await new GitHubPulls(inRepo(), api).counts("/repo", { labels: ["area:repo"], sort: "oldest" })).toEqual({ open: 6, draft: 1, merged: 12, closed: 3, any: 21 });
+    expect(requests).toHaveLength(1);
+    expect(asked(requests[0]!).variables).toMatchObject({
+      merged: 'repo:acme/app is:pr is:merged label:"area:repo" sort:created-desc',
+      any: 'repo:acme/app is:pr label:"area:repo" sort:created-desc',
+    });
   });
 
   it("keeps a list with nothing but the newest-first order on the repository's own list", async () => {
-    const { gh, calls } = fakeGh({ "repo view": REPO_URL, "api graphql": EMPTY_LIST });
-    await new GitHubPulls(gh).list("/repo", "open", { sort: "newest" });
-    expect(calls[1]!.args.some((arg) => arg.startsWith("q="))).toBe(false);
+    const { api, requests } = fakeApi(() => EMPTY_LIST);
+    await new GitHubPulls(inRepo(), api).list("/repo", "open", { sort: "newest" });
+    expect(asked(requests[0]!).variables).not.toHaveProperty("q");
   });
 
   it("asks for a filtered list as one advanced search and reads its pull requests", async () => {
-    const node = { ...raw, author: { __typename: "User", login: "ada" }, labels: { nodes: [{ name: "bug", color: "d73a4a", description: "Broken" }] }, totalCommentsCount: 2 };
-    const { gh, calls } = fakeGh({ "repo view": REPO_URL, "api graphql": JSON.stringify({ data: { search: { nodes: [node, {}] } } }) });
-    const pulls = await new GitHubPulls(gh).list("/repo", "open", { authors: ["ada", "linus"], sort: "oldest" });
+    const labelled = { ...node, labels: { nodes: [{ name: "bug", color: "d73a4a", description: "Broken" }] }, totalCommentsCount: 2 };
+    const { api, requests } = fakeApi(() => ({ data: { search: { nodes: [labelled, {}] } } }));
+    const pulls = await new GitHubPulls(inRepo(), api).list("/repo", "open", { authors: ["ada", "linus"], sort: "oldest" });
     expect(pulls).toEqual([expect.objectContaining({ number: 7, author: "ada", comments: 2, labels: [{ name: "bug", color: "d73a4a", description: "Broken" }] })]);
-    expect(calls[1]!.args).toContain("q=repo:acme/app is:pr is:open (author:ada OR author:linus) sort:created-asc");
-    expect(calls[1]!.args.find((arg) => arg.startsWith("query="))).toContain("type: ISSUE_ADVANCED");
-    expect(calls[1]!.args.find((arg) => arg.startsWith("query="))).toContain("totalCommentsCount");
+    expect(asked(requests[0]!).variables).toEqual({ q: "repo:acme/app is:pr is:open (author:ada OR author:linus) sort:created-asc" });
+    expect(asked(requests[0]!).query).toContain("type: ISSUE_ADVANCED");
+    expect(asked(requests[0]!).query).toContain("totalCommentsCount");
   });
 
   it("names an app's pull requests as gh's own list does, so its author filter finds them", async () => {
-    const node = { ...raw, author: { __typename: "Bot", login: "dependabot" }, labels: { nodes: [] }, totalCommentsCount: 0 };
-    const { gh } = fakeGh({ "repo view": REPO_URL, "api graphql": JSON.stringify({ data: { search: { nodes: [node] } } }) });
-    expect((await new GitHubPulls(gh).list("/repo", "draft"))[0]!.author).toBe("app/dependabot");
+    const { api } = fakeApi(() => ({ data: { search: { nodes: [{ ...node, author: { __typename: "Bot", login: "dependabot" } }] } } }));
+    expect((await new GitHubPulls(inRepo(), api).list("/repo", "draft"))[0]!.author).toBe("app/dependabot");
   });
 
   it("reads a pull request GitHub sends no comment count for as having none", async () => {
-    const node = { ...raw, author: { __typename: "User", login: "ada" }, labels: { nodes: [] }, totalCommentsCount: null };
-    const { gh } = fakeGh({ "repo view": REPO_URL, "api graphql": JSON.stringify({ data: { repository: { pullRequests: { nodes: [node] } } } }) });
-    expect((await new GitHubPulls(gh).list("/repo", "open"))[0]!.comments).toBe(0);
+    const { api } = fakeApi(() => ({ data: { repository: { pullRequests: { nodes: [{ ...node, totalCommentsCount: null }] } } } }));
+    expect((await new GitHubPulls(inRepo(), api).list("/repo", "open"))[0]!.comments).toBe(0);
   });
 
   it("reads the repository again after a failed read", async () => {
     let reads = 0;
-    const gh: GhRunner = async (_cwd, args) => {
-      if (args[0] === "repo") {
-        reads += 1;
-        if (reads === 1) throw new GhError("could not resolve");
-        return REPO_URL;
-      }
-      return JSON.stringify({ data: { search: { nodes: [] } } });
+    const gh: GhRunner = async () => {
+      reads += 1;
+      if (reads === 1) throw new GhError("could not resolve");
+      return REPO_URL;
     };
-    const pulls = new GitHubPulls(gh);
+    const pulls = new GitHubPulls(gh, fakeApi(() => ({ data: { search: { nodes: [] } } })).api);
     await expect(pulls.list("/repo", "draft")).rejects.toThrow("could not resolve");
     await pulls.list("/repo", "draft");
     await pulls.list("/repo", "draft");
     expect(reads).toBe(2);
+  });
+
+  it("asks through gh where the direct connection gets no answer, and keeps to gh for that host", async () => {
+    let tries = 0;
+    const direct: GitHubApi = (request) => {
+      tries += 1;
+      return unreachable(request);
+    };
+    const { gh, calls } = fakeGh({ "repo view": REPO_URL, "api graphql": EMPTY_LIST });
+    const pulls = new GitHubPulls(gh, direct);
+    expect(await pulls.list("/repo", "open")).toEqual([]);
+    await pulls.list("/repo", "open");
+    expect(tries).toBe(1);
+    expect(calls[1]!.args).toEqual(["api", "graphql", "--method", "POST", "--input", "-"]);
+    expect(asked({ body: JSON.parse(calls[1]!.input!) }).variables).toEqual({ owner: "acme", repo: "app" });
   });
 });
 
@@ -220,6 +259,31 @@ describe("GitHubPulls choices", () => {
     expect(calls[0]!.args).toEqual(expect.arrayContaining(["--sort", "name", "--json", "name,color,description"]));
   });
 
+  it("lists the repository's open issues by number, title and label names, from a folder or by the repository's name", async () => {
+    const { gh, calls } = fakeGh({
+      "issue list": JSON.stringify([
+        {
+          number: 45,
+          title: "Retry gives up after a reconnect",
+          url: "https://github.com/acme/app/issues/45",
+          labels: [{ name: "bug", color: "d73a4a" }, { name: "sync" }],
+          updatedAt: "2026-09-02T10:00:00Z",
+        },
+        { number: 12, title: "Document the export format", url: "https://github.com/acme/app/issues/12", labels: null, updatedAt: "2026-08-20T08:30:00Z" },
+      ]),
+    });
+    const pulls = new GitHubPulls(gh);
+    expect(await pulls.openIssues("/repo")).toEqual([
+      { number: 45, title: "Retry gives up after a reconnect", url: "https://github.com/acme/app/issues/45", labels: ["bug", "sync"], updatedAt: Date.parse("2026-09-02T10:00:00Z") },
+      { number: 12, title: "Document the export format", url: "https://github.com/acme/app/issues/12", labels: [], updatedAt: Date.parse("2026-08-20T08:30:00Z") },
+    ]);
+    expect(calls[0]!.args).toEqual(["issue", "list", "--state", "open", "--limit", "20", "--json", "number,title,url,labels,updatedAt"]);
+    await pulls.openIssues({ repo: "acme/app" });
+    expect(calls[1]!.args).toEqual(expect.arrayContaining(["--repo", "acme/app"]));
+    const signedOut = fakeGh({ "issue list": new GhError("To get started with GitHub CLI, please run:  gh auth login") });
+    await expect(new GitHubPulls(signedOut.gh).openIssues("/repo")).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+  });
+
   it("lists assignees by login and open milestones before closed ones, leaving out titles a search can't quote", async () => {
     const { gh } = fakeGh({
       "repo view": REPO_URL,
@@ -260,46 +324,156 @@ describe("GitHubPulls choices", () => {
     await expect(new GitHubPulls(scopeless.gh).choices("/repo", "projects")).rejects.toThrow("gh auth refresh -s read:project");
   });
 
-  it("reads a pull request with its commits and the posting account", async () => {
-    const { gh } = fakeGh({ "pr view": JSON.stringify({ ...raw, body: null, headRefOid: "h".repeat(40), baseRefOid: "b".repeat(40) }), "api user": "ada\n" });
-    expect(await new GitHubPulls(gh).get("/repo", 7)).toMatchObject({ number: 7, body: "", headSha: "h".repeat(40), baseSha: "b".repeat(40), viewer: "ada" });
+  it("reads a pull request with the commits its changes run between and the posting account", async () => {
+    const { api, requests } = fakeApi(() => detail());
+    const pull = await new GitHubPulls(inRepo(), api).get("/repo", 7);
+    expect(pull).toMatchObject({ number: 7, author: "ada", body: "", headSha: HEAD, baseSha: BASE, viewer: "ada" });
+    expect(pull).not.toHaveProperty("comments");
+    expect(asked(requests[0]!).variables).toEqual({ owner: "acme", repo: "app", number: 7 });
   });
 
-  it("reads the diff with the head it belongs to, again when a push lands in between", async () => {
-    const heads = ["a", "b", "b", "b"].map((letter) => JSON.stringify({ headRefOid: letter.repeat(40) }));
-    const patches = ["diff at a", "diff at b"];
-    const calls: string[] = [];
-    const gh: GhRunner = async (_cwd, args) => {
-      calls.push(args[1]!);
-      return args[1] === "view" ? heads.shift()! : patches.shift()!;
-    };
-    expect(await new GitHubPulls(gh).diff("/repo", 7)).toEqual({ patch: "diff at b", headSha: "b".repeat(40) });
-    expect(calls).toEqual(["view", "diff", "view", "view", "diff", "view"]);
-    const restless: GhRunner = async (_cwd, args) => (args[1] === "view" ? JSON.stringify({ headRefOid: String(calls.push("view")).padStart(40, "0") }) : "diff");
-    await expect(new GitHubPulls(restless).diff("/repo", 7)).rejects.toThrow("Pull request #7 kept changing while it loaded. Try again.");
+  it("names the owner of the fork a pull request comes from", async () => {
+    const from = (head: object) => new GitHubPulls(inRepo(), fakeApi(() => detail(head)).api).get("/repo", 7);
+    expect(await from({ isCrossRepository: false, headRepositoryOwner: { login: "acme" } })).toMatchObject({ forkOwner: null });
+    expect(await from({ isCrossRepository: true, headRepositoryOwner: { login: "grace" } })).toMatchObject({ forkOwner: "grace" });
+    // The fork was deleted after the pull request opened.
+    expect(await from({ isCrossRepository: true, headRepositoryOwner: null })).toMatchObject({ forkOwner: "ghost" });
+  });
+
+  it("says a pull request GitHub doesn't have was not found", async () => {
+    const { api } = fakeApi(() => ({ data: { repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a PullRequest with the number of 9." }] }));
+    const pulls = new GitHubPulls(inRepo(), api);
+    await expect(pulls.get("/repo", 9)).rejects.toThrow("Pull request #9 was not found on GitHub.");
+    await expect(pulls.threads("/repo", 9)).rejects.toThrow("Pull request #9 was not found on GitHub.");
+  });
+
+  it("says who can push to the repository, and no when GitHub won't answer", async () => {
+    const pulls = (answer: string | GhError) => new GitHubPulls(fakeGh({ "repo view": REPO_URL, "api repos/{owner}/{repo}/collaborators/grace/permission": answer }).gh);
+    expect(await pulls("admin\n").canWrite("/repo", "grace")).toBe(true);
+    expect(await pulls("write\n").canWrite("/repo", "grace")).toBe(true);
+    expect(await pulls("read\n").canWrite("/repo", "grace")).toBe(false);
+    expect(await pulls(new GhError("gh: Must have push access to view collaborator permission. (HTTP 403)")).canWrite("/repo", "grace")).toBe(false);
+  });
+
+  it("reads the changes as the comparison of the two commits the pull request names, and keeps it", async () => {
+    const { api, requests } = fakeApi((request) => (request.path === "graphql" ? detail() : "the diff"));
+    const pulls = new GitHubPulls(inRepo(), api);
+    expect(await pulls.diff("/repo", 7)).toEqual({ patch: "the diff", headSha: HEAD });
+    expect(requests[1]).toEqual({ host: "github.com", path: `repos/acme/app/compare/${BASE}...${HEAD}`, accept: "application/vnd.github.diff" });
+    // Asked again, the pull request says where it stands and the comparison is the one already read.
+    expect(await pulls.diff("/repo", 7)).toEqual({ patch: "the diff", headSha: HEAD });
+    expect(requests.map((request) => request.path === "graphql")).toEqual([true, false, true]);
+  });
+
+  it("shares one read of the pull request between its page and its changes", async () => {
+    const { api, requests } = fakeApi((request) => (request.path === "graphql" ? detail() : "the diff"));
+    const pulls = new GitHubPulls(inRepo(), api);
+    const [pull, diff] = await Promise.all([pulls.get("/repo", 7), pulls.diff("/repo", 7)]);
+    expect(diff.headSha).toBe(pull.headSha);
+    expect(requests.filter((request) => request.path === "graphql")).toHaveLength(1);
+  });
+
+  it("starts on the changes a list last saw, and reads them again once the pull request has moved on", async () => {
+    const pushed = "n".repeat(40);
+    const held: (() => void)[] = [];
+    const { api, requests } = fakeApi((request) => {
+      if (request.path !== "graphql") return `the diff to ${request.path.slice(-40, -39)}`;
+      return "number" in asked(request).variables ? new Promise((resolve) => held.push(() => resolve(detail({ headRefOid: pushed })))) : { data: { repository: { pullRequests: { nodes: [node] } } } };
+    });
+    const pulls = new GitHubPulls(inRepo(), api);
+    await pulls.list("/repo", "open");
+    const diff = pulls.diff("/repo", 7);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The comparison the list knew of is asked for while the pull request has yet to answer.
+    expect(requests.map((request) => request.path)).toEqual(["graphql", `repos/acme/app/compare/${BASE}...${HEAD}`, "graphql"]);
+    held.splice(0).forEach((release) => release());
+    expect(await diff).toEqual({ patch: "the diff to n", headSha: pushed });
+  });
+
+  it("reads conversations past the first hundred, a page at a time", async () => {
+    const said = (id: string) => ({
+      id,
+      author: { login: "grace", avatarUrl: "https://avatars.githubusercontent.com/u/2?s=64" },
+      body: "Why?",
+      createdAt: "2026-09-02T10:00:00Z",
+      url: `${raw.url}#${id}`,
+      state: "SUBMITTED",
+    });
+    const thread = (id: string) => ({
+      id,
+      path: "src/retry.ts",
+      line: 12,
+      startLine: null,
+      originalLine: 12,
+      diffSide: "RIGHT",
+      startDiffSide: null,
+      isResolved: false,
+      isOutdated: false,
+      comments: { nodes: [said(`${id}-1`)] },
+    });
+    const page = (ids: string[], endCursor: string | null) => ({
+      data: { repository: { pullRequest: { reviewThreads: { nodes: ids.map(thread), pageInfo: { hasNextPage: endCursor !== null, endCursor } } } } },
+    });
+    const pages = [page(["t1"], "cursor-1"), page(["t2"], null)];
+    const { api, requests } = fakeApi(() => pages.shift());
+    const { threads, faces } = await new GitHubPulls(inRepo(), api).threads("/repo", 7);
+    expect(threads.map((conversation) => conversation.id)).toEqual(["t1", "t2"]);
+    expect(faces).toEqual({ grace: "https://avatars.githubusercontent.com/u/2?s=64" });
+    expect(asked(requests[0]!).variables).toEqual({ owner: "acme", repo: "app", number: 7 });
+    expect(asked(requests[1]!).variables).toEqual({ owner: "acme", repo: "app", number: 7, threads: "cursor-1" });
+  });
+
+  it("reads a pull request's commits past the first hundred", async () => {
+    const whole = { hasNextPage: false, endCursor: null };
+    const commit = (oid: string) => ({ commit: { oid, messageHeadline: oid, committedDate: "2026-01-01T00:00:00Z", authors: { nodes: [] } } });
+    const page = (oids: string[], endCursor: string | null) => ({
+      data: {
+        repository: {
+          pullRequest: {
+            author: null,
+            commits: { nodes: oids.map(commit), pageInfo: { hasNextPage: endCursor !== null, endCursor } },
+            comments: { nodes: [], pageInfo: whole },
+            reviews: { nodes: [], pageInfo: whole },
+            latestReviews: null,
+            reviewRequests: null,
+            statusCheckRollup: null,
+            mergeable: null,
+            assignees: { nodes: [] },
+            milestone: null,
+            mergedAt: null,
+            mergedBy: null,
+          },
+        },
+      },
+    });
+    const pages = [page(["a", "b"], "cursor-1"), page(["c"], null)];
+    const { api, requests } = fakeApi(() => pages.shift());
+    const activity = await new GitHubPulls(inRepo(), api).activity("/repo", 7);
+    expect(activity.commits.map((each) => each.sha)).toEqual(["a", "b", "c"]);
+    expect(asked(requests[1]!).variables).toEqual({ owner: "acme", repo: "app", number: 7, commits: "cursor-1" });
   });
 
   it("reads a repository with no clone on this Mac by its name, outside any folder of the project", async () => {
     const at = { repo: "acme/app" };
     const calls: { cwd: string; args: string[] }[] = [];
     const branchPage = JSON.stringify({ data: { repository: { defaultBranchRef: { name: "main" }, refs: { nodes: [{ name: "main" }], pageInfo: { hasNextPage: false, endCursor: null } } } } });
-    const listed = JSON.stringify({ data: { repository: { pullRequests: { nodes: [{ ...raw, author: { __typename: "User", login: "ada" }, labels: { nodes: [] }, totalCommentsCount: 0 }] } } } });
     const gh: GhRunner = async (cwd, args) => {
       calls.push({ cwd, args });
-      if (args[0] === "api") {
-        if (args[1] === "user") return "ada\n";
-        return args.some((arg) => arg.startsWith("prefer=")) ? branchPage : listed;
-      }
-      if (args[1] === "diff") return "diff";
-      return JSON.stringify({ ...raw, body: "", headRefOid: "h".repeat(40), baseRefOid: "b".repeat(40) });
+      return branchPage;
     };
-    const pulls = new GitHubPulls(gh);
+    const { api, requests } = fakeApi((request) => {
+      if (request.path !== "graphql") return "diff";
+      return "number" in asked(request).variables ? detail() : { data: { repository: { pullRequests: { nodes: [node] } } } };
+    });
+    const pulls = new GitHubPulls(gh, api);
     expect(await pulls.list(at, "open")).toHaveLength(1);
     expect(await pulls.get(at, 7)).toMatchObject({ number: 7, viewer: "ada" });
-    expect(await pulls.diff(at, 7)).toEqual({ patch: "diff", headSha: "h".repeat(40) });
+    expect(await pulls.diff(at, 7)).toEqual({ patch: "diff", headSha: HEAD });
     expect(await pulls.branches(at)).toEqual({ branches: ["main"], defaultBranch: "main" });
-    for (const { args } of calls.filter((call) => call.args[0] === "pr")) expect(args.slice(args.indexOf("--repo"), args.indexOf("--repo") + 2)).toEqual(["--repo", "acme/app"]);
-    for (const { args } of calls.filter((call) => call.args[1] === "graphql")) expect(args).toEqual(expect.arrayContaining(["owner=acme", "repo=app"]));
+    for (const request of requests) expect(request.host).toBe("github.com");
+    for (const request of requests.filter((request) => request.path === "graphql")) expect(asked(request).variables).toMatchObject({ owner: "acme", repo: "app" });
+    expect(requests.map((request) => request.path)).toContain(`repos/acme/app/compare/${BASE}...${HEAD}`);
+    for (const { args } of calls) expect(args).toEqual(expect.arrayContaining(["owner=acme", "repo=app"]));
     // gh is never asked which repository a folder holds: there is none.
     expect(calls.some((call) => call.args[0] === "repo")).toBe(false);
     expect(new Set(calls.map((call) => call.cwd))).toEqual(new Set([os.homedir()]));
@@ -346,16 +520,20 @@ describe("GitHubPulls choices", () => {
       "api user": "ada\n",
     };
     const enterprise = fakeGh(answers);
-    const pulls = new GitHubPulls(enterprise.gh);
+    const direct = fakeApi(() => ({ data: { search: { nodes: [] } } }));
+    const pulls = new GitHubPulls(enterprise.gh, direct.api);
     await pulls.list("/repo", "draft");
+    expect(direct.requests[0]).toMatchObject({ host: "github.example.com", path: "graphql" });
     await pulls.choices("/repo", "assignees");
     expect(await pulls.viewer("/repo")).toBe("ada");
+    // Where only gh gets through, it is told the host too.
+    await new GitHubPulls(enterprise.gh, unreachable).list("/repo", "draft");
     const api = enterprise.calls.filter((call) => call.args[0] === "api");
     expect(api).toHaveLength(3);
     for (const call of api) expect(call.args.slice(-2)).toEqual(["--hostname", "github.example.com"]);
-    expect(api[0]!.args).toContain("q=repo:acme/app is:pr is:open draft:true sort:created-desc");
     const dotcom = fakeGh({ ...answers, "repo view": REPO_URL });
-    await new GitHubPulls(dotcom.gh).list("/repo", "draft");
+    await new GitHubPulls(dotcom.gh, unreachable).list("/repo", "draft");
+    expect(asked({ body: JSON.parse(dotcom.calls.at(-1)!.input!) }).variables).toEqual({ q: "repo:acme/app is:pr is:open draft:true sort:created-desc" });
     expect(dotcom.calls.flatMap((call) => call.args)).not.toContain("--hostname");
     // Outside a checkout there is no repository to ask about; the login is gh's own host's.
     const home = fakeGh({ "api user": "ada\n" });
@@ -374,7 +552,7 @@ describe("GitHubPulls choices", () => {
       running -= 1;
       return args[0] === "repo" ? REPO_URL : EMPTY_LIST;
     };
-    const pulls = new GitHubPulls(gh);
+    const pulls = new GitHubPulls(gh, unreachable);
     const lists = Array.from({ length: 20 }, () => pulls.list("/repo", "open"));
     while (releases.length > 0 || running > 0) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -386,16 +564,13 @@ describe("GitHubPulls choices", () => {
 
   it("reads a pull request without waiting behind the list page's reads", async () => {
     const held: (() => void)[] = [];
-    const gh: GhRunner = async (_cwd, args) => {
-      if (args[1] === "graphql") {
-        await new Promise<void>((resolve) => held.push(resolve));
-        return EMPTY_LIST;
-      }
+    const gh: GhRunner = async (_cwd, args, input) => {
       if (args[0] === "repo") return REPO_URL;
-      if (args[0] === "api") return "ada\n";
-      return JSON.stringify({ ...raw, body: null, headRefOid: "h".repeat(40), baseRefOid: "b".repeat(40) });
+      if ("number" in asked({ body: JSON.parse(input!) }).variables) return JSON.stringify(detail());
+      await new Promise<void>((resolve) => held.push(resolve));
+      return EMPTY_LIST;
     };
-    const pulls = new GitHubPulls(gh);
+    const pulls = new GitHubPulls(gh, unreachable);
     const lists = Array.from({ length: 20 }, () => pulls.list("/repo", "open"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(held).toHaveLength(8);
@@ -410,7 +585,13 @@ describe("GitHubPulls choices", () => {
 
   it("says what to do instead of repeating gh's output", async () => {
     const signedOut = fakeGh({ "repo view": new GhError("To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable.") });
-    await expect(new GitHubPulls(signedOut.gh).list("/repo", "open")).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+    await expect(new GitHubPulls(signedOut.gh, unreachable).list("/repo", "open")).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+    await expect(new GitHubPulls(signedOut.gh, unreachable).get("/repo", 7)).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+    await expect(new GitHubPulls(signedOut.gh, unreachable).diff("/repo", 7)).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+    const refused = fakeApi(() => new GhError("Bad credentials (HTTP 401)", JSON.stringify({ message: "Bad credentials" })));
+    await expect(new GitHubPulls(inRepo(), refused.api).get("/repo", 7)).rejects.toThrow("Sign in to GitHub first: run gh auth login in a terminal.");
+    const large = fakeApi((request) => (request.path === "graphql" ? detail() : new GhError("Sorry, the diff exceeded the maximum number of lines (20000) (HTTP 406)")));
+    await expect(new GitHubPulls(inRepo(), large.api).diff("/repo", 7)).rejects.toThrow("Pull request #7 is too large for GitHub to send as one diff. Review it on GitHub.");
     const own = fakeGh({ "api --method": new GhError("gh: Unprocessable Entity (HTTP 422)", JSON.stringify({ message: "Unprocessable Entity", errors: ["Can not approve your own pull request"] })) });
     await expect(new GitHubPulls(own.gh).submitReview("/repo", raw.url, { commitId: "c".repeat(40), event: "approve", body: "", comments: [] })).rejects.toThrow(
       "GitHub: Can not approve your own pull request",

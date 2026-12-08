@@ -91,228 +91,178 @@
   font-size: var(--text-xs);
   line-height: 1.6;
 }
-/* Each account is a tile card (r22) on the sheet, set apart by its fill alone. Every row of the
-   grid takes the tallest card's height, so all cards share one size. */
-.usage-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  grid-auto-rows: 1fr;
-  gap: 12px;
+/* Limits is one table on the sheet, the model chip's usage table at the page's width: hairlines between accounts,
+   three amounts to a row, and no card. Its cells are the chip table's own (account-usage.css). */
+.limits-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
-.usage-account {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
-  padding: 18px 20px 14px;
-  border-radius: var(--radius-4xl);
-  background: var(--settings-card-fill);
-  scroll-margin-top: 16px;
+.limits-table col.limits-amount {
+  width: 21%;
 }
-.usage-account:focus-visible {
+.limits-table col.limits-end {
+  width: 40px;
+}
+.limits-table :is(th, td) {
+  padding: 0;
+  font-weight: 400;
+  text-align: left;
+}
+.limits-table thead th {
+  padding-bottom: 12px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+.limits-table tbody > tr:not(.limits-details-row) > * {
+  height: 68px;
+  padding-block: 12px;
+}
+.limits-table tbody > tr:first-child > * {
+  border-top: var(--hairline) solid var(--line);
+}
+/* A row that carries on the one above it sits close under it. */
+.limits-table tbody > tr[data-more] > * {
+  height: auto;
+  padding-top: 0;
+}
+.limits-table tbody > tr:focus-visible {
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.usage-account-heading {
+.limits-table .usage-table-cell {
+  padding-right: 16px;
+}
+.limits-table .usage-table-date {
+  white-space: normal;
+}
+.limits-identity {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+  padding-right: 16px;
 }
-.usage-account-identity {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.limits-identity-text {
+  display: grid;
   min-width: 0;
 }
-.usage-account-identity > div {
-  min-width: 0;
+.limits-name {
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: var(--leading-21);
 }
-.usage-account-identity img {
-  flex-shrink: 0;
-}
-.usage-account-identity :is(h2, p),
-.usage-credit h3 {
+.limits-name,
+.limits-context {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.usage-account-identity h2 {
-  color: var(--ink);
-  font-size: var(--text-md);
-  line-height: var(--leading-23);
-  letter-spacing: var(--text-md--letter-spacing);
-}
-.usage-account-identity p {
+.limits-context,
+.limits-reset-note,
+.limits-failed {
   color: var(--ink-4);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  line-height: var(--leading-18);
 }
-.usage-account-status {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  margin-right: -6px;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-.usage-account-status [data-warning] {
-  color: var(--warn);
-}
-/* Front and back share one area: Details lies over the limits instead of adding height. */
-.usage-account-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-.usage-account-front {
-  display: grid;
-  align-content: start;
-  gap: 16px;
-}
-/* Details scroll inside the card; the fade over the bottom padding shows there is more. */
-.usage-account-details {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  padding-bottom: 16px;
-  overflow-y: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+.limits-reset-note {
   color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: var(--leading-21);
 }
-.usage-account-details[hidden] {
-  display: none;
-}
-/* A limit is a 48px ring, the share left as a stat, then the limit's name and its reset, which are what the
-   card is read for: they are never cut short. Limits sit side by side only where each keeps room for its
-   words, and one to a row otherwise; a line too long for its column wraps. */
-.usage-windows {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 16px 20px;
-}
-.usage-window {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.usage-credit {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.usage-ring {
-  display: block;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-}
-.usage-ring svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-.usage-ring circle {
-  fill: none;
-  stroke-width: 3;
-}
-.usage-ring-track {
-  stroke: var(--surface-3);
-}
-.usage-ring-fill {
-  stroke: var(--ink);
-  stroke-linecap: round;
-  transition: stroke-dasharray var(--duration-resize) var(--ease-out);
-}
-.usage-window[data-warning] .usage-ring-fill {
-  stroke: var(--warn);
-}
-.usage-window-label {
-  display: grid;
-  min-width: 0;
-}
-.usage-window-label h3,
-.usage-credit h3 {
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  font-weight: 400;
-}
-.usage-window-label p {
-  color: var(--ink-4);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-.usage-window[data-warning] .usage-window-label p,
-.usage-reset-note[data-warning] {
+.limits-reset-note[data-warning],
+.limits-failed [role="alert"] {
   color: var(--warn);
 }
-.usage-window-value {
-  margin-bottom: 2px;
-  color: var(--ink);
-  font-size: var(--text-stat);
-  line-height: var(--text-stat--line-height);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.usage-window-value[data-empty] {
-  color: var(--ink-3);
-  font-size: var(--text-base);
-  line-height: var(--leading-25);
-}
-.usage-credit strong {
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.usage-details-toggle {
+.limits-failed {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
 }
-.usage-details-toggle > svg {
-  color: var(--ink-4);
+.limits-state {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.limits-state .limits-failed {
+  font-size: var(--text-sm);
+}
+.limits-toggle {
+  margin-left: auto;
+}
+.limits-toggle > svg {
   transition: transform var(--duration-swap) var(--ease-out);
 }
-.usage-details-toggle[aria-expanded="true"] > svg {
+.limits-toggle[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
-.usage-reset-note {
+/* The opened report sits under the account's name: its facts in the table's own columns, then the provider's notes
+   and the account's actions. */
+.limits-details {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 22px;
   color: var(--ink-2);
   font-size: var(--text-xs);
+  line-height: var(--leading-21);
 }
-.usage-empty {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-.usage-report {
+.limits-facts {
   display: grid;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 21%) 40px;
 }
-.usage-report > div {
+.limits-facts > div {
+  min-width: 0;
+  padding-right: 16px;
+}
+.limits-facts > div:first-child,
+.limits-notes,
+.limits-actions {
+  padding-left: 30px;
+}
+.limits-facts dt {
+  color: var(--ink-4);
+}
+.limits-notes {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  gap: 12px;
+  gap: 8px;
+  max-width: 680px;
 }
-.usage-report dt {
-  color: var(--ink-3);
+.limits-notes:empty {
+  display: none;
 }
-.usage-account-footer {
+.limits-actions {
   display: flex;
+  gap: 8px;
+}
+.limits-actions svg {
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+/* The agents with no limits to report, in one line under the table. */
+.limits-quiet {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-right: -6px;
-  font-size: var(--text-xs);
+  gap: 8px 20px;
+  color: var(--ink-4);
+  font-size: var(--text-sm);
+}
+.limits-table + .limits-quiet {
+  margin-top: 18px;
+}
+.limits-quiet ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.limits-quiet li {
+  display: flex;
+}
+.limits-quiet-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.limits-quiet-account > svg {
+  color: var(--ink-4);
 }
 .settings-agent-location > summary:focus-visible {
   outline: 2px solid var(--ring);
@@ -321,7 +271,7 @@
 }
 .usage-footnote {
   max-width: 650px;
-  margin-top: 20px;
+  margin-top: 28px;
   color: var(--ink-4);
   font-size: var(--text-xs);
   line-height: 1.6;
@@ -329,14 +279,6 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-section-menu {
     transition: none;
-  }
-}
-@media (forced-colors: active) {
-  .usage-ring-track {
-    stroke: CanvasText;
-  }
-  .usage-ring-fill {
-    stroke: Highlight;
   }
 }
 
@@ -353,7 +295,7 @@
 
 /* Inside a card the raised roles step up from the card's own fill, so secondary buttons, hovers
    and selected fills stay visible on it in every palette. */
-.settings-shell :is(.settings-group, .settings-card, .settings-disclosure, .settings-agent-list, .settings-account-list, .usage-account, .memory-control) {
+.settings-shell :is(.settings-group, .settings-card, .settings-disclosure, .settings-agent-list, .settings-account-list, .memory-control) {
   --surface-2: color-mix(in srgb, var(--ink) 7%, transparent);
   --surface-3: color-mix(in srgb, var(--ink) 11%, transparent);
 }

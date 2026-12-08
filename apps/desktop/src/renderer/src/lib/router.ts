@@ -12,7 +12,7 @@ export type TaskTab = "chat" | "spec" | "files" | "commits" | "memory";
 export type MessageTarget = { runId: string; turn: number; messageId: string; note?: true };
 
 /** The sections Settings is divided into, in the order it lists them. */
-export const SETTINGS_SECTIONS = ["usage", "connections", "account", "cloud", "slack", "phone", "skills", "connectors", "devices", "appearance", "general", "memory", "data"] as const;
+export const SETTINGS_SECTIONS = ["usage", "connections", "account", "cloud", "slack", "phone", "skills", "connectors", "devices", "computer", "appearance", "general", "memory", "data"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const settingsSections: ReadonlySet<string> = new Set<SettingsSection>(SETTINGS_SECTIONS);
 
@@ -25,6 +25,7 @@ export type Route =
   | { view: "newtask"; projectId?: string; threadId?: string }
   /** A conversation, optionally with a message to bring into view there, such as a search result. */
   | { view: "thread"; threadId: string; message?: MessageTarget }
+  | { view: "dashboard" }
   | { view: "tasks" }
   | { view: "pulls" }
   | { view: "people"; spaceId: string; section?: "invitations" | "seats" }
@@ -152,8 +153,8 @@ export function openThread(threadId: string, message?: MessageTarget): void {
 }
 
 /** Screens a spec names without an id. */
-type PlainView = "tasks" | "pulls" | "memory" | "scheduled" | "diagnostics" | "newthread";
-const plainViews: ReadonlySet<string> = new Set<PlainView>(["tasks", "pulls", "memory", "scheduled", "diagnostics", "newthread"]);
+type PlainView = "dashboard" | "tasks" | "pulls" | "memory" | "scheduled" | "diagnostics" | "newthread";
+const plainViews: ReadonlySet<string> = new Set<PlainView>(["dashboard", "tasks", "pulls", "memory", "scheduled", "diagnostics", "newthread"]);
 
 function isPlainView(view: string | undefined): view is PlainView {
   return view !== undefined && plainViews.has(view);

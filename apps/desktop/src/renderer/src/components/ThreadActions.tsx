@@ -13,7 +13,7 @@ import { useProjectThreadPrefs } from "../lib/thread-prefs";
 import { useThreadTabs } from "../lib/thread-tabs";
 import { useUi } from "../lib/ui";
 import { floatingGround } from "../lib/use-anchor-ground";
-import { AlarmClock, AppWindow, ChevronRight, CircleCheck, Columns2, GitFork, MailOpen, PenSquare, Pencil, Pin, PinOff, RotateCcw, SquarePlus, Trash2 } from "./icons";
+import { AlarmClock, AppWindow, ChevronRight, CircleCheck, Columns2, GitFork, MailOpen, Pencil, Pin, PinOff, Plus, RotateCcw, SquarePlus, Trash2 } from "./icons";
 import { menuItem, menuItemDanger, menuPopup, menuSeparator } from "./menu";
 import { ThreadPlaceItems } from "./ThreadPlaceItems";
 import { HostedMenuReason } from "./HostedMenuReason";
@@ -203,12 +203,12 @@ function NewSubthreadItem({ thread, parts: M }: { thread: ThreadSummary; parts: 
   if (held)
     return (
       <HostedMenuReason parts={M} reason={held}>
-        <PenSquare size={13} /> New subthread
+        <Plus size={13} /> New subthread
       </HostedMenuReason>
     );
   return (
     <M.Item className={menuItem} disabled={Boolean(thread.teamInstanceId)} onClick={() => newSubthread(thread.id)}>
-      <PenSquare size={13} /> New subthread
+      <Plus size={13} /> New subthread
     </M.Item>
   );
 }
@@ -218,6 +218,7 @@ function ThreadForkActions({ thread, parts: M, header }: { thread: ThreadSummary
   const mutating = useThreadMutationPending(thread.id);
   // A cloud thread forks where its server serves forks; until then Fork is held with the reason.
   const held = useHostedCapabilities(thread).reason("fork");
+  const unavailable = forkUnavailable(thread.agent, thread.activity !== "idle");
   if (placeOf(thread) === PLACES.hosted && held)
     return (
       <>
@@ -237,8 +238,8 @@ function ThreadForkActions({ thread, parts: M, header }: { thread: ThreadSummary
       {header ? <NewSubthreadItem thread={thread} parts={M} /> : null}
       <M.Item
         className={menuItem}
-        disabled={Boolean(thread.teamInstanceId) || mutating || fork.isPending || Boolean(forkUnavailable(thread.agent))}
-        data-tip={forkUnavailable(thread.agent) ?? undefined}
+        disabled={Boolean(thread.teamInstanceId) || mutating || fork.isPending || Boolean(unavailable)}
+        data-tip={unavailable ?? undefined}
         onClick={() => fork.mutate({ id: thread.id }, { onSuccess: (t) => openThread(t.id) })}
       >
         <GitFork size={13} /> {fork.isPending ? "Forking…" : "Fork"}

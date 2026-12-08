@@ -152,7 +152,7 @@ describe("phone access", () => {
     const system = vi.spyOn(core.system, "infoFor").mockResolvedValue({ dataDir, harnesses, gh: { installed: false, path: null } });
     const plans: Record<string, string> = { codex: "Pro", claude: "Max" };
     // The reports as the Mac's own Settings > Usage gets them: an email, a reset token, the CLI's words, a config folder.
-    const usage = vi.spyOn(core.providerUsage, "read").mockImplementation(async (provider, claudeAccountId) => ({
+    const usage = vi.spyOn(core.providerUsage, "shared").mockImplementation(async (provider, claudeAccountId) => ({
       provider,
       ...(claudeAccountId ? { claudeAccountId } : {}),
       status: "available",
@@ -378,6 +378,17 @@ describe("phone access", () => {
     await phone.until(() => phone.closed);
     expect(phone.closing).toBe("removed");
     expect(await RemoteTestClient.connect({ route, macKey, device: phone.keys })).toBe("unpaired");
+  });
+
+  it("tells a phone to load again the runs it follows that show something else now, as after a rewind", async () => {
+    // The cases before filled every session a Mac allows, so this one asks the first phone.
+    const phone = phones[0]!;
+    phone.interest(["run-rewound"]);
+    await phone.request("projects.list", {});
+    const before = phone.gaps.length;
+    core.remote.publish({ type: "gap", runIds: ["run-rewound", "run-elsewhere"] });
+    await phone.until(() => phone.gaps.length > before);
+    expect(phone.gaps.slice(before)).toEqual([["run-rewound"]]);
   });
 
   it("tells phones the Mac is shutting down before it closes", async () => {

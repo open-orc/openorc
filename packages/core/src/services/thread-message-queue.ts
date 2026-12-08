@@ -1,4 +1,5 @@
-import { audit, orclings, redact, threadQueue, threads, type Db } from "@openorc/db";
+import { LiveInputUnavailable } from "@openorc/agents";
+import { audit, orclings, redact, runs as runRepo, threadQueue, threads, type Db } from "@openorc/db";
 import type { QueuedMessage, Run, Thread, ThreadMessage } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
 import type { Logger } from "../transport.js";
@@ -23,6 +24,7 @@ export class ThreadMessageQueue {
     private readonly continueThread: (id: string, input: ContinueThreadInput) => Promise<Run>,
     private readonly publicQueueFollowUp: ThreadService["queueFollowUp"],
     private readonly publicStopAccepting: ThreadService["stopAccepting"],
+    private readonly arrive: ThreadService["rewinds"]["arrive"],
   ) {}
 
   private thread(id: string): Thread {
@@ -108,6 +110,16 @@ export class ThreadMessageQueue {
   }
 
   /**
+   * A start in a resolved thread brings it back. One the person did not make, such as an Orcling's, is refused where the
+   * project keeps resolved threads resolved: a run there would work unseen, and bringing the thread back is the person's call.
+   */
+  reopenForStart(thread: Thread, origin: MessageOrigin): void {
+    if (origin === "automatic" && this.staysResolved(thread.id))
+      throw new Error(`The thread "${thread.title}" is resolved, and its project keeps resolved threads resolved. Ask the person to reopen it.`);
+    if (thread.archivedAt !== null) this.reopen(thread.id);
+  }
+
+  /**
    * Brings a thread back from Resolved with the threads resolved along with it. A message held in one of those while
    * it was there, such as an automation's in a project that keeps resolved threads resolved, goes out now; the caller
    * sees to the thread's own queue.
@@ -160,15 +172,17 @@ export class ThreadMessageQueue {
     if (live.agent !== thread.agent || !this.runs.canDeliver(live.id)) {
       throw new Error(this.runs.steerUnavailableReason(live.id) ?? "The agent cannot take a message right now. It stays queued.");
     }
+    const arrived = this.arrive(id);
     const operation = (async () => {
       threadQueue.update(this.db, item.id, "delivering");
       try {
-        await this.runs.send(live.id, item.text, { attachments: item.attachments });
+        await this.runs.send(live.id, item.text, { attachments: item.attachments, messageId: item.requestKey });
         threadQueue.update(this.db, item.id, "delivered");
       } catch (error) {
         threadQueue.update(this.db, item.id, "interrupted", error instanceof Error ? error.message : String(error));
         throw error;
       } finally {
+        arrived();
         this.draining.delete(id);
         this.invalidate(["threads", `thread:${id}`]);
         void Promise.resolve().then(() => this.drainQueue(id));
@@ -192,7 +206,7 @@ export class ThreadMessageQueue {
     const operation = (async () => {
       threadQueue.update(this.db, next.id, "delivering");
       try {
-        await this.deliver(thread, next.text, "user", next.attachments);
+        await this.deliver(thread, next.text, "user", next.attachments, { messageId: next.requestKey });
         threadQueue.update(this.db, next.id, "delivered");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -219,7 +233,12 @@ export class ThreadMessageQueue {
     this.rejectRetiredThread(thread.id);
     const live = this.runs.liveRunForThread(thread.id);
     if (live && live.agent === thread.agent) {
-      await this.runs.send(live.id, text, { role, attachments, recordPrompt, unprompted, messageId });
+      const arrived = this.arrive(thread.id);
+      try {
+        await this.runs.send(live.id, text, { role, attachments, recordPrompt, unprompted, messageId });
+      } finally {
+        arrived();
+      }
       return;
     }
     await this.continueThread(thread.id, {
@@ -236,6 +255,24 @@ export class ThreadMessageQueue {
       unprompted,
       promptMessageId: messageId,
     });
+  }
+
+  /**
+   * A message from the person into a run: into the running turn when it can take one, else queued for the thread. Either
+   * way it brings a resolved thread back, as a queued one does.
+   */
+  async sendToRun(runId: string, text: string, attachments?: string[], messageId?: string): Promise<void> {
+    const threadId = runRepo.get(this.db, runId)?.threadId;
+    const arrived = threadId ? this.arrive(threadId) : null;
+    try {
+      if (threadId) this.reopenForMessage(threadId);
+      await this.runs.send(runId, text, { attachments, messageId });
+    } catch (error) {
+      if (!(error instanceof LiveInputUnavailable) || !threadId) throw error;
+      this.queue(threadId, text, attachments ?? [], messageId);
+    } finally {
+      arrived?.();
+    }
   }
 
   /**

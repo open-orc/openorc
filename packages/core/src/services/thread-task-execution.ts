@@ -43,10 +43,7 @@ type ThreadStart = { account: string | undefined; fastMode?: boolean; choice?: T
 /** What picks a task's thread: a person's choice of model and account, or a starter's model and its own account. */
 type ThreadPick = { choice?: ThreadChoice | undefined; selected?: Pick<Thread, "agent" | "model" | "effort"> | undefined; ownAccount?: string | undefined };
 
-/**
- * How a task's thread starts: `withTask` false sends the prompt alone, as a button set not to include the task does.
- * `origin` "automatic" is a start the person did not make, such as an Orcling's, which never brings a thread back from Resolved.
- */
+/** How a task's thread starts: `withTask` false sends the prompt alone, as a button set not to include the task does. `origin` says who made the start. */
 type TaskStartOptions = { withTask?: boolean; byButton?: boolean; origin?: MessageOrigin };
 
 interface TaskThreadContext {
@@ -57,12 +54,16 @@ interface TaskThreadContext {
   delete(id: string): Promise<void>;
   handoffBrief(thread: Thread, own: Run[]): string;
   rejectRetiredThread(id: string | null): void;
+  /** Resolves once no rewind, undo or redo is changing the conversation. */
+  rewindSettled(id: string): Promise<void>;
 }
 
 /** Owns task assignment, start identity, workspace preparation, and return reports. */
 export class ThreadTaskExecution {
   private readonly startingTaskThreads = new Map<string, { key: string; promise: Promise<Run> }>();
   private readonly startingTasks = new Map<string, { location: WorkspaceMode; promise: Promise<Task> }>();
+  /** Each thread's last task report on its way to it, which the next one waits for. */
+  private readonly reporting = new Map<string, Promise<void>>();
 
   constructor(
     private readonly db: Db,
@@ -71,7 +72,7 @@ export class ThreadTaskExecution {
     private readonly invalidate: (keys: string[]) => void,
     private readonly log: Logger,
     private readonly writers: WorkspaceWriters,
-    private readonly queue: Pick<ThreadMessageQueue, "hasTaskThreadReservation" | "reserveTaskThread" | "releaseTaskThread" | "deliver" | "staysResolved" | "reopen">,
+    private readonly queue: Pick<ThreadMessageQueue, "hasTaskThreadReservation" | "reserveTaskThread" | "releaseTaskThread" | "deliver" | "staysResolved" | "reopenForStart">,
     private readonly context: TaskThreadContext,
   ) {}
 
@@ -298,10 +299,7 @@ export class ThreadTaskExecution {
     this.assertTaskThreadStartAllowed(task, workspaceMode, input);
     const thread = this.context.taskThreadForStart(taskId, input ? { agent: input.agent, model: input.model ?? null, effort: input.effort ?? null } : undefined);
     if (workspaceMode && workspaceMode !== thread.workspaceMode) throw new Error("Move the thread to change its workspace before starting this task.");
-    // A run there would work unseen in Resolved, and bringing the thread back is the person's call.
-    if (origin === "automatic" && this.queue.staysResolved(thread.id))
-      throw new Error(`The thread "${thread.title}" is resolved, and its project keeps resolved threads resolved. Ask the person to reopen it.`);
-    if (thread.archivedAt !== null) this.queue.reopen(thread.id);
+    this.queue.reopenForStart(thread, origin);
     if (!input && thread.mode !== "act") throw new Error("Switch the thread to Act before starting this task.");
     this.queue.reserveTaskThread(thread.id);
     return { task, thread };
@@ -622,8 +620,23 @@ export class ThreadTaskExecution {
    * plan mode the result waits in the thread for the user.
    */
   async onTaskRunFinished(run: Run, task: Task): Promise<void> {
-    if (!task.threadId) return;
-    const thread = threads.get(this.db, task.threadId);
+    const threadId = task.threadId;
+    if (!threadId) return;
+    // One at a time, so a report that comes in while the one before starts Claude goes into that run, not a second start.
+    const report = (this.reporting.get(threadId) ?? Promise.resolve()).then(() => this.reportToThread(threadId, run, task));
+    const reported = report.catch(() => undefined);
+    this.reporting.set(threadId, reported);
+    try {
+      await report;
+    } finally {
+      if (this.reporting.get(threadId) === reported) this.reporting.delete(threadId);
+    }
+  }
+
+  private async reportToThread(threadId: string, run: Run, task: Task): Promise<void> {
+    // A rewind under way would fail on the report's notice and refuse the report, so both wait until it is done.
+    await this.context.rewindSettled(threadId);
+    const thread = threads.get(this.db, threadId);
     if (!thread) return;
     // The report is not the person's word: a thread its project keeps resolved stays there, one resolved by its age too.
     const kept = this.queue.staysResolved(thread.id);

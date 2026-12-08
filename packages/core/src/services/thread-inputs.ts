@@ -52,6 +52,8 @@ export interface StartThreadInput {
   title: string | undefined;
   /** How the first message shows: what the user typed, or a system notice such as a scheduled prompt. */
   promptRole?: "user" | "system";
+  /** The id the first message is recorded under, when its starter already shows it as sent. */
+  promptMessageId?: string | undefined;
   /** A worktree prepared elsewhere that the conversation adopts: a pull request checked out detached, or its parent's on its branch. */
   checkout?: { path: string; baseSha: string; branch?: string };
 }

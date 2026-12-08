@@ -1,10 +1,16 @@
 /*
- * The homepage uses one ground, raised planes, two-tone headings, and one ink pill.
- * The app is shown frameless, since each tile is its ground.
+ * The homepage uses one ground, raised planes, two-tone headings, and one ink pill. In the dark theme it is a black
+ * room: every piece is a sheet of smoked glass, and the only lights are lamps behind the sheets' top edges
+ * (lamps.css). In the light theme the room's own light is on: the lamps rest and the page keeps its white pieces.
+ * The layout is the same in both.
  */
 .home-page {
   --section-gap: clamp(96px, 10vw, 144px);
+  --card-radius: 20px;
   overflow: clip;
+  /* A lamp's light in the air lies behind the whole page's content, so it can reach past its section and never cover
+     a word. */
+  isolation: isolate;
 }
 .home-page h2 {
   max-width: none;
@@ -16,43 +22,14 @@
   gap: 10px;
 }
 
-/* The first screen is one room. Its field fades before the low-left claim. */
-.site-home {
-  --hero-header-height: 92px;
-  --hero-gutter: clamp(24px, 5.556vw, 80px);
-}
-.site-home .site-header {
-  --header-height: var(--hero-header-height);
-}
-.site-home .site-header[data-at-top] {
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.site-home .nav {
-  width: min(1760px, calc(100% - 2 * var(--hero-gutter)));
-}
+/* The first screen: the words, the way in across from the agents, then the app. The words start 68px under the
+   header's controls. */
 .home-page .hero {
-  position: relative;
-  isolation: isolate;
-  min-height: 720px;
-  height: min(100svh, 1080px);
-  margin-top: calc(-1 * var(--hero-header-height));
-  overflow: hidden;
-}
-.home-page .hero-lattice {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.home-page .hero-copy {
-  position: absolute;
-  z-index: 1;
-  left: max(var(--hero-gutter), calc((100% - 1760px) / 2));
-  bottom: 96px;
+  padding-top: calc(86px - var(--header-height) / 2);
 }
 .home-page .hero-title {
+  /* Large type sits a hair right of its box; this brings its ink onto the column's edge. */
+  margin-left: -0.012em;
   font-size: clamp(40px, 4.306vw, 68px);
   line-height: 1.04;
   letter-spacing: -0.038em;
@@ -60,29 +37,40 @@
 .home-page .hero-title .quiet {
   display: block;
 }
-.home-page .hero-copy .hero-actions {
-  gap: 24px;
-  margin-top: 40px;
+.home-page .hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-top: 32px;
 }
-.home-page .hero-copy .button {
+.home-page .hero-row .hero-actions {
+  gap: 20px;
+}
+.home-page .hero .button {
   min-height: 46px;
   padding: 0 22px 0 19px;
   font-size: 15px;
   letter-spacing: -0.012em;
   box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.5);
 }
-:root[data-theme="dark"] .home-page .hero-copy .button {
+/* The one white thing in the dark room keeps a breath of bloom, no more. */
+:root[data-theme="dark"] .home-page .hero .button {
   box-shadow:
     inset 0 -1px 0 rgb(0 0 0 / 0.12),
-    0 0 34px -8px rgb(255 255 255 / 0.42);
+    0 0 30px -10px rgb(255 255 255 / 0.2);
 }
 .home-page .hero-phone {
   min-height: 46px;
   color: var(--muted);
   letter-spacing: -0.012em;
 }
+.home-page .works-with-marks {
+  filter: grayscale(1);
+}
 .home-page .app-preview-section {
-  padding-top: 48px;
+  padding-top: 56px;
 }
 .home-page .preview-window {
   border-radius: var(--radius-card);
@@ -93,12 +81,6 @@
 .home-page :is(.preview-window, .demo-stage) {
   border: var(--hairline) solid var(--rule-strong);
   box-shadow: 0 28px 64px -36px rgb(0 0 0 / 0.28);
-}
-.home-page .app-preview-section .works-with {
-  margin-top: 24px;
-}
-.home-page .app-preview-section .works-with-marks {
-  filter: grayscale(1);
 }
 
 /* Showcase: the heading in the page's column, then a row of cards that starts at the column's left edge and runs off
@@ -217,7 +199,7 @@
   flex-direction: column;
   width: 560px;
   overflow: hidden;
-  border-radius: var(--radius-tile);
+  border-radius: var(--card-radius);
   background: var(--surface);
   scroll-snap-align: start;
 }
@@ -229,7 +211,7 @@
   height: 400px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-tile) var(--radius-tile) 0 0;
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
   background: none;
   color: inherit;
   text-align: left;
@@ -249,7 +231,7 @@
   line-height: 1.75rem;
   letter-spacing: -0.015em;
 }
-.home-page .showcase-card p {
+.home-page .showcase-card > p {
   padding: 8px 32px 32px;
   color: var(--faint);
   font-size: 1rem;
@@ -368,6 +350,204 @@
   display: block;
 }
 
+/* The app stays readable at any width. On a screen too small for its words, a picture of the app narrows its window
+   instead of shrinking it, and the window lays itself out by the app's own narrow rules (app.css, conversation.css,
+   composer.css, controls.css, sidebar.css, floating.css). The side panel closes, the sidebar floats over the work, each
+   thread keeps 360 while the row of threads scrolls sideways, and a narrow thread takes the small gutter. A picture
+   keeps 0.76 of the app's size, so every width below is the app's times 0.76. Phones narrower than 390 show the 390
+   picture, scaled to fit. */
+.home-page .preview-window .hs-mock-app,
+.home-page .demo-stage .hero-scene {
+  --u: max(100cqi / 1512, min(0.76px, 100cqi / 471));
+}
+/* A thread measures itself, as the app's does, so its rules follow its own width. */
+.home-page :is(.preview-window, .demo-stage, .showcase-plane) .hs-pane {
+  container-type: inline-size;
+}
+/* Under 520 a thread reads with the small gutter, and its composer with it. */
+@container (max-width: 395px) {
+  .home-page :is(.hs-column, .hs-composer-area) {
+    padding-inline: calc(12 * var(--u));
+  }
+}
+/* Under 600 a task's document and its tabs take the smaller gutter; under 640 its footer drops the branch. */
+@container (max-width: 456px) {
+  .home-page .hs-doc {
+    padding: calc(28 * var(--u)) calc(24 * var(--u)) calc(40 * var(--u));
+  }
+  .home-page .hs-task-tabs {
+    padding-inline: calc(24 * var(--u));
+  }
+}
+@container (max-width: 486px) {
+  .home-page .hs-doc-footer > .hs-doc-branch {
+    display: none;
+  }
+}
+/* Under 420 a change card gives its actions a row of their own. */
+@container (max-width: 319px) {
+  .home-page .hs-change-head {
+    flex-wrap: wrap;
+    padding-block: calc(8 * var(--u));
+  }
+  .home-page .hs-change-head > .hs-counts {
+    flex: 1;
+  }
+  .home-page .hs-change-actions {
+    margin-left: 0;
+  }
+}
+/* A receipt wraps the items that do not fit its thread, as the app's does. */
+.home-page .hs-receipt {
+  flex-wrap: wrap;
+  row-gap: calc(4 * var(--u));
+}
+/* Words the app keeps on one line: a change card's title, a crumb, a branch. */
+.home-page :is(.hs-change-title, .hs-crumb, .hs-doc-branch > span) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-page .hs-doc-footer > .hs-doc-branch {
+  min-width: 0;
+}
+/* The app cuts a thread clean at its header, and a scene at its full size is drawn so the cut falls between lines.
+   Under 1213 the window is shorter than that, so a thread with more of it above fades at that edge. */
+@media (max-width: 1212px) {
+  .home-page :is(.preview-window, .demo-stage) .hs-transcript[data-above] {
+    mask-image: linear-gradient(to bottom, transparent, #000 calc(16 * var(--u)));
+  }
+}
+/* A row of tabs wider than its column scrolls sideways, as the app's does. An end with more beyond it fades. */
+.home-page .hs-task-tabs .hs-track {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.home-page .hs-task-tabs .hs-track::-webkit-scrollbar {
+  display: none;
+}
+.home-page .hs-task-tabs .hs-track[data-more~="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 16 * var(--u)), transparent);
+}
+.home-page .hs-task-tabs .hs-track[data-more~="start"] {
+  mask-image: linear-gradient(to right, transparent, #000 calc(16 * var(--u)));
+}
+.home-page .hs-task-tabs .hs-track[data-more="start end"] {
+  mask-image: linear-gradient(to right, transparent, #000 calc(16 * var(--u)), #000 calc(100% - 16 * var(--u)), transparent);
+}
+
+/* The app in the first screen: under 1164 its side panel closes, under 700 its sidebar. */
+@media (max-width: 1164px) {
+  .home-page .preview-window .hs-app-panel {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .home-page .preview-window .hs-sidebar {
+    display: none;
+  }
+  .home-page .preview-window .hs-mock-app {
+    height: calc(700 * var(--u));
+  }
+  /* Room for the window's buttons, which the sidebar held. */
+  .home-page .preview-window .hs-app-thread .hs-header {
+    padding-left: calc(88 * var(--u));
+  }
+  /* The thread in front keeps its name; the ones behind give way. */
+  .home-page .preview-window .hs-tab[data-current] {
+    min-width: calc(132 * var(--u));
+  }
+}
+
+/* The demo's window keeps its shape while there is room, and never gets shorter than a narrow window needs. */
+.home-page .demo-stage .hero-scene {
+  height: max(62.5cqi, calc(700 * var(--u)));
+}
+/* Beside its sidebar the window needs 967 across for two threads at 360, and 716 down for the sidebar's list. A
+   tablet shows all of it, a little under the app's 0.76, rather than cut a thread. */
+@media (min-width: 701px) {
+  .home-page .demo-stage .hero-scene {
+    --u: max(100cqi / 1512, min(0.76px, 100cqi / 967));
+    height: max(62.5cqi, calc(716 * var(--u)));
+  }
+}
+@media (max-width: 700px) {
+  /* Each thread keeps 360 and the row of threads scrolls sideways. An edge with more beyond it fades. */
+  .home-page .demo-stage .hs-panes[data-split] {
+    --fade-start: 0px;
+    --fade-end: 0px;
+    --corner: 0px;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    transition:
+      --fade-start var(--duration-leave) ease,
+      --fade-end var(--duration-leave) ease;
+  }
+  .home-page .demo-stage .hs-panes[data-split]::-webkit-scrollbar {
+    display: none;
+  }
+  .home-page .demo-stage .hs-panes[data-split] > .hs-pane {
+    min-width: calc(360 * var(--u));
+  }
+  .home-page .demo-stage .hs-panes[data-split][data-more~="start"] {
+    --fade-start: 16px;
+  }
+  .home-page .demo-stage .hs-panes[data-split][data-more~="end"] {
+    --fade-end: 16px;
+  }
+  /* Under 900 the sidebar floats over the work, closed until the scene opens it. */
+  .home-page .demo-stage .hs-sidebar {
+    position: absolute;
+    z-index: 2;
+    inset: 0 auto 0 0;
+    width: min(calc(247 * var(--u)), calc(100% - 40 * var(--u)));
+    background: var(--hs-bg);
+    box-shadow: 0 0 calc(40 * var(--u)) rgb(0 0 0 / 0.28);
+    visibility: hidden;
+    opacity: 0;
+    translate: calc(-16 * var(--u)) 0;
+    transition:
+      opacity 200ms var(--ease-out),
+      translate 320ms var(--ease-out),
+      visibility 0s 320ms;
+  }
+  .home-page .demo-stage .hero-scene[data-sidebar="open"] .hs-sidebar {
+    visibility: visible;
+    opacity: 1;
+    translate: 0 0;
+    transition-delay: 0s;
+  }
+  /* In the dark room it is a second sheet of the same glass, in front of the first. */
+  :root[data-theme="dark"] .home-page .demo-stage .hero-scene .hs-sidebar {
+    background: var(--sheet);
+    box-shadow:
+      0 0 calc(48 * var(--u)) rgb(0 0 0 / 0.6),
+      inset -0.5px 0 0 rgb(255 255 255 / 0.1);
+  }
+  /* Room for the window's buttons in the thread at the window's left edge. */
+  .home-page .demo-stage .hs-panes:not([data-views]) > .hs-pane:first-child > .hs-header,
+  .home-page .demo-stage .hs-panes[data-views] > .hs-pane > .hs-header {
+    padding-left: calc(88 * var(--u));
+  }
+  /* The buttons keep their corner: once the row has moved, a header passing under them fades out before it. */
+  .home-page .demo-stage .hs-panes[data-split] {
+    mask-image:
+      linear-gradient(to right, transparent var(--corner), #000 calc(var(--corner) + var(--fade-start)), #000 calc(100% - var(--fade-end)), transparent),
+      linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+    mask-size:
+      100% calc(44 * var(--u)),
+      100% calc(100% - 44 * var(--u));
+    mask-position: top, bottom;
+    mask-repeat: no-repeat;
+  }
+  .home-page .demo-stage .hs-panes[data-split][data-more~="start"] {
+    --corner: calc(88 * var(--u));
+  }
+}
+
 /* Agents */
 .home-page .agents-section {
   padding-top: var(--section-gap);
@@ -404,6 +584,11 @@
 .home-page .releases-section {
   padding-top: var(--section-gap);
 }
+/* A jump to the setup lands its top where the header's ground stops being whole, so the line before it stays out of
+   sight. The page stops a jump 100px down. */
+.home-page .setup-section {
+  scroll-margin-top: calc(var(--header-height) / 2 + 30px - 100px);
+}
 
 /* Your setup: equal tiles, each holding a plane with a small still of the part of the app it describes. */
 .home-page .setup-grid {
@@ -415,7 +600,7 @@
   display: flex;
   flex-direction: column;
   padding: 16px 16px 28px;
-  border-radius: var(--radius-tile);
+  border-radius: var(--card-radius);
   background: var(--surface);
 }
 .home-page .setup-card h3,
@@ -551,7 +736,7 @@
   height: 100%;
   min-height: 184px;
   padding: 24px;
-  border-radius: var(--radius-tile);
+  border-radius: var(--card-radius);
   background: var(--surface);
   color: var(--faint);
   font-size: var(--type-control);
@@ -646,9 +831,21 @@
   padding: 0 40px 22px 0;
 }
 
-/* Closing */
+/* The closing: one sheet, a lamp over its last words, and the way in across from them. */
+.home-page .closing-set {
+  margin-top: 144px;
+}
 .home-page .closing {
-  padding-top: var(--section-gap);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 48px;
+  padding: clamp(40px, 5vw, 72px) clamp(24px, 4.5vw, 64px);
+  border-radius: 28px;
+  background: var(--sheet);
+}
+.home-page .closing > :is(h2, p) {
+  grid-column: 1;
 }
 .home-page .closing h2 {
   font-size: var(--type-display);
@@ -658,8 +855,17 @@
   margin-top: 16px;
   font-size: var(--type-lead);
 }
-.home-page .closing .hero-actions {
-  margin-top: 28px;
+.home-page .closing > .hero-actions {
+  grid-area: 1 / 2 / span 2;
+}
+@media (max-width: 900px) {
+  .home-page .closing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-page .closing > .hero-actions {
+    grid-area: auto;
+    margin-top: 28px;
+  }
 }
 
 /* The Slack thread, in Slack's light theme, or its dark one in dark mode. Like Slack, it keeps the newest message in
@@ -944,17 +1150,76 @@
   --slack-mention: #1d9bd1;
 }
 
+/* The dark room. A window is one sheet of smoked glass, lit from inside by its lamps. Its sidebar is the bare sheet,
+   and its panes are a darker coat on it. */
+:root[data-theme="dark"] .home-page :is(.preview-window, .demo-stage) {
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--sheet);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .home-page .preview-window .hs-mock,
+:root[data-theme="dark"] .home-page .demo-stage .hero-scene,
+:root[data-theme="dark"] .home-page :is(.preview-window, .demo-stage) .hs-sidebar {
+  background: none;
+}
+:root[data-theme="dark"] .home-page .preview-window .hs-mock > :is(.hs-app-thread, .hs-app-panel),
+:root[data-theme="dark"] .home-page .demo-stage .hs-panes {
+  background: var(--coat);
+}
+:root[data-theme="dark"] .home-page .hs-shell {
+  background: rgb(30 30 30 / 0.72);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  backdrop-filter: blur(24px) saturate(1.1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.06);
+}
+/* Controls made of glass. */
+:root[data-theme="dark"] .home-page :is(.button-secondary, .round-button) {
+  background: var(--well);
+  box-shadow: var(--glass-edge);
+}
+:root[data-theme="dark"] .home-page :is(.button-secondary, .round-button):hover:not(:disabled) {
+  background: var(--well-hover);
+}
+:root[data-theme="dark"] .home-page .segmented {
+  background: rgb(255 255 255 / 0.045);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.06);
+}
+:root[data-theme="dark"] .home-page .segmented-knob {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+/* Cards are sheets of the same glass as the windows, and what a card shows of the app is a pane on it. No card has a
+   light of its own: every light in the room is a lamp. */
+:root[data-theme="dark"] .home-page :is(.showcase-card, .setup-card, .release-card) {
+  position: relative;
+  background: var(--sheet);
+}
+:root[data-theme="dark"] .home-page .showcase-plane {
+  background: var(--bg);
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1);
+}
+:root[data-theme="dark"] .home-page .setup-visual {
+  background: none;
+}
+:root[data-theme="dark"] .home-page .setup-window {
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
+}
+:root[data-theme="dark"] .home-page a.release-card:hover {
+  background: color-mix(in srgb, var(--sheet), #fff 4.5%);
+}
+:root[data-theme="dark"] .home-page :is(.setup-tag, .release-tag) {
+  background: rgb(255 255 255 / 0.07);
+}
+:root[data-theme="dark"] .home-page .faq-list details {
+  border-color: rgb(255 255 255 / 0.085);
+}
+
 @media (max-width: 1100px) {
   .home-page .releases-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 701px) and (max-width: 1000px) {
-  .home-page .hero-lattice {
-    top: var(--hero-header-height);
-    height: auto;
-    mask-image: linear-gradient(#000 88%, transparent);
   }
 }
 
@@ -962,46 +1227,16 @@
   .home-page {
     --section-gap: 80px;
   }
-  .site-home {
-    --hero-header-height: 56px;
-    --hero-gutter: 24px;
-  }
-  .site-home .nav {
-    width: calc(100% - 2 * var(--gutter));
-  }
-  .home-page .hero {
-    min-height: 680px;
-    max-height: 900px;
-  }
-  .home-page .hero-lattice {
-    inset: 64px auto auto 50%;
-    width: min(200%, 780px);
-    transform: translateX(-70%);
-    height: auto;
-    mask-image: linear-gradient(#000 88%, transparent), linear-gradient(to right, #000 90%, transparent);
-    mask-composite: intersect;
-  }
-  .home-page .hero-copy {
-    right: var(--hero-gutter);
-    bottom: 56px;
-  }
   .home-page .hero-title {
     font-size: clamp(29px, 8.9vw, 40px);
   }
-  .home-page .hero-copy .hero-actions {
-    gap: 8px 16px;
-    margin-top: 28px;
-  }
-  .home-page .hero-copy .button {
+  .home-page .hero .button {
     min-height: 44px;
     padding-inline: 16px;
     font-size: 14px;
   }
   .home-page .hero-phone {
     font-size: 13px;
-  }
-  .home-page .app-preview-section {
-    padding-top: 32px;
   }
   .home-page .watch .segmented button {
     padding-inline: 11px;
@@ -1027,7 +1262,7 @@
   .home-page .showcase-card h3 {
     padding: 24px 24px 0;
   }
-  .home-page .showcase-card p {
+  .home-page .showcase-card > p {
     padding: 8px 24px 28px;
   }
   .home-page [data-card="threads"] .showcase-plane {
@@ -1036,24 +1271,86 @@
   .home-page [data-card="review"] .showcase-plane {
     width: 540px;
   }
-  .home-page [data-card="worktrees"] .showcase-plane {
-    width: 420px;
+  /* The parts of the app, on phones: each at the app's real size, in a window as narrow as its card. */
+  .home-page .showcase-plane .hs-mock {
+    --u: max(100cqi / var(--hs-canvas), min(0.76px, 100cqi / var(--narrowest, 378)));
   }
+  /* Two pictures need a little more than 378 and give up a twentieth of their size for it: the Tasks page, for the
+     whole of its top line, and the editor, for the line being typed with its caret. */
+  .home-page .showcase-plane .hs-mock-tasks {
+    --narrowest: 400;
+  }
+  .home-page .showcase-plane .hs-mock-editor {
+    --narrowest: 392;
+  }
+  /* Under 700 a task's row keeps its status, its title and its move; over 480 it keeps when it last moved too. */
+  @container (max-width: 532px) {
+    .home-page :is(.hs-task-row-label, .hs-task-row-project) {
+      display: none;
+    }
+  }
+  @container (max-width: 365px) {
+    .home-page .hs-task-row-time {
+      display: none;
+    }
+    .home-page .hs-task-list {
+      padding-inline: calc(12 * var(--u));
+    }
+  }
+  /* The worktree thread fills its window. Its menu keeps 8 clear of the window's edges, as the app's menus do, so it
+     covers the thread's column from side to side and the branch's name gives way before its mark does. The window is
+     557 tall: the thread ends behind the menu and its composer starts just below the card, so the card's foot cuts
+     through nothing. */
+  .home-page [data-card="worktrees"] .showcase-plane {
+    bottom: auto;
+    width: calc(100% - 48px);
+  }
+  .home-page [data-card="worktrees"] .hs-mock-worktree {
+    width: calc(100cqi + 247 * var(--u));
+    height: calc(557 * var(--u));
+    margin-left: calc(-247 * var(--u));
+  }
+  .home-page [data-card="worktrees"] .hs-menu {
+    max-width: calc(100% - 16 * var(--u));
+  }
+  .home-page [data-card="worktrees"] .hs-menu-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The menu hangs 8 under the header. The thread's fade starts below that gap, so no line shows in it. */
+  .home-page [data-card="worktrees"] .hs-transcript {
+    mask-image: linear-gradient(to bottom, transparent calc(8 * var(--u)), #000 calc(32 * var(--u)));
+  }
+  /* The Slack thread keeps the size it has beside the app's pictures on a computer, 0.88 of its own, and is as narrow
+     as its card. At 463 tall, the card's foot cuts its composer just under the tools. */
   .home-page [data-card="slack"] .showcase-plane {
     left: 24px;
-    width: 470px;
+    width: calc((100% - 48px) / 0.88);
     max-width: none;
-    height: 440px;
-    transform: scale(calc((100cqi - 48px) / 470px));
+    height: 463px;
+    transform: scale(0.88);
     transform-origin: top left;
   }
+  /* The import menu at the app's size. */
   .home-page [data-card="import"] .showcase-plane {
-    top: 50%;
-    width: 560px;
-    max-width: none;
-    padding: 20px;
-    transform: scale(calc((100cqi - 48px) / 560px));
-    transform-origin: left center;
+    width: calc(100% - 48px);
+    padding: 12px;
+  }
+  .home-page [data-card="import"] .setup-window {
+    width: 100%;
+    padding: 6px;
+    border-radius: 16px;
+    font-size: 0.8125rem;
+  }
+  .home-page [data-card="import"] .setup-row {
+    gap: 9px;
+    min-height: 38px;
+    padding-inline: 10px;
+    border-radius: var(--radius-row);
+  }
+  .home-page [data-card="import"] .setup-quiet {
+    font-size: 0.75rem;
   }
   .home-page .slack-composer-hint {
     display: none;

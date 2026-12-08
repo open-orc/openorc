@@ -1,9 +1,9 @@
 import type { Db } from "@openorc/db";
-import type { ThreadOverviewRpcResults } from "@openorc/protocol";
+import type { LocalServerRpcResults, ThreadOverviewRpcResults } from "@openorc/protocol";
 import { conversationFolder } from "../services/conversation-folder.js";
 import type { ReviewService } from "../services/review.js";
 import { threadOutputs } from "../services/thread-outputs.js";
-import { ThreadServers } from "../services/thread-servers.js";
+import { serverFolders, ThreadServers } from "../services/thread-servers.js";
 import { threadAndProject } from "./context.js";
 import type { Handlers } from "./types.js";
 
@@ -14,8 +14,11 @@ type Dependencies = {
   servers?: ThreadServers;
 };
 
-/** What a thread's Overview reads beside the thread itself: its pull request on GitHub, the files it made, what it serves. */
-export function createThreadOverviewHandlers({ db, review, invalidate, servers = new ThreadServers() }: Dependencies): Pick<Handlers, keyof ThreadOverviewRpcResults> {
+/**
+ * What a thread's Overview reads beside the thread itself: its pull request on GitHub, the files it made, what it serves.
+ * What every project serves is found by the same read of the computer, so it is answered here too.
+ */
+export function createThreadOverviewHandlers({ db, review, invalidate, servers = new ThreadServers() }: Dependencies): Pick<Handlers, keyof ThreadOverviewRpcResults | keyof LocalServerRpcResults> {
   const folder = async (id: string) => (await conversationFolder(db, { kind: "thread", id })).root;
   return {
     "threads.pullRequest": async ({ id }) => {
@@ -40,7 +43,17 @@ export function createThreadOverviewHandlers({ db, review, invalidate, servers =
     "threads.servers": async ({ id }) => servers.list(await folder(id)),
     "threads.stopServer": async ({ id, pid }) => {
       await servers.stop(await folder(id), pid);
-      invalidate([`servers:${id}`]);
+      invalidate([`servers:${id}`, "servers"]);
+      return null;
+    },
+    "servers.list": async ({ projectId }) => {
+      // One project's are every project's narrowed, so a server reads under the same project and thread either way.
+      const listed = await servers.listAcross(serverFolders(db));
+      return projectId ? listed.filter((server) => server.projectId === projectId) : listed;
+    },
+    "servers.stop": async ({ pid }) => {
+      await servers.stopAcross(serverFolders(db), pid);
+      invalidate(["servers"]);
       return null;
     },
   };

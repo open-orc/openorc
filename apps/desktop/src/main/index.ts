@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
-import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { openorcGround } from "@openorc/client/theme";
+import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, MessageChannelMain, nativeTheme, session, shell, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 import { appOrigin, isExternalWebUrl, permitted } from "./app-origin";
 import electronUpdater from "electron-updater";
 import { AppUpdates } from "./app-updates";
@@ -21,10 +22,12 @@ import { imageAssetResponse } from "./image-assets";
 import { installFileViewer } from "./file-viewer";
 import { installImageContextMenu } from "./image-context-menu";
 import { installLinkNavigation } from "./link-navigation";
-import { installWindowAppearance, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
+import { installWindowAppearance, sidebarMaterialOptions, titleBar, TOPBAR_HEIGHT, TRAFFIC_LIGHT_DIAMETER } from "./window-appearance";
 import { installProjectIcons, type ProjectFolder } from "./project-icon-ipc";
 import { closeAllPanes, executeBrowserCommand, installBrowserPane } from "./browser-pane";
 import { installBrowserBridge } from "./browser-bridge";
+import { installComputerBridge } from "./computer-bridge";
+import { createComputerEngine } from "./computer-host";
 import { installPreviewBridge } from "./preview-bridge";
 import { createPreviewHost } from "./preview-host";
 import { installPresence } from "./presence-ipc";
@@ -108,6 +111,8 @@ const previewHost = createPreviewHost();
 // QA builds let a kit reach the host through main's inspector, to time captures against the real panes.
 if (__OPENORC_QA__) Object.assign(globalThis, { __openorcPreview: previewHost });
 const mcpAppSandbox = new McpAppSandbox();
+// The desktop is where main is, so the engine stays here when the core runs inside a WSL distribution.
+const computerEngine = createComputerEngine();
 
 /** The core on this computer, in Electron's utility process. */
 function forkCore(): UtilityProcess {
@@ -172,6 +177,7 @@ function startCore(host: HostChoice): CoreProcess {
   listenForShellEnv(child);
   installProtectedSecrets(child, cores.secretsDir(host));
   installBrowserBridge(child, executeBrowserCommand);
+  installComputerBridge(child, computerEngine?.run ?? null);
   installPreviewBridge(child, previewHost);
   installPresence(child);
   installTrash(child);
@@ -252,9 +258,8 @@ function createWindow(route?: string): BrowserWindow {
     minHeight: 600,
     show: false,
     ...titleBar(process.platform),
-    // Must equal the default palette's dark --bg (codex). The compositor paints this into
-    // newly exposed area during a live resize, and the main process cannot read CSS vars.
-    backgroundColor: "#1a1a1a",
+    ...sidebarMaterialOptions(),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? openorcGround.dark : openorcGround.light,
     webPreferences: {
       preload: join(here, "../preload/index.js"),
       sandbox: true,
@@ -339,6 +344,7 @@ app.whenReady().then(async () => {
   });
   app.once("will-quit", () => {
     void mcpAppSandbox.close();
+    computerEngine?.close();
   });
   // Development runs inside Electron.app, whose bundle still has Electron's icon.
   app.dock?.setIcon(appIcon);

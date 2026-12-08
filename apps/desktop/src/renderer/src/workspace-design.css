@@ -321,10 +321,6 @@
   }
 }
 
-/* The app paints native transparency once; these surrounding columns must respect it. */
-html[data-transparent-shell="true"] .app-shell :is(.app-topbar, .browser-toolbar) {
-  background: transparent;
-}
 .app-shell .workspace-navigation button:focus-visible,
 .thread-rail-title button:focus-visible,
 .page-filters button:focus-visible,

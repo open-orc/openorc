@@ -1,13 +1,14 @@
 import type { Project, RpcMethod, RpcParams, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
 import { WORKSPACE_ID } from "@openorc/protocol";
-import type { RpcQueryOptions } from "@openorc/client";
-import { useEffect, useSyncExternalStore } from "react";
+import { useThreadStart, type RpcQueryOptions } from "@openorc/client";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRpc, useRpcs } from "./client";
+import { starts } from "./outbox";
 import { core } from "./rpc";
 import { spaceNavigation, useSpaceNavigation } from "./space-navigation";
 import { purgeSpaceAccess } from "./space-access";
 import { organizationContentGate } from "./organization-content-gate";
-import { organizationContentState } from "./organization-access-store";
+import { organizationContentState, type OrganizationContentState } from "./organization-access-store";
 import { organizationLease } from "./organization-frozen-content";
 import { closedSpace, type SpaceInventory } from "./space-view";
 
@@ -17,15 +18,18 @@ export function spaceParams<M extends RpcMethod>(method: M, params: RpcParams<M>
   return spaceId && SCOPED.has(method) ? { ...params, spaceId, ...(["threads.list", "threads.resolvedCount"].includes(method) ? { ownership } : {}) } : params;
 }
 
+const closedToPerson = ({ blocked }: Pick<OrganizationContentState, "blocked">): boolean => blocked === "frozen" || blocked === "membership";
+
 /**
  * Whether the space is an organization closed to this person, frozen out of it or no longer in it (left, removed):
  * nothing of it is asked for or shown.
  */
 function useFrozenSpace(spaceId: string | null): boolean {
   const snapshot = useSyncExternalStore(organizationContentGate.subscribe, organizationContentGate.getSnapshot);
-  const blocked = organizationContentState(snapshot, spaceId).blocked;
-  return blocked === "frozen" || blocked === "membership";
+  return closedToPerson(organizationContentState(snapshot, spaceId));
 }
+/** The same as it stands now, for a read made outside a render, such as one started ahead of its screen. */
+export const frozenSpace = (spaceId: string | null): boolean => closedToPerson(organizationContentGate.status(spaceId));
 /** An answer that reached the cache after the organization closed is never handed on. */
 const withheld = <T extends { data: unknown }>(result: T): T => ({ ...result, data: undefined });
 
@@ -59,15 +63,20 @@ export function useSpaceRpcs<M extends RpcMethod>(method: M, params: readonly Rp
   return results;
 }
 
-/** Direct ID reads keep their wire shape; this window supplies the project's scoped presentation. */
+/**
+ * Direct ID reads keep their wire shape; this window supplies the project's scoped presentation. A thread this window is
+ * starting shows as its start describes it until the Mac holds it; `starting` says so, and why the Mac refused it.
+ */
 export function useSpaceThread(id: string, options?: RpcQueryOptions<"threads.get">) {
   const frozen = useFrozenSpace(useSpaceNavigation((state) => state.current));
   const unavailable = Boolean(useUnavailableThread(id)) || frozen;
   const result = useRpc("threads.get", { id }, { ...options, ...(unavailable && { enabled: false }) });
   const known = useSpaceNavigation((state) => state.inventory.find((space) => space.id === state.current)?.threads.find((thread) => thread.id === id));
+  const start = useThreadStart(starts, id);
+  const starting = result.data ? null : start;
   const awaitingAccess = !unavailable && result.isSuccess && result.data === null && known?.owner?.brain === "hosted";
   const data = result.data && known?.projectId ? { ...result.data, projectId: known.projectId } : result.data;
-  return { ...result, awaitingAccess, knownTitle: frozen ? undefined : known?.title, data: unavailable ? null : data };
+  return { ...result, awaitingAccess, starting, knownTitle: frozen ? undefined : known?.title, data: unavailable ? null : (starting?.thread ?? data) };
 }
 
 export function useUnavailableThread(id: string) {
@@ -95,6 +104,19 @@ export function useSpaceProjects(localOnly = false, includeDetached = false) {
       await Promise.all([local.refetch(), ...(current ? [scoped.refetch(), ...remote.map((query) => query.refetch())] : [])]);
     },
   };
+}
+
+/**
+ * Narrows what this computer holds (its servers, what it worked out, its checkouts' pull requests) to the projects of
+ * the space that shows. Until that space's projects are known nothing is held back: what is local never waits on the
+ * space's list, and still shows when that list cannot be read.
+ */
+export function useInSpace(): (projectId: string) => boolean {
+  const projects = useSpaceProjects().data;
+  return useMemo(() => {
+    const ids = projects && new Set(projects.map((project) => project.id));
+    return (projectId: string) => !ids || ids.has(projectId);
+  }, [projects]);
 }
 
 function projectData(scoped: SpaceProject[] | undefined, local: Project[] | undefined, remote: { data: Project | null | undefined; isPending: boolean }[]): Project[] | undefined {

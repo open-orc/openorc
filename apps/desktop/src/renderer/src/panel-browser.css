@@ -93,7 +93,7 @@
   overflow: hidden;
 }
 
-/* The New tab page: the tools as rows in their launcher order, then recent pages by host. */
+/* The New tab page: the tools as rows, a thread's empty and now-and-then ones under More, then recent pages by host. */
 .panel-new-tab {
   height: 100%;
   overflow-y: auto;
@@ -115,6 +115,7 @@
   gap: 2px 8px;
 }
 .panel-tool-shortcut,
+.panel-tool-more,
 .panel-recent-page {
   display: flex;
   align-items: center;
@@ -135,12 +136,23 @@
   flex-shrink: 0;
 }
 .panel-tool-shortcut:hover,
+.panel-tool-more:hover,
 .panel-recent-page:hover {
   background: var(--surface-2);
 }
 .panel-tool-shortcut:active,
+.panel-tool-more:active,
 .panel-recent-page:active {
   background: var(--surface-3);
+}
+/* More takes a line of its own at its words' width, quieter than the tools until pointed at. */
+.panel-tool-more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  color: var(--ink-3);
+}
+.panel-tool-more:hover {
+  color: var(--ink);
 }
 .panel-recent-page > span {
   min-width: 0;

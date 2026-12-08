@@ -125,7 +125,7 @@ export function threadMenu(thread: ThreadSummary, place: MenuPlace, now: Date, p
  */
 function startUnder(thread: ThreadSummary, panels: ThreadPanels = NO_PANELS): ThreadAction[] {
   if (thread.teamInstanceId || thread.orclingId) return [];
-  const item = { kind: "screen", label: "New Subthread", icon: "square.and.pencil", pathname: "/new-subthread" } as const;
+  const item = { kind: "screen", label: "New Subthread", icon: "plus", pathname: "/new-subthread" } as const;
   if (!placeOf(thread).elsewhere) return [item];
   if (panels.startsUnder === undefined) return [];
   return [panels.startsUnder === null ? item : { ...item, held: panels.startsUnder }];

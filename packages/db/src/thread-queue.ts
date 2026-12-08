@@ -16,9 +16,19 @@ interface QueueRow {
 export interface ThreadQueueEntry extends QueuedMessage {
   id: string;
   state: QueueState;
+  requestKey: string;
 }
 function entry(row: QueueRow): ThreadQueueEntry {
-  return { id: row.id, text: row.text, attachments: JSON.parse(row.attachments) as string[], queuedAt: row.created_at, state: row.state, error: row.error, interrupted: row.state === "interrupted" };
+  return {
+    id: row.id,
+    requestKey: row.request_key,
+    text: row.text,
+    attachments: JSON.parse(row.attachments) as string[],
+    queuedAt: row.created_at,
+    state: row.state,
+    error: row.error,
+    interrupted: row.state === "interrupted",
+  };
 }
 
 /** Persistent receipts prevent repeated requests from becoming repeated messages. */
@@ -42,11 +52,19 @@ export const threadQueue = {
         at,
         at,
       );
-      return { id, text: input.text, attachments: input.attachments, queuedAt: at, state: "pending", error: null, interrupted: false };
+      return { id, requestKey: input.requestKey, text: input.text, attachments: input.attachments, queuedAt: at, state: "pending", error: null, interrupted: false };
     });
   },
   list(db: Db, threadId: string): ThreadQueueEntry[] {
     return (db.stmt("SELECT * FROM thread_queue WHERE thread_id = ? AND state IN ('pending','delivering','interrupted') ORDER BY created_at, rowid").all(threadId) as unknown as QueueRow[]).map(entry);
+  },
+  /** Takes every message still waiting off the queue, in order, as when a rewind puts them back in the composer. */
+  drain(db: Db, threadId: string): ThreadQueueEntry[] {
+    return db.transaction(() => {
+      const waiting = threadQueue.list(db, threadId);
+      for (const message of waiting) threadQueue.update(db, message.id, "cancelled");
+      return waiting;
+    });
   },
   update(db: Db, id: string, state: QueueState, error: string | null = null): void {
     db.stmt("UPDATE thread_queue SET state = ?, error = ?, updated_at = ? WHERE id = ?").run(state, error, Date.now(), id);

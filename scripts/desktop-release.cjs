@@ -1,6 +1,6 @@
 /**
  * Desktop release inputs, versions and notes. The release workflows run:
- *   node scripts/desktop-release.cjs next              prints tag=vX.Y.Z when HEAD has unreleased changes for users
+ *   node scripts/desktop-release.cjs next              prints tag=vX.Y.Z, or fails when HEAD has nothing new for users
  *   node scripts/desktop-release.cjs check <tag>       fails unless the tag is newer than every other release
  *   node scripts/desktop-release.cjs prepare           writes RELEASE_TAG's version into the desktop package, then checks the build inputs
  *   node scripts/desktop-release.cjs notes <tag> [--unsigned-windows]   prints the tag's release notes
@@ -191,9 +191,9 @@ function changesUntil(ref) {
 
 function main([command, tag, ...options]) {
   if (command === "next") {
-    if (git("tag", "--points-at", "HEAD").split("\n").some(isReleaseTag)) return console.error("This commit is already released.");
+    if (git("tag", "--points-at", "HEAD").split("\n").some(isReleaseTag)) throw new Error("This commit is already released.");
     const changes = changesUntil("HEAD");
-    if (!changes.features.length && !changes.fixes.length) return console.error("No changes for users since the last release.");
+    if (!changes.features.length && !changes.fixes.length) throw new Error("No changes for users since the last release.");
     const version = nextVersion(
       require("../apps/desktop/package.json").version,
       releaseTags().map((release) => release.slice(1)),

@@ -13,7 +13,7 @@ import { threadCollaborationRpcParams, type ThreadCollaborationRpcResults } from
 import { cloudRemoteRpcParams, type CloudRemoteRpcResults } from "./cloud-remote.js";
 import { UsageHistoryParams } from "./usage-history.js";
 import { ThreadUpdateParams } from "./thread-update.js";
-import { ProjectActivityParams } from "./project-activity.js";
+import { ProjectActivityParams, ProjectsActivityParams } from "./project-activity.js";
 import type { AgentUpdates } from "./agent-updates.js";
 import { accountRpcParams, type AccountRpcResults } from "./account.js";
 import { organizationSetupParams } from "./organization-setup.js";
@@ -28,6 +28,7 @@ import { taskRpcParams, type TaskRpcResults } from "./task-rpc.js";
 import { cloudRpcParams, type CloudRpcResults } from "./cloud.js";
 import { codeExplanationRpcParams, type CodeExplanationRpcResults } from "./code-explanations.js";
 import { editorRpcParams, type EditorRpcResults } from "./code-intelligence.js";
+import { computerRpcParams, type ComputerRpcResults } from "./computer.js";
 import { DevicePanelPush, devicePanelRpcParams, type DevicePanelRpcResults } from "./devices.js";
 import {
   AgentSkill,
@@ -47,6 +48,7 @@ import {
   PushState,
   QueuedMessage,
   ReviewComment,
+  RewindBranch,
   Run,
   RunMode,
   Schedule,
@@ -61,6 +63,7 @@ import {
   ThreadSearchHit,
   ThreadSummary,
   type TurnFileChanges,
+  type RewindPreview,
   WorkspaceMode,
 } from "./domain.js";
 import { AgentEvent, AgentKind, ApprovalDecision, Frame } from "./events.js";
@@ -74,14 +77,16 @@ import { previewRpcParams, type PreviewRpcResults } from "./preview.js";
 import { projectRpcParams, type ProjectRpcResults } from "./projects.js";
 import { BranchName, pullRequestRpcParams, type PullRequestRpcResults } from "./pull-requests.js";
 import { threadOverviewRpcParams, type ThreadOverviewRpcResults } from "./thread-overview.js";
+import { localServerRpcParams, type LocalServerRpcResults } from "./local-servers.js";
+import { workSuggestionRpcParams, type WorkSuggestionRpcResults } from "./work-suggestions.js";
 import { remoteRpcParams, type RemoteRpcResults } from "./remote.js";
-import { slackRpcParams, type SlackStatus } from "./slack.js";
+import { slackRpcParams, type SlackRpcResults } from "./slack.js";
 import type { TaskCheckoutState } from "./task-checkout.js";
 import { type CommentAttempt, CommentRecipient, type TaskComment, type TaskDiscussion } from "./task-comments.js";
 import { taskRefineRpcParams, type TaskRefineRpcResults } from "./task-refine.js";
 import { taskThreadRpcParams, type TaskThreadRpcResults } from "./task-threads.js";
 import { ThreadListParams } from "./thread-list.js";
-import { ResolveAllParams, ResolveAllPreviewParams, type ResolveAllPreview, type ResolveAllResult } from "./thread-resolve-all.js";
+import { resolveAllRpcParams, type ResolveAllRpcResults } from "./thread-resolve-all.js";
 import { ThreadStartParams } from "./thread-start.js";
 import { threadSendRpcParams } from "./thread-send.js";
 import { BranchLoss, type ChangePreview, type CommitChanges, type FileDiff, type RemovalImpact, workspaceChangeRpcParams, type WorkspaceChanges } from "./workspace-changes.js";
@@ -124,6 +129,8 @@ export const rpcParams = {
   ...slackRpcParams,
   ...pullRequestRpcParams,
   ...threadOverviewRpcParams,
+  ...localServerRpcParams,
+  ...workSuggestionRpcParams,
   ...orclingRpcParams,
   ...projectRpcParams,
   ...taskRefineRpcParams,
@@ -134,6 +141,7 @@ export const rpcParams = {
   ...remoteRpcParams,
   ...cloudRpcParams,
   ...devicePanelRpcParams,
+  ...computerRpcParams,
   ...previewRpcParams,
   ...workspaceChangeRpcParams,
   ...worktreeRpcParams,
@@ -189,6 +197,8 @@ export const rpcParams = {
   "usage.history": UsageHistoryParams,
   /** Turns finished per day in a project's own conversations, for the new thread screen. */
   "projects.activity": ProjectActivityParams,
+  /** The same of several projects as one, for the dashboard's week of every project. */
+  "projects.activityAcross": ProjectsActivityParams,
   "providers.codex.reset": z.object({ attemptId: z.string().uuid(), creditId: z.string().min(1).optional(), confirmationToken: z.string().min(1) }),
   /** Active threads by default; every project when none is named. Offset pages older threads in. */
   "threads.list": ThreadListParams,
@@ -197,10 +207,7 @@ export const rpcParams = {
    * whose tree last worked before `quietBefore`, which the asker's clock sets.
    */
   "threads.resolvedCount": z.object({ spaceId: SpaceId.optional(), ownership: z.enum(["mine", "everyone"]).optional(), projectIds: z.array(z.string()), quietBefore: z.number() }).strict(),
-  /** Which threads a project's Resolve all threads would take, and how many it would leave because they are working or wait on the person. */
-  "threads.resolveAllPreview": ResolveAllPreviewParams,
-  /** Resolves those of the previewed roots that still may go, each with the threads under it, as one Resolve takes them. */
-  "threads.resolveAll": ResolveAllParams,
+  ...resolveAllRpcParams,
   "threads.get": z.object({ id: z.string() }),
   "threads.messages": z.object({ id: z.string() }),
   /** The newest thing the person or an agent said in the conversation, its text clipped for a preview. */
@@ -240,6 +247,14 @@ export const rpcParams = {
   "threads.restore": z.object({ id: z.string(), checkpointId: z.string(), requestKey: z.string().min(1).max(200).optional() }),
   /** The files a restore would change, for its confirmation. */
   "threads.restorePreview": z.object({ id: z.string(), checkpointId: z.string() }),
+  /** What going back to one of the user's messages would change: its files, and the commands it stops. */
+  "threads.rewindPreview": z.object({ id: z.string(), messageId: z.string() }),
+  /** The user's messages Claude can no longer go back to, because its session compacted after them. */
+  "threads.rewindBlocked": z.object({ id: z.string() }),
+  /** Takes the conversation, its files, or both back to before one of the user's messages. The message comes back as a draft. */
+  "threads.rewind": z.object({ id: z.string(), messageId: z.string(), restore: z.enum(["all", "conversation", "files"]) }),
+  /** Undo or redo the conversation's latest rewind. Files stay as they are. */
+  "threads.rewindSwitch": z.object({ id: z.string(), rewindId: z.string(), to: RewindBranch }),
   /** Sessions the CLIs keep for this project that are not threads yet. */
   "threads.importable": z.object({ projectId: z.string() }),
   "threads.import": z.object({ projectId: z.string(), sessions: z.array(z.object({ agent: AgentKind, path: z.string() })).min(1) }),
@@ -263,7 +278,13 @@ export const rpcParams = {
   "runs.listForThread": z.object({ threadId: z.string() }),
   "events.listForRun": z.object({ runId: z.string(), afterSeq: z.number().int().optional(), limit: z.number().int().positive().max(5000).optional() }),
   /** A run's events from a turn onward, or its newest `turns`, for replaying what the reader sees. */
-  "events.page": z.object({ runId: z.string(), fromTurn: z.number().int().nonnegative().optional(), turns: z.number().int().positive().optional() }),
+  "events.page": z.object({
+    runId: z.string(),
+    /** The conversation the run is read in: a fork shows its parent's run as it was when the fork was made. Without it, the run shows as its own thread shows it. */
+    threadId: z.string().optional(),
+    fromTurn: z.number().int().nonnegative().optional(),
+    turns: z.number().int().positive().optional(),
+  }),
   "events.toolOutput": z.object({ runId: z.string(), toolCallId: z.string() }),
   "mcpApps.open": z.object({ runId: z.string(), toolCallId: z.string() }),
   // A view is its run's, so a cloud run's views are answered where the run is.
@@ -555,12 +576,16 @@ export interface RpcResults
     HostedParityRpcResults,
     ThreadCollaborationRpcResults,
     CloudRemoteRpcResults,
+    SlackRpcResults,
     PullRequestRpcResults,
     ThreadOverviewRpcResults,
+    LocalServerRpcResults,
+    WorkSuggestionRpcResults,
     OrclingRpcResults,
     ProjectRpcResults,
     TaskRefineRpcResults,
     TaskThreadRpcResults,
+    ResolveAllRpcResults,
     FileRpcResults,
     EditorRpcResults,
     CodeExplanationRpcResults,
@@ -574,6 +599,7 @@ export interface RpcResults
     TaskRpcResults,
     RemoteRpcResults,
     DevicePanelRpcResults,
+    ComputerRpcResults,
     PreviewRpcResults,
     WorktreeRpcResults,
     CloudRpcResults {
@@ -582,18 +608,6 @@ export interface RpcResults
   "tasks.comments.retry": CommentAttempt;
   "tasks.comments.cancel": null;
   "tasks.comments.execute": null;
-  "slack.status": SlackStatus;
-  "slack.direct.save": null;
-  "slack.direct.connect": null;
-  "slack.direct.disconnect": null;
-  "slack.host.save": null;
-  "slack.host.connect": null;
-  "slack.host.disconnect": null;
-  "slack.device.add": { id: string; deviceKey: string };
-  "slack.device.remove": null;
-  "slack.client.save": null;
-  "slack.client.connect": null;
-  "slack.client.disconnect": null;
   "system.info": SystemInfo;
   "system.gh": { installed: boolean };
   "agents.updates.get": AgentUpdates;
@@ -605,11 +619,10 @@ export interface RpcResults
   "providers.limits": import("./provider-usage.js").PlanLimits[];
   "usage.history": import("./usage-history.js").UsageHistory;
   "projects.activity": import("./project-activity.js").ProjectActivity;
+  "projects.activityAcross": import("./project-activity.js").ProjectActivity;
   "providers.codex.reset": import("./provider-usage.js").ResetResult;
   "threads.list": ThreadSummary[];
   "threads.resolvedCount": number;
-  "threads.resolveAllPreview": ResolveAllPreview;
-  "threads.resolveAll": ResolveAllResult;
   "threads.get": ThreadSummary | null;
   "threads.messages": ThreadMessage[];
   "threads.lastMessage": ThreadMessage | null;
@@ -637,6 +650,10 @@ export interface RpcResults
   "threads.turnChanges": TurnFileChanges;
   "threads.restore": null;
   "threads.restorePreview": ChangePreview;
+  "threads.rewindPreview": RewindPreview;
+  "threads.rewindBlocked": { messageIds: string[] };
+  "threads.rewind": { draft: { text: string; attachments: string[] } | null };
+  "threads.rewindSwitch": null;
   "threads.importable": ImportableSession[];
   "threads.import": Thread[];
   "threads.send": null;
@@ -674,6 +691,7 @@ export interface RpcResults
   "workspace.cleanup": Task;
   "workspace.removalImpact": RemovalImpact;
   "workspace.usage": { bytes: number };
+  "runs.delivery": boolean;
   "runs.start": Run;
   "runs.send": null;
   "runs.interrupt": null;

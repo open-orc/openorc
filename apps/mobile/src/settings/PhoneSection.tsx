@@ -4,6 +4,7 @@ import { Switch, View } from "react-native";
 import { APPEARANCES, chooseAppearance, useAppearance, type AppearanceChoice } from "../appearance";
 import { DEVICE } from "../device";
 import { ChevronsUpDown, Orclings, SunMoon } from "../generated/icons";
+import { useSplit } from "../split-context";
 import { setOrclingFaces, useOrclingFaces } from "../orclings/face-row";
 import { useOrclingChats } from "../orclings/orcling-chats";
 import { haptic } from "../ui/haptics";
@@ -61,14 +62,15 @@ function AppearanceRow() {
 /** Whether Threads shows the Orclings' faces at its top; off, the Orclings tab counts the ones that need you instead. */
 function OrclingFacesRow() {
   const shown = useOrclingFaces();
+  const label = useSplit() ? "Orclings on Threads" : "Orclings in history";
   return (
     <View className={rowClass}>
       <RowLines
         lead={<Orclings size={16} className="text-ink-4" />}
-        label="Orclings on Threads"
+        label={label}
         trailing={
           <Switch
-            accessibilityLabel="Orclings on Threads"
+            accessibilityLabel={label}
             value={shown}
             onValueChange={(next) => {
               haptic.select();

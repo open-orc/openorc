@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { BoardColumnJob, OnlineTaskRun } from "@openorc/protocol";
 import { z } from "zod";
 import type { HostedSpaces } from "./index.js";
@@ -64,17 +63,17 @@ export class TaskRuns {
 
   /** Takes a run for this computer; gone when another of the person's computers took it, or the card moved on. */
   async claim(spaceId: string, id: string): Promise<boolean> {
-    return (await this.deps.session.in(spaceId).request(RUN_ROUTES.claim(id), { requestId: randomUUID() })).state === "claimed";
+    return (await this.deps.session.in(spaceId).request(RUN_ROUTES.claim(id), { requestId: crypto.randomUUID() })).state === "claimed";
   }
 
   /** Says this computer has no folder for the run's project, which its card shows. */
   async noFolder(spaceId: string, id: string): Promise<void> {
-    await this.deps.session.in(spaceId).request(RUN_ROUTES.report(id), { requestId: randomUUID(), state: "no_folder" });
+    await this.deps.session.in(spaceId).request(RUN_ROUTES.report(id), { requestId: crypto.randomUUID(), state: "no_folder" });
   }
 
   /** Says the run's agent finished its turn here, so its card stops saying it runs. */
   async finished(spaceId: string, id: string): Promise<void> {
-    await this.deps.session.in(spaceId).request(RUN_ROUTES.report(id), { requestId: randomUUID(), state: "finished" });
+    await this.deps.session.in(spaceId).request(RUN_ROUTES.report(id), { requestId: crypto.randomUUID(), state: "finished" });
   }
 
   #emit(spaceIds: readonly string[]): void {

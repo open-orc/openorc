@@ -1,21 +1,20 @@
 import { Popover } from "@base-ui/react/popover";
-import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, isHarnessId, type HarnessId, percentLeft, type AllowanceWindow, type ProviderUsage, type ThreadSummary } from "@openorc/protocol";
-import { allowanceState, cloudAccountChoices, conversationCost, creditBalanceLabel, formatCost, formatUsageTime, usageMeter, usageResetLabel, type ModelChoice } from "@openorc/client";
+import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, isHarnessId, type HarnessId, type ProviderUsage, type ThreadSummary } from "@openorc/protocol";
+import { cloudAccountChoices, conversationCost, formatCost, usageMeter, type ModelChoice } from "@openorc/client";
 import { useEffect, useState, type ReactNode } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { useRpc } from "../lib/client";
-import { useUsageAccounts, usageAccountId, usageParams, USAGE_MAX_AGE_MS, type UsageAccount, type UsageAccountReport } from "../lib/account-usage-data";
+import { useUsageAccounts, usageAccountId, usageParams, usageReadStatus, USAGE_MAX_AGE_MS, type UsageAccount, type UsageAccountReport } from "../lib/account-usage-data";
 import { useClaudeAccountId } from "../lib/claude-account";
 import { useRouter } from "../lib/router";
-import { usageRows, type UsageAmount } from "../lib/usage-rows";
+import { usageRows } from "../lib/usage-rows";
 import { floatingGround } from "../lib/use-anchor-ground";
 import { HarnessLogo } from "./HarnessLogo";
 import { AmountShare } from "./ContextUsage";
+import { AmountCell, emptyWords, readingOf } from "./UsageAmount";
 import { Signal } from "./icons";
 import { Tooltip } from "./ui";
 
-/** A limit's disc in the table. */
-const USAGE_ICON = 16;
 /** The meter's disc in the model chip, the size of the chip's own marks. */
 const MARK = 14;
 
@@ -56,34 +55,8 @@ function useConversationCost(account: UsageAccount | null): number | null {
   return priced && runs.data ? conversationCost(runs.data) : null;
 }
 
-const emptyWords: Record<UsageAccountReport["status"], string> = {
-  loading: "Reading usage",
-  available: "No limits reported",
-  unavailable: "No limits reported",
-  disconnected: "Not signed in",
-  error: "Couldn’t read usage",
-};
-
 /** The time a reading of OpenOrc Cloud's was taken, as its cell states it. */
 const reportedAt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-/**
- * Whether a limit's reading is out of date: this Mac's once it is older than its rule allows. A reading of OpenOrc
- * Cloud's (`turnRead`) comes only from a turn on its account, so it is never out of date by age, only when the last
- * read of it failed or the account is signed out.
- */
-function outOfDate(window: AllowanceWindow, now: number, turnRead: TurnRead): boolean {
-  return turnRead ? turnRead.failed : allowanceState(window, now).stale;
-}
-
-/** A reading of OpenOrc Cloud's, taken on the account's turns, and whether its last read failed or found it signed out. */
-type TurnRead = { failed: boolean } | null;
-
-/** Amber for an exhausted or out-of-date limit, and for one nearly used up. */
-function limitTone(window: AllowanceWindow, shown: number, stale: boolean): "warn" | "low" | undefined {
-  if (window.exhausted || stale) return "warn";
-  return shown <= 10 ? "low" : undefined;
-}
 
 function noteWords(failed: boolean, answered: boolean): string {
   if (failed) return "Couldn’t read usage";
@@ -91,62 +64,10 @@ function noteWords(failed: boolean, answered: boolean): string {
 }
 
 /**
- * Under a limit: out of date, or when it resets. A reading of OpenOrc Cloud's says when it was taken on its row, and a
- * reset already passed says nothing, since only a turn reads it again.
- */
-function resetWords(window: AllowanceWindow, now: number, stale: boolean, turnRead: TurnRead): string {
-  if (stale) return "Out of date";
-  if (window.resetsAt === null || (turnRead && window.resetsAt <= now)) return "";
-  return usageResetLabel(window.resetsAt, now).replace(/^Resets /, "");
-}
-
-/**
- * One amount in the table. A limit is its disc and the share left, over when it resets, or over its own name where the
- * column's head does not name it; a balance is its figure. A limit the account does not report says so, and a cell
- * past a row's amounts stays empty.
- */
-function AmountCell({ amount, now, turnRead }: { amount: UsageAmount | null | undefined; now: number; turnRead: TurnRead }) {
-  if (amount === undefined) return <td className="usage-table-cell" />;
-  if (amount && "credit" in amount)
-    return (
-      <td className="usage-table-cell" data-tip={amount.credit.label}>
-        <span className="usage-table-limit">
-          <span className="usage-table-value tabular">{creditBalanceLabel(amount.credit)}</span>
-          <span className="usage-table-reset">Balance</span>
-        </span>
-      </td>
-    );
-  const left = amount ? percentLeft(amount.limit) : null;
-  if (!amount || left === null)
-    return (
-      <td className="usage-table-cell" data-empty>
-        Not reported
-      </td>
-    );
-  const window = amount.limit;
-  const shown = Math.round(left);
-  const stale = outOfDate(window, now, turnRead);
-  const under = amount.caption && !stale ? amount.caption : resetWords(window, now, stale, turnRead);
-  const tone = limitTone(window, shown, stale);
-  return (
-    <td className="usage-table-cell" data-tone={tone} data-tip={[amount.caption, window.resetsAt === null ? null : formatUsageTime(window.resetsAt)].filter(Boolean).join(" · ") || undefined}>
-      <span className="usage-table-limit">
-        <AmountShare fraction={left / 100} size={USAGE_ICON} />
-        <span className="usage-table-value tabular">{shown}% left</span>
-        {under ? <span className="usage-table-reset">{under}</span> : null}
-      </span>
-    </td>
-  );
-}
-
-/** A row's reading of OpenOrc Cloud's, failed when its last read did or found the account signed out; none for this Mac's. */
-const readOf = (account: Pick<UsageAccountReport, "status">, turnRead: boolean): TurnRead => (turnRead ? { failed: account.status === "error" || account.status === "disconnected" } : null);
-
-/**
  * Every account's limits and balances in one table, the open thread's account first and marked. Under it, the way to
  * Usage in Settings and, once its agent reports one, what the open conversation has cost.
  */
-function UsageTable({ current, cost }: { current: UsageAccount; cost: number | null }) {
+function UsageTable({ current, cost, retry }: { current: UsageAccount; cost: number | null; retry: (() => void) | null }) {
   const read = useUsageAccounts(current);
   const now = useNow();
   return (
@@ -167,6 +88,11 @@ function UsageTable({ current, cost }: { current: UsageAccount; cost: number | n
         <button type="button" className="usage-table-more no-drag" onClick={() => useRouter.getState().navigate({ view: "settings", section: "usage" })}>
           Usage in Settings
         </button>
+        {retry && (
+          <button type="button" className="usage-table-more no-drag" onClick={retry}>
+            Retry {current.name} usage
+          </button>
+        )}
         {cost !== null ? (
           <p className="usage-cost" data-tip={`As ${current.name} reports it after each turn.`}>
             This conversation <span className="usage-cost-value tabular">{formatCost(cost)}</span>
@@ -216,13 +142,13 @@ function LimitsTable({ accounts, currentId, now, turnRead = false }: { accounts:
       <tbody>
         {rows.map(({ account, key, detail, cells, more }) => {
           const current = account.id === currentId || undefined;
-          const read = readOf(account, turnRead);
+          const reading = readingOf(account.status, turnRead);
           return (
             <tr key={key} data-current={current} aria-current={current} aria-busy={account.status === "loading"} data-more={more || undefined}>
               <th scope="row">
                 {more ? null : (
                   <span className="usage-table-account">
-                    <HarnessLogo id={account.provider} size={16} className="shrink-0" />
+                    <HarnessLogo id={account.provider} size={16} tint={account.tint} className="shrink-0" />
                     <span className="usage-table-name">
                       <span className="truncate">{account.name}</span>
                       {detail ? <span className="usage-table-plan">{detail}</span> : null}
@@ -232,8 +158,8 @@ function LimitsTable({ accounts, currentId, now, turnRead = false }: { accounts:
               </th>
               {cells.length ? (
                 <>
-                  <AmountCell amount={cells[0]} now={now} turnRead={read} />
-                  <AmountCell amount={cells[1]} now={now} turnRead={read} />
+                  <AmountCell amount={cells[0]} now={now} reading={reading} />
+                  <AmountCell amount={cells[1]} now={now} reading={reading} />
                 </>
               ) : (
                 <td className="usage-table-cell" data-empty colSpan={2}>
@@ -329,10 +255,19 @@ function CloudAccountUsage({ agent, thread }: { agent: HarnessId; thread: Thread
 
 function LocalAccountUsage({ choice }: { choice: ModelChoice | null }) {
   const account = useUsageAccount(choice);
-  const usage = useRpc("providers.usage", usageParams(account ?? { provider: "claude" }), { enabled: Boolean(account), staleTime: USAGE_MAX_AGE_MS });
+  const usage = useRpc("providers.usage", usageParams(account ?? { provider: "claude" }), {
+    enabled: Boolean(account),
+    staleTime: USAGE_MAX_AGE_MS,
+    // A read that failed is made again after a minute, for as long as the meter is on screen.
+    refetchInterval: ({ state }) => (state.status === "error" || state.data?.status === "error" ? USAGE_MAX_AGE_MS : false),
+  });
   const cost = useConversationCost(account);
   if (!account) return null;
-  const mark = accountMark(account, usage.data, cost);
+  const status = usageReadStatus(usage);
+  const failed = usage.isError || usage.data?.status === "error";
+  // An agent that reports no limits has nothing worth a mark until its conversation has a cost.
+  const reading = failed || (status === "loading" && harnessCatalog[account.provider].reportsLimits);
+  const mark = reading ? readMark(account, status === "loading") : accountMark(account, usage.data, cost);
   if (!mark) return null;
   return (
     <Popover.Root>
@@ -345,12 +280,18 @@ function LocalAccountUsage({ choice }: { choice: ModelChoice | null }) {
         <CoversPreview />
         <Popover.Positioner {...PLACE} collisionPadding={8} className="z-50">
           <Popover.Popup ref={floatingGround} className="floating-popover account-usage-popup" aria-label="Usage">
-            <UsageTable current={account} cost={cost} />
+            <UsageTable current={account} cost={cost} retry={status === "error" ? () => void usage.refetch() : null} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+/** The mark while an account's usage is being read, and once a read of it has failed. */
+function readMark(account: UsageAccount, reading: boolean): UsageMark {
+  const label = `${reading ? "Reading" : "Couldn’t read"} ${account.name} usage`;
+  return { tooltip: label, label, low: false, mark: <Signal size={MARK} /> };
 }
 
 /** The meter as the chip draws it: the share left filled on its disc, or a plain glyph where there is none to measure. Its number is the meter's hover words. */

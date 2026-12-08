@@ -17,7 +17,8 @@ import {
 import { AttachmentService } from "./attachments.js";
 import { accountsSeparate, assertOrclingOnTaskAccount } from "./claude-account-separation.js";
 import { commentReplyAccount } from "./claude-run-account.js";
-import { isSessionLost, type RunService, type TurnSettledOutcome } from "./runs.js";
+import { isSessionLost } from "./run-settlement.js";
+import type { RunService, TurnSettledOutcome } from "./runs.js";
 import { asOrcling, BackgroundJobs, recipientCatalog, taskSideRunFolder, validateRecipient } from "./task-side-runs.js";
 import type { ThreadService } from "./threads.js";
 

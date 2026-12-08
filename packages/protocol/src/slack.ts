@@ -97,3 +97,18 @@ export interface SlackStatus {
     error: string | null;
   };
 }
+
+export interface SlackRpcResults {
+  "slack.status": SlackStatus;
+  "slack.direct.save": null;
+  "slack.direct.connect": null;
+  "slack.direct.disconnect": null;
+  "slack.host.save": null;
+  "slack.host.connect": null;
+  "slack.host.disconnect": null;
+  "slack.device.add": { id: string; deviceKey: string };
+  "slack.device.remove": null;
+  "slack.client.save": null;
+  "slack.client.connect": null;
+  "slack.client.disconnect": null;
+}

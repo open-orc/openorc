@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ThreadTitle } from "./ThreadTitle";
+import { ThreadTitle, ThreadTitleInput } from "./ThreadTitle";
 
 afterEach(cleanup);
 
@@ -45,4 +45,38 @@ it("saves on blur, rejects an empty title, and allows composition to finish befo
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
   fireEvent.blur(screen.getByRole("textbox"));
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a title that changed under an untouched field alone, and keeps a right click to itself", () => {
+  const save = vi.fn();
+  const finish = vi.fn();
+  const menu = vi.fn();
+  const field = (title: string) => (
+    <div onContextMenu={menu}>
+      <ThreadTitleInput title={title} onFinish={finish} onSave={save} />
+    </div>
+  );
+  const { rerender } = render(field("Original title"));
+  rerender(field("Title written meanwhile"));
+  fireEvent.contextMenu(screen.getByRole("textbox"));
+  expect(menu).not.toHaveBeenCalled();
+  fireEvent.blur(screen.getByRole("textbox"));
+  expect(finish).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Slack: Review\nbudget", "Slack: Reviewbudget"],
+  ["  Slack: Review\r\nbudget  ", "  Slack: Reviewbudget  "],
+])("keeps a concurrent rename when Enter ends an untouched title %j", (original, displayed) => {
+  const save = vi.fn();
+  const finish = vi.fn();
+  const field = (title: string) => <ThreadTitleInput title={title} onFinish={finish} onSave={save} />;
+  const { rerender } = render(field(original));
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Thread title" });
+  expect(input.value).toBe(displayed);
+  rerender(field("Published budget"));
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(finish).toHaveBeenCalledWith("Enter");
+  expect(save).not.toHaveBeenCalled();
 });

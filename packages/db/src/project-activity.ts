@@ -1,4 +1,4 @@
-import { HarnessId, type ProjectActivity, type RpcParams } from "@openorc/protocol";
+import { HarnessId, WORKSPACE_ID, type ProjectActivity, type RpcParams } from "@openorc/protocol";
 import { z } from "zod";
 import type { Db } from "./database.js";
 
@@ -16,12 +16,19 @@ function dayOf(boundaries: number[], ts: number): number {
   return low;
 }
 
-/**
- * Turns the project's agents finished and steps they took, by day. A subagent's turns are part of its parent's, so
- * only the conversations a person or an agent started count turns; a subagent's steps are its own, never repeated in
- * its parent's events, so every thread counts steps. A forked thread resumes its agent's session and copies neither.
- */
+/** Turns the project's agents finished and steps they took, by day. */
 export function projectActivity(db: Db, { id, boundaries }: RpcParams<"projects.activity">): ProjectActivity {
+  return projectsActivity(db, { ids: [id], boundaries });
+}
+
+/**
+ * Turns the projects' agents finished and steps they took, by day, the projects read as one. A subagent's turns are
+ * part of its parent's, so only the conversations a person or an agent started count turns; a subagent's steps are its
+ * own, never repeated in its parent's events, so every thread counts steps. A forked thread resumes its agent's
+ * session and copies neither.
+ */
+export function projectsActivity(db: Db, { ids, boundaries }: RpcParams<"projects.activityAcross">): ProjectActivity {
+  const projects = JSON.stringify(ids);
   const days = boundaries.slice(0, -1).map(() => ({ turns: 0, steps: 0, threads: new Set<string>(), agents: new Map<HarnessId, number>() }));
   const start = boundaries[0]!;
   const end = boundaries.at(-1)!;
@@ -32,10 +39,10 @@ export function projectActivity(db: Db, { id, boundaries }: RpcParams<"projects.
     FROM threads t
     JOIN runs r ON r.thread_id = t.id
     JOIN events e ON e.run_id = r.id AND e.kind = 'turn.completed'
-    WHERE t.project_id = ? AND t.parent_relation IS NOT 'subagent' AND e.ts >= ? AND e.ts < ?
+    WHERE t.project_id IN (SELECT value FROM json_each(?)) AND t.parent_relation IS NOT 'subagent' AND e.ts >= ? AND e.ts < ?
   `,
     )
-    .iterate(id, start, end);
+    .iterate(projects, start, end);
   for (const record of turns) {
     const row = Turn.parse(record);
     const day = days[dayOf(boundaries, row.ts)]!;
@@ -52,10 +59,10 @@ export function projectActivity(db: Db, { id, boundaries }: RpcParams<"projects.
     FROM threads t
     JOIN runs r ON r.thread_id = t.id
     JOIN events e ON e.run_id = r.id AND e.kind = 'tool.completed'
-    WHERE t.project_id = ? AND e.ts >= ? AND e.ts < ?
+    WHERE t.project_id IN (SELECT value FROM json_each(?)) AND e.ts >= ? AND e.ts < ?
   `,
     )
-    .iterate(id, start, end);
+    .iterate(projects, start, end);
   for (const record of steps) {
     const { ts } = record as { ts: number };
     days[dayOf(boundaries, ts)]!.steps += 1;
@@ -68,4 +75,20 @@ export function projectActivity(db: Db, { id, boundaries }: RpcParams<"projects.
       agents: Array.from(day.agents, ([agent, turns]) => ({ agent, turns })).sort((a, b) => b.turns - a.turns),
     })),
   };
+}
+
+/**
+ * The projects on the list whose agents finished a turn since `since`, the most recently worked first. Only threads that
+ * moved since then are read, each run at its last turn alone, so a long history costs nothing. Workspace is no project.
+ */
+export function recentlyWorkedProjects(db: Db, since: number): string[] {
+  const rows = db
+    .stmt(
+      `SELECT t.project_id AS id, MAX((SELECT e.ts FROM events e WHERE e.run_id = r.id AND e.kind = 'turn.completed' ORDER BY e.seq DESC LIMIT 1)) AS turned
+       FROM threads t JOIN projects p ON p.id = t.project_id JOIN runs r ON r.thread_id = t.id
+       WHERE t.last_activity_at >= ? AND p.removed_at IS NULL AND p.id != ?
+       GROUP BY t.project_id HAVING turned >= ? ORDER BY turned DESC, id`,
+    )
+    .all(since, WORKSPACE_ID, since) as { id: string }[];
+  return rows.map((row) => row.id);
 }

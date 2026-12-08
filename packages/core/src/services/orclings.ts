@@ -388,7 +388,7 @@ export class OrclingService {
   }
 
   /** An Orcling answers in a conversation that belongs to another agent, without taking it over. */
-  async ask(id: string, threadId: string, prompt: string, attachments: string[] | undefined): Promise<Run> {
+  async ask(id: string, threadId: string, prompt: string, attachments: string[] | undefined, messageId?: string): Promise<Run> {
     const orcling = this.get(id);
     const thread = this.guestThread(orcling, threadId);
     if (this.deps.runs().threadActivity(threadId) !== "idle") throw new Error(`Wait for the current turn to finish, then ask ${orcling.name}.`);
@@ -404,6 +404,7 @@ export class OrclingService {
       mode: thread.mode,
       permissionMode: thread.permissionMode,
       prompt,
+      promptMessageId: messageId,
       resume: true,
       orclingId: orcling.id,
     });

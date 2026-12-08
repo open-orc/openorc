@@ -1,36 +1,44 @@
-import { quoteRuns } from "@openorc/client";
-import { useContext, useRef, type ReactNode } from "react";
+import { attachmentName, quoteRuns } from "@openorc/client";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { isImagePath } from "../../../shared/image-paths";
 import { FileText, GitFork } from "./icons";
 import { MarkedText, MessageMarks, SkillHoverCard, useSkillHover } from "./MarkedText";
 import { CopyMessage, MessageTime } from "./MessageActions";
 import { ThreadImage } from "./ThreadImages";
-import { IconButton } from "./ui";
+import { IconButton, Tooltip } from "./ui";
 import { HostedMessageAttachments } from "./HostedMessageAttachments";
 import { useHostedConversation } from "./HostedConversationBoundary";
 import { useMessageAuthor } from "../lib/thread-authors";
 import { PromptAuthor } from "./ThreadVoice";
+import { outbox, OutboxKey } from "../lib/outbox";
+import { RewindButton } from "./Rewind";
 
 /**
  * The user's message: who wrote it, in a cloud thread others are in, what they attached, then their words as the
- * composer drew them, the passages they quote set apart, then copy, fork and when. A badge, such as a reaction, rests on
- * the bubble.
+ * composer drew them, the passages they quote set apart, then copy, fork, rewind and when. A badge, such as a reaction,
+ * rests on the bubble. One sent from here that did not go says so under it, with Retry and Edit.
  */
 export function UserMessage({
   id,
+  runId,
   text,
   at,
   attachments,
   onFork,
   badge,
+  failed,
 }: {
   /** The message's id, which names its author. */
   id?: string | undefined;
+  /** The run that recorded the message; one this window shows before the core recorded it has none, and nothing to rewind to. */
+  runId?: string | undefined;
   text: string;
   at?: number | undefined;
   attachments?: string[] | undefined;
   onFork?: (() => void) | undefined;
   badge?: ReactNode;
+  /** Why this message, sent from here, did not go. */
+  failed?: string | undefined;
 }) {
   const marks = useContext(MessageMarks);
   const hosted = useHostedConversation();
@@ -55,12 +63,47 @@ export function UserMessage({
           {badge}
         </div>
         <SkillHoverCard mark={skillHover.hovered} commands={marks.commands} />
-        <div className="journal-message-actions">
-          {text ? <CopyMessage text={text} /> : null}
-          {onFork ? <ForkButton onFork={onFork} /> : null}
-          <MessageTime at={at} />
-        </div>
+        {failed !== undefined && id ? (
+          <NotSent id={id} reason={failed} />
+        ) : (
+          <div className="journal-message-actions">
+            {text ? <CopyMessage text={text} /> : null}
+            {onFork ? <ForkButton onFork={onFork} /> : null}
+            <RewindButton id={id} runId={runId} />
+            <MessageTime at={at} />
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Under a message that did not go: that it did not, with why on demand, then Retry, and Edit to put it back in the composer. */
+function NotSent({ id, reason }: { id: string; reason: string }) {
+  const key = useContext(OutboxKey);
+  const [triedEdit, setTriedEdit] = useState(false);
+  if (!key) return null;
+  return (
+    <div role="status" className="message-not-sent">
+      {triedEdit ? (
+        <span>{reason}</span>
+      ) : (
+        <Tooltip label={reason}>
+          <span>Message not sent</span>
+        </Tooltip>
+      )}
+      <button type="button" onClick={() => outbox.retry(key, id)}>
+        Retry
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setTriedEdit(true);
+          outbox.edit(key, id);
+        }}
+      >
+        Edit
+      </button>
     </div>
   );
 }
@@ -84,14 +127,9 @@ function ForkButton({ onFork }: { onFork: () => void }) {
   );
 }
 
-/**
- * An attachment with nothing to preview. The stored name keeps the one the
- * user gave it after the id that makes it unique, so the chip prints that and
- * opens the file where it lives.
- */
+/** An attachment with nothing to preview: the chip prints the name the user gave it and opens the file where it lives. */
 function AttachedFile({ path }: { path: string }) {
-  const stored = path.split(/[\\/]/).pop() ?? path;
-  const name = /^[a-f0-9-]{36}-/.test(stored) ? stored.slice(37) : stored;
+  const name = attachmentName(path);
   return (
     <button type="button" onClick={() => window.openorc.revealFile(path)} data-tip={`Show in folder: ${path}`} className="attached-file">
       <FileText size={16} className="shrink-0 text-ink-4" />

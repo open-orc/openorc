@@ -17,8 +17,8 @@ import type { FileReference } from "../../../shared/file-reference";
 import { withFileScope } from "./file-scope";
 import { navigationScope } from "./navigation-scope";
 
-/** The shared panel tools, and the desktop's own Overview and Device panels. */
-export type PanelTab = PanelTool | "overview" | "device";
+/** The shared panel tools, and the desktop's own Overview, Pull requests and Device panels. */
+export type PanelTab = PanelTool | "overview" | "pulls" | "device";
 /** One turn's saved diff, opened from its change card. */
 export type ChangeSelection = { kind: "thread" } & Omit<RpcParams<"threads.turnChanges">, "includePatch">;
 export type FileSelection = FileReference & { scope: RpcParams<"files.read">["scope"]; column?: number; endColumn?: number };
@@ -29,7 +29,7 @@ export type WorkspaceChangesRequest = WorkspaceChangesTarget & { comparison: "ba
 export type PanelSide = "left" | "right";
 
 /** A screen the sidebar lists by name, above the threads. */
-export type SidebarScreen = "tasks" | "pulls" | "scheduled";
+export type SidebarScreen = "dashboard" | "tasks" | "pulls" | "scheduled";
 
 /** All projects: the sidebar lists every project's threads. A project's id lists only its own. */
 export const ALL_WORKSPACES = "all";

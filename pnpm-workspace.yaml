@@ -3,6 +3,8 @@ packages:
   - packages/*
 
 allowBuilds:
+  # Its install script only downloads a program the package already ships for every system.
+  agent-desktop: false
   electron: true
   esbuild: true
   # Its install script only confirms a prebuilt binding or compiles one; the binding arrives as a platform package.

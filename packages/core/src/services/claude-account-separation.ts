@@ -1,5 +1,5 @@
-import { claudeAccounts, runs, threads, type Db } from "@openorc/db";
-import { ACCOUNTS_KEPT_SEPARATE, DEFAULT_CLAUDE_ACCOUNT, type Orcling, type Task, type Thread } from "@openorc/protocol";
+import { claudeAccounts, runs, tasks, threads, type Db } from "@openorc/db";
+import { ACCOUNTS_KEPT_SEPARATE, DEFAULT_CLAUDE_ACCOUNT, type Orcling, type SessionSummary, type Task, type Thread } from "@openorc/protocol";
 import { AppSettingsService } from "./settings.js";
 
 export { ACCOUNTS_KEPT_SEPARATE };
@@ -47,6 +47,14 @@ export function reachesTask(db: Db, reach: (account: string) => boolean, task: P
   if (reach === everyAccount) return true;
   const account = taskOwnerAccount(db, task);
   return account === null || reach(account);
+}
+
+/** Whether an account reaches a session's work: its thread's account, else its task's; a session with neither is everyone's. */
+export function reachesSession(db: Db, reach: (account: string) => boolean, summary: Pick<SessionSummary, "threadId" | "taskId">): boolean {
+  const thread = summary.threadId ? threads.get(db, summary.threadId) : null;
+  if (thread) return reach(threadAccount(thread));
+  const task = summary.taskId ? tasks.get(db, summary.taskId) : null;
+  return !task || reachesTask(db, reach, task);
 }
 
 export function keptTaskAccount(db: Db, task: Pick<Task, "executionThreadId" | "threadId">): string | null {

@@ -6,6 +6,27 @@ const originalFiles = new WeakMap();
 const speechBuilds = { "darwin-arm64": "darwin-arm64-metal", "darwin-x64": "darwin-x64-cpu", "win32-x64": "win32-x64-cpu-vulkan", "linux-x64": "linux-x64-cpu-vulkan" };
 const speechLibraries = { darwin: "libtranscribe.dylib", win32: "transcribe.dll", linux: "libtranscribe.so" };
 
+/** The helper computer use's engine needs beside it, where a platform has one. */
+const engineHelpers = { darwin: "macos-helper", linux: "linux-clipboard-owner" };
+
+/**
+ * Computer use's engine is one program per target with its helpers, all in one folder, each beside a checksum that
+ * nothing reads. Other platforms' go by name; what is left is this platform's, kept only for the arch being packed.
+ */
+function engineExclusions(platform) {
+  const bin = "!**/node_modules/agent-desktop/bin/agent-desktop-";
+  const own = "${arch}|${arch}.exe";
+  const helper = engineHelpers[platform];
+  return [
+    ...Object.keys(speechLibraries)
+      .filter((other) => other !== platform)
+      .flatMap((other) => [`${bin}${other}-*`, ...(engineHelpers[other] ? [`${bin}${engineHelpers[other]}-*`] : [])]),
+    // Linux's helper shares the program's own prefix, so it is left for its own rule.
+    `${bin}${platform}-!(${own}${platform === "linux" ? "|clipboard-owner-*" : ""})`,
+    ...(helper ? [`${bin}${helper}-${platform}-!(${own})`] : []),
+  ];
+}
+
 /** Add exclusions to the existing normalized file sets, without widening the app's include list. */
 function configureNativeFiles({ packager, electronPlatformName: platform }, runtimePatterns = []) {
   const config = packager.config;
@@ -28,6 +49,7 @@ function configureNativeFiles({ packager, electronPlatformName: platform }, runt
     // The speech library and the binding that calls it are each one package per target, too.
     `!**/node_modules/@transcribe-cpp/!(${target}-*)/**/*.{dylib,so,dll}`,
     `!**/node_modules/@koromix/koffi-!(${target})/**/*.{node,lib}`,
+    ...engineExclusions(platform),
   ];
   if (platform === "linux") {
     exclusions.push(
@@ -61,6 +83,8 @@ function nativeTarget(file) {
   if (speech) return speech[1];
   const binding = /\/@koromix\/koffi-([a-z0-9]+-[a-z0-9]+)\/.*\.node$/.exec(file);
   if (binding) return binding[1];
+  const engine = /\/agent-desktop\/bin\/agent-desktop-(?:[a-z-]+-)?((?:darwin|linux|win32)-(?:arm64|x64))(?:\.exe)?(?:\.sha256)?$/.exec(file);
+  if (engine) return engine[1];
   const sqlite = /\/sqlite-vec-([^/]+)\/.*\.(?:dylib|so|dll)$/.exec(file);
   return sqlite?.[1].replace(/^windows-/, "win32-") ?? null;
 }
@@ -88,6 +112,9 @@ function verifyNativeTarget(entries, platform, arch) {
   // node-pty has no Linux prebuild; the install compiles the binding it loads first, from build/Release.
   const required = [`${onnx}onnxruntime_binding.node`, platform === "linux" ? "node_modules/node-pty/build/Release/pty.node" : `${pty}pty.node`, sqlite];
   required.push(`node_modules/@transcribe-cpp/${speechBuilds[target]}/${speechLibraries[platform]}`, `node_modules/@koromix/koffi-${target}/${platform}_${arch}/koffi.node`);
+  const engine = "node_modules/agent-desktop/bin/agent-desktop-";
+  required.push(`${engine}${target}${platform === "win32" ? ".exe" : ""}`);
+  if (engineHelpers[platform]) required.push(`${engine}${engineHelpers[platform]}-${target}`);
   if (platform === "darwin") {
     required.push(`${pty}spawn-helper`);
     assert.ok(

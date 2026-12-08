@@ -72,25 +72,25 @@
   text-rendering: optimizeLegibility;
   user-select: none;
 }
-/* The site and product pictures follow the same appearance choice. */
+/* The site and product pictures follow the same appearance choice. The app's dark is a black work area. */
 :root[data-theme="dark"] :is(.hero-scene, .hs-mock) {
-  --hs-bg: #141414;
-  --hs-plane: #1c1c1c;
-  --hs-fill: #222222;
-  --hs-fill-strong: #2a2a2a;
-  --hs-fill-solid: #222222;
-  --hs-line: #242424;
-  --hs-line-strong: #363636;
+  --hs-bg: #060606;
+  --hs-plane: #141414;
+  --hs-fill: #1b1b1b;
+  --hs-fill-strong: #282828;
+  --hs-fill-solid: #1b1b1b;
+  --hs-line: #1c1c1c;
+  --hs-line-strong: #2c2c2c;
   --hs-ink: #ededeb;
   --hs-ink-2: #bdbdba;
-  --hs-ink-3: #999996;
+  --hs-ink-3: #a8a8a8;
   --hs-ink-4: #8e8e8b;
   --hs-prose: #dededc;
-  --hs-bubble: #1f1f1f;
-  --hs-current: #272727;
+  --hs-bubble: #1b1b1b;
+  --hs-current: rgb(255 255 255 / 0.09);
   --hs-lit: inset 0 var(--u) 0 rgb(255 255 255 / 0.1), 0 0 calc(28 * var(--u)) calc(-10 * var(--u)) rgb(255 255 255 / 0.22);
   --hs-lit-strong: inset 0 var(--u) 0 rgb(255 255 255 / 0.6), 0 0 calc(32 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / 0.36);
-  --hs-key: #262626;
+  --hs-key: #242424;
   --hs-line-number: #737370;
   --hs-accent: #ffffff;
   --hs-on-accent: #141414;
@@ -104,9 +104,9 @@
   --hs-attention: #f0b35a;
   --hs-warn: #f0b35a;
 }
+/* A scene's height is its page's to give, in the scene's own units. */
 .hero-scene {
-  position: absolute;
-  inset: 0;
+  position: relative;
   display: flex;
   overflow: hidden;
   background: var(--hs-bg);
@@ -671,8 +671,8 @@
 
 /* Tabs on the top line (work-tabs.css), the work column's and the panel's alike. A tab stands the header's full
    height: its mark and name as plain words in the third ink, the current one in ink over a 2-unit line with round ends
-   on the header's foot. Each takes its name's width up to 220 and keeps the room for its close, which shows on the
-   current one. */
+   on the header's foot. Each takes its name's width up to 220 and keeps the room for its close, which shows under the
+   pointer and on keyboard focus. */
 .hs-tabs-row {
   display: flex;
   flex: 0 1 auto;
@@ -775,19 +775,25 @@
 .hs-tab-close {
   position: absolute;
   right: calc(4 * var(--u));
-  display: none;
+  display: grid;
   place-items: center;
   width: calc(18 * var(--u));
   height: calc(18 * var(--u));
   color: var(--hs-ink-3);
+  opacity: 0;
   pointer-events: none;
 }
-.hs-tab[data-current] .hs-tab-close {
-  display: grid;
+.hs-tab:is(:hover, :has(:focus-visible)) .hs-tab-close {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hs-tab[data-current] .hs-tab-close {
+    opacity: 1;
+  }
 }
 .hs-tab-close .hs-icon {
-  width: calc(12 * var(--u));
-  height: calc(12 * var(--u));
+  width: calc(14 * var(--u));
+  height: calc(14 * var(--u));
 }
 
 /* Transcript: pinned to its newest line, like a conversation scrolled to the end (Transcript.tsx). */

@@ -12,9 +12,10 @@ import {
   threadActivity,
   conversationSendDisabledReason,
   conversationSteerReason,
-  messageBody,
   processFit,
   RESTART_PROMPT,
+  startSendBlock,
+  useThreadStart,
   type SubmitRequest,
 } from "@openorc/client";
 import {
@@ -31,9 +32,10 @@ import {
   type WorkspaceMode,
   type HostedFileScope,
 } from "@openorc/protocol";
-import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useConversationSettings, useConversationTranscript, useRpc, useRpcMutation, useSubmit } from "../lib/client";
 import { useThreadAccounts } from "../lib/use-thread-accounts";
+import { useThreadMutationPending } from "../lib/thread-mutations";
 import { MessageMarks, useMessageMarks } from "./MarkedText";
 import { useConversationDraft } from "../lib/conversation-draft";
 import { conversationDraftKey } from "../lib/drafts";
@@ -58,6 +60,7 @@ import { useTurnFooters } from "../lib/turn-footers";
 import { AnswersBlocked, AsksDocked } from "./ask-answer";
 import { useHostedComposer } from "./HostedSendNotice";
 import { HostedConversationBoundary } from "./HostedConversationBoundary";
+import { RewindAtTop, RewindProvider, topRewind } from "./Rewind";
 import { Composer, type ComposerHandle, type SlashCommand } from "./Composer";
 import { QuotableMessages } from "./QuotableMessages";
 import { ComposerChoice } from "./ComposerChoice";
@@ -74,6 +77,7 @@ import { useThreadControls } from "./useThreadControls";
 import { ConversationDraftBoundary } from "./ConversationDraftBoundary";
 import { useTaskComposerDraft } from "../lib/task-composer-draft";
 import { forgetHostedIntent, withHostedIntent } from "../lib/hosted-send-intent";
+import { OutboxKey, starts } from "../lib/outbox";
 
 export type ConversationScope = { kind: "task"; task: Task } | { kind: "thread"; thread: ThreadSummary };
 
@@ -95,7 +99,11 @@ export function Conversation({ scope, project }: ConversationProps) {
       </HostedConversationBoundary>
     );
   const content =
-    scope.kind === "thread" && isSubagentThread(scope.thread) ? <SubagentConversation thread={scope.thread} project={project} /> : <IndividualConversation scope={scope} project={project} />;
+    scope.kind === "thread" && isSubagentThread(scope.thread) ? (
+      <SubagentConversation thread={scope.thread} project={project} />
+    ) : (
+      <IndividualConversation key={scope.kind === "thread" ? scope.thread.id : scope.task.id} scope={scope} project={project} />
+    );
   return scope.kind === "thread" && scope.thread.owner?.brain === "hosted" ? <HostedConversationBoundary thread={scope.thread}>{content}</HostedConversationBoundary> : content;
 }
 
@@ -145,10 +153,14 @@ function useCompact(thread: ThreadSummary | null) {
   return { pending: mutation.isPending, error: mutation.error, run: held || !id ? undefined : () => mutation.mutate({ id }) };
 }
 
-/** Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. */
-function useFork(thread: ThreadSummary | null, fork: () => void): (() => void) | undefined {
+/**
+ * Fork, where the thread's place runs it: on this Mac, and in a cloud thread once its server serves forks. While the
+ * thread works, or a message sent from here may be starting its turn, only an agent that can fork mid-turn forks.
+ */
+function useFork(thread: ThreadSummary | null, working: boolean, fork: () => void): (() => void) | undefined {
   const held = useHostedCapabilities(thread).reason("fork") !== null;
-  if (!thread || forkUnavailable(thread.agent) || held) return undefined;
+  const mutating = useThreadMutationPending(thread?.id ?? "");
+  if (!thread || forkUnavailable(thread.agent, working || mutating) || held) return undefined;
   return thread.owner?.brain === "hosted" || !placeOf(thread).elsewhere ? fork : undefined;
 }
 
@@ -174,6 +186,18 @@ function dockedAsks(heard: Parameters<typeof waitingAsks>[0], thread: ThreadSumm
   };
 }
 
+/** A conversation with nothing to show. One rewound to its first message shows nothing else, and keeps its Undo here. */
+function EmptyConversation({ thread, composer, title, hint }: { thread: ThreadSummary | null; composer: RefObject<ComposerHandle | null>; title: string; hint: string }) {
+  const rewoundToStart = Boolean(topRewind(thread?.rewinds));
+  return (
+    <RewindProvider thread={rewoundToStart ? thread : null} composer={composer}>
+      <Empty title={title} action={rewoundToStart ? <RewindAtTop /> : undefined}>
+        {hint}
+      </Empty>
+    </RewindProvider>
+  );
+}
+
 /**
  * What a conversation's transcript reads from around it: whose voice each turn is, the marks its messages are drawn
  * with, its turns' change footers, and in a cloud thread others are in, who sent each turn and wrote each message.
@@ -182,28 +206,35 @@ function TranscriptContext({
   voice,
   marks,
   footers,
-  threadId,
   answersBlocked = null,
   together = null,
   notes,
+  thread,
+  composer,
   children,
 }: {
+  /** The conversation, which rewind works in too, and the composer a rewound message goes back to. */
+  thread: ThreadSummary | null;
+  composer: RefObject<ComposerHandle | null>;
   answersBlocked?: string | null;
   notes?: ThreadNotesValue | undefined;
   together?: ComponentProps<typeof ThreadVoicesContext.Provider>["value"];
   voice: ComponentProps<typeof ConversationVoice.Provider>["value"];
   marks: ComponentProps<typeof MessageMarks.Provider>["value"];
   footers: ComponentProps<typeof TurnChangesProvider>["footers"];
-  threadId: ComponentProps<typeof TurnChangesProvider>["threadId"];
   children: ReactNode;
 }) {
   return (
     <ConversationVoice.Provider value={voice}>
       <MessageMarks.Provider value={marks}>
-        <TurnChangesProvider footers={footers} threadId={threadId}>
+        <TurnChangesProvider footers={footers} threadId={thread?.id}>
           <AnswersBlocked.Provider value={answersBlocked}>
             <ThreadVoicesContext.Provider value={together}>
-              <AsksDocked.Provider value>{notes ? <ThreadNotesContext.Provider value={notes}>{children}</ThreadNotesContext.Provider> : children}</AsksDocked.Provider>
+              <AsksDocked.Provider value>
+                <RewindProvider thread={thread} composer={composer}>
+                  {notes ? <ThreadNotesContext.Provider value={notes}>{children}</ThreadNotesContext.Provider> : children}
+                </RewindProvider>
+              </AsksDocked.Provider>
             </ThreadVoicesContext.Provider>
           </AnswersBlocked.Provider>
         </TurnChangesProvider>
@@ -212,28 +243,36 @@ function TranscriptContext({
   );
 }
 
+/**
+ * The conversation's runs, and its thread as the Mac holds it. A thread whose start the Mac refused it holds not at all:
+ * nothing of it is read or saved there, and `startBlock` says why its composer sends nothing.
+ */
+function useConversationRuns(scope: ConversationScope) {
+  const startBlock = startSendBlock(useThreadStart(starts, scope.kind === "thread" ? scope.thread.id : ""));
+  const held = scope.kind === "thread" && !startBlock ? scope.thread : null;
+  const runsQuery = useRpc(scope.kind === "task" ? "runs.listForTask" : "runs.listForThread", scope.kind === "task" ? { taskId: scope.task.id } : { threadId: held?.id ?? "" }, {
+    enabled: scope.kind === "task" || Boolean(held),
+  });
+  return { runsQuery, held, startBlock };
+}
+
 function IndividualConversation({ scope, project, draftKey: capturedKey, hostedFiles }: { scope: ConversationScope; project: Project; draftKey?: string; hostedFiles?: HostedFileScope | null }) {
-  const runsQuery = useRpc(scope.kind === "task" ? "runs.listForTask" : "runs.listForThread", scope.kind === "task" ? { taskId: scope.task.id } : { threadId: scope.thread.id });
+  const { runsQuery, held, startBlock } = useConversationRuns(scope);
   const runs = runsQuery.data ?? [];
   const firstTaskRun = scope.kind === "task" && runs.length === 0;
   const [selectedWorkspace, setWorkspace] = useState<WorkspaceMode | null>(null);
   const workspaceMode = conversationWorkspaceMode({ scope, firstTaskRun, selected: selectedWorkspace });
   const thread = scope.kind === "thread" ? scope.thread : null;
   const conversation = { kind: scope.kind, id: scope.kind === "thread" ? scope.thread.id : scope.task.id };
-  const { checkout, changes: composerChanges, git, commits } = useCheckout(thread, project);
+  const { checkout, changes: composerChanges, git, commits } = useCheckout(held, project);
   const accounts = useThreadAccounts(thread, project);
 
   const activeRun: Run | undefined = runs[runs.length - 1];
   const links = linkFolder(scope, project);
   const target = useMessageTarget(scope);
-  const { merged, transcripts, liveTranscript, hasOlder, loadOlder } = useConversationTranscript({ runs, threadId: thread?.id ?? null, target, hosted: thread?.owner?.brain === "hosted" });
-  const footers = useTurnFooters({
-    threadId: thread?.id ?? null,
-    transcripts,
-    blocks: merged?.blocks,
-    basePath: toolPathBase(scope, links ?? project.rootPath),
-    hosted: thread?.owner?.brain === "hosted",
-  });
+  const hosted = thread?.owner?.brain === "hosted";
+  const { merged, transcripts, liveTranscript, hasOlder, loadOlder } = useConversationTranscript({ runs, threadId: thread?.id ?? null, forkedAtRunId: thread?.forkedAtRunId, target, hosted });
+  const footers = useTurnFooters({ threadId: thread?.id ?? null, transcripts, blocks: merged?.blocks, basePath: toolPathBase(scope, links ?? project.rootPath), hosted });
 
   const settings = useConversationSettings({ thread, activeRun });
   const { choice, mode, permission, permissionReady, permissionError } = settings;
@@ -241,7 +280,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const voice = useRunVoices(orclings.voice, runs, thread);
   const together = useThreadVoices(thread);
   const draftKey = capturedKey ?? conversationDraftKey(conversation.id);
-  const { prompt, setPrompt, clearDraft, error: draftError } = useConversationDraft({ draftKey, threadId: thread?.id ?? null, initialText: thread?.draft ?? "" });
+  const { prompt, setPrompt, clearDraft, error: draftError } = useConversationDraft({ draftKey, threadId: held?.id ?? null, initialText: thread?.draft ?? "" });
   const taskDraft = useTaskComposerDraft({ scope: hostedFiles ?? null, threadId: thread?.id ?? null, draftKey, prompt, setPrompt });
   const submitter = useSubmit();
   const [sends, setSends] = useState(0);
@@ -258,7 +297,6 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const steerReason = conversationSteerReason({ canSteer, compacting: compact.pending, settingsPending, sameAgent, agent: activeRun?.agent });
   const composer = useRef<ComposerHandle>(null);
   const cloud = useHostedComposer(thread, { choice, mode, permission }, composer, prompt);
-  const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer);
   const sendDisabledReason = conversationSendDisabledReason({ permissionReady, historyLoading: runsQuery.isLoading, historyFailed: Boolean(runsQuery.error), hasModel: Boolean(choice), thread });
   const turnFooter = useTurnFooter({ footers, threadId, working });
   const switching = Boolean(thread && choice && runs.length > 0 && !runs.some((r) => r.agent === choice.agent));
@@ -277,14 +315,19 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
     waitForSave: settings.waitForSave,
     task: taskDraft.task,
   };
-  const optimistic = useOptimisticSend({ submitter, request, run: merged, attachmentsKey: `${draftKey}.attachments`, restore: setPrompt, route: orclings.route });
+  const optimistic = useOptimisticSend({ submitter, request, run: merged, queued: thread?.queued, prompt, draftKey, hostedFiles, task: taskDraft, route: orclings.route });
+  const controls = useThreadControls(thread, { canSteer, reason: steerReason, blocked: cloud.blocked, onSent: () => setSends((count) => count + 1) }, composer, {
+    messages: optimistic.queued,
+    arriving: optimistic.queueing,
+  });
   const submit = async (text: string, attachments: string[], now: boolean) => {
-    setSends((count) => count + 1);
-    // A message to an Orcling goes to the Orcling, not to this conversation's agent.
-    if (await orclings.ask(messageBody(text, attachments), attachments)) return clearDraft();
+    // A message that asks an Orcling while a turn runs stays in the composer: the Orcling is asked once the turn ends.
+    const held = orclings.held(text, working);
+    if (held) throw new Error(held);
     const sent = { ...request, now };
     const message = await withHostedIntent(hostedFiles ? draftKey : null, sent, { text, attachments });
-    await optimistic.send(sent, message);
+    optimistic.send(sent, message);
+    setSends((count) => count + 1);
     if ("requestId" in message) forgetHostedIntent(draftKey);
     if (!taskDraft.accepted(text)) clearDraft();
   };
@@ -297,7 +340,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   const skillsAsked: Parameters<typeof useSkillCommands> = cloud.hosted ? [ownSkillsScope, choice?.agent, undefined, { only: "user" }] : [conversation, choice?.agent];
   const skills = useSkillCommands(...skillsAsked);
   const connectorMentions = useConnectorMentions(suggestScope, choice?.agent, executionMode(mode, permission));
-  const onFork = useFork(thread, forkConversation);
+  const onFork = useFork(thread, working, forkConversation);
   const commands: SlashCommand[] = [...threadCommands({ thread, working, compact: compact.run, fork: onFork }), ...skills.commands];
   const marks = useMessageMarks(skills.commands, connectorMentions);
 
@@ -313,23 +356,25 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
   function renderTranscript() {
     if (heard && heard.blocks.length > 0)
       return (
-        <TranscriptContext voice={voice} marks={marks} footers={footers} threadId={threadId} answersBlocked={answersBlocked} together={together.voices} notes={notes}>
-          <Transcript
-            working={working}
-            media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
-            run={heard}
-            scrollKey={conversation.id}
-            followKey={sends}
-            onFork={onFork}
-            hasOlder={hasOlder}
-            onLoadOlder={loadOlder}
-            reveal={target ?? mention}
-            trailing={turnFooter}
-          />
+        <TranscriptContext voice={voice} marks={marks} footers={footers} answersBlocked={answersBlocked} together={together.voices} notes={notes} thread={thread} composer={composer}>
+          <OutboxKey.Provider value={draftKey}>
+            <Transcript
+              working={working || optimistic.sending}
+              media={{ ...(links ? { basePath: links, fileScope: conversation } : { fileLinks: "cite" }), commits }}
+              run={heard}
+              scrollKey={conversation.id}
+              followKey={sends}
+              onFork={onFork}
+              hasOlder={hasOlder}
+              onLoadOlder={loadOlder}
+              reveal={target ?? mention}
+              trailing={turnFooter}
+            />
+          </OutboxKey.Provider>
         </TranscriptContext>
       );
     if (runsQuery.isLoading) return null;
-    return orclings.empty ?? <Empty title={conversationEmptyTitle({ count: runs.length, firstTaskRun })}>{runs.length === 0 ? emptyHint : ""}</Empty>;
+    return orclings.empty ?? <EmptyConversation thread={thread} composer={composer} title={conversationEmptyTitle({ count: runs.length, firstTaskRun })} hint={runs.length === 0 ? emptyHint : ""} />;
   }
   return (
     <div className="conversation-pane h-full min-w-0 flex flex-col min-h-0">
@@ -368,7 +413,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
                   {thread?.session && !working ? (
                     <SessionRecovery
                       thread={thread}
-                      disabled={!choice || optimistic.busy}
+                      disabled={!choice || submitter.pending}
                       onRestart={() => void restart().catch(() => {})}
                       onContinueWith={(id) => void continueWith(id).catch(() => {})}
                     />
@@ -383,9 +428,8 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
                   />
                 </>
               }
-              busy={optimistic.busy}
               allowEmpty={firstTaskRun}
-              disabledReason={taskDraft.blocked ?? sendDisabledReason ?? orclings.disabledReason ?? cloud.blocked}
+              disabledReason={taskDraft.blocked ?? startBlock ?? sendDisabledReason ?? orclings.disabledReason ?? cloud.blocked}
               live={live && activeRun ? { runId: activeRun.id, working } : null}
               queueing={Boolean(thread && working)}
               liveByDefault
@@ -406,7 +450,7 @@ function IndividualConversation({ scope, project, draftKey: capturedKey, hostedF
               error={cloud.shown((submitter.error ?? controls.error ?? compact.error ?? fork.error ?? settings.error ?? draftError)?.message ?? permissionError)}
             >
               {firstTaskRun && scope.kind === "task" ? (
-                <TaskWorkspaceChoice task={scope.task} project={project} value={workspaceMode} onChange={setWorkspace} busy={optimistic.busy || !runsQuery.data} />
+                <TaskWorkspaceChoice task={scope.task} project={project} value={workspaceMode} onChange={setWorkspace} busy={optimistic.sending || !runsQuery.data} />
               ) : null}
             </Composer>
           </ConversationVoice.Provider>

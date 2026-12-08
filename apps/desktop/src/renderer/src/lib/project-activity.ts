@@ -32,17 +32,17 @@ export function activityParams(projectId: string, now = Date.now()): RpcParams<"
 }
 
 /**
- * Each day's shade, 0 for none and 1 to 4 by its rank among the active days, so a quiet project and a busy one
+ * Each day's shade, 0 for none and 1 to `top` by its rank among the active days, so a quiet project and a busy one
  * both use the whole range and one heavy day does not wash the rest out. Days with the same count share their
  * middle rank, so the busiest day alone is darkest and a year of equal days sits mid-range.
  */
-export function activityLevels(turns: number[]): number[] {
+export function activityLevels(turns: number[], top = 4): number[] {
   const active = turns.filter((count) => count > 0).sort((a, b) => a - b);
   const level = (count: number) => {
     if (count === 0) return 0;
-    if (active.length === 1) return 4;
+    if (active.length === 1) return top;
     const rank = (active.indexOf(count) + active.lastIndexOf(count)) / 2;
-    return 1 + Math.round((3 * rank) / (active.length - 1));
+    return 1 + Math.round(((top - 1) * rank) / (active.length - 1));
   };
   return turns.map(level);
 }
@@ -51,7 +51,8 @@ const counts = new Intl.NumberFormat();
 export const formatCount = (value: number) => counts.format(value);
 const plural = (count: number, one: string, many: string) => `${formatCount(count)} ${count === 1 ? one : many}`;
 
-const work = (turns: number, steps: number) => [plural(turns, "turn", "turns"), ...(steps > 0 ? [plural(steps, "step", "steps")] : [])].join(" and ");
+/** "837 turns and 23,591 steps", the steps only when there are some. */
+export const workCount = (turns: number, steps: number) => [plural(turns, "turn", "turns"), ...(steps > 0 ? [plural(steps, "step", "steps")] : [])].join(" and ");
 
 /** A date in the viewer's words, with the year once it is not this one. */
 function date(start: number, now: number, weekday: boolean): string {
@@ -65,13 +66,13 @@ function date(start: number, now: number, weekday: boolean): string {
  */
 export function activitySummary({ turns, steps, since, weeks, now }: { turns: number; steps: number; since: number | null; weeks: number; now: number }): string {
   const period = since === null ? `in the last ${weeks >= 52 ? "year" : `${weeks} weeks`}` : `since ${date(since, now, false)}`;
-  return `${work(turns, steps)} ${period}`;
+  return `${workCount(turns, steps)} ${period}`;
 }
 
 /** "23 turns and 412 steps in 6 threads" for one day. */
 export function dayDetail(day: ProjectActivityDay): string {
   if (day.turns === 0 && day.steps === 0) return "No turns";
-  return day.threads > 0 ? `${work(day.turns, day.steps)} in ${plural(day.threads, "thread", "threads")}` : work(day.turns, day.steps);
+  return day.threads > 0 ? `${workCount(day.turns, day.steps)} in ${plural(day.threads, "thread", "threads")}` : workCount(day.turns, day.steps);
 }
 
 /** "Tue, Nov 4", with the year once it is not this one. */

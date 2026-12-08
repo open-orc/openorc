@@ -79,12 +79,12 @@ describe.each(Object.keys(ADAPTERS) as Agent[])("a denial with a note, for %s", 
 
   it("queues the note for the thread when the turn takes no message now", async () => {
     const { run, thread, sent } = await running(agent, { refuse: true });
-    const queue = vi.spyOn(core.threads, "queue");
+    const queue = vi.spyOn(core.threads, "queueFollowUp");
     const asked = core.runs.requestApproval(run.id, "build", "Bash", { command: "pnpm --filter website build" });
     await call("approvals.resolve", { runId: run.id, approvalId: "build", decision: "deny", note: "Build only the pricing page" });
     await expect(asked).resolves.toMatchObject({ decision: "deny" });
     expect(sent).toEqual([]);
-    expect(queue.mock.calls.map(([id, text]) => [id, text])).toEqual([[thread.id, "Build only the pricing page"]]);
+    expect(queue.mock.calls.map(([{ threadId, text }]) => [threadId, text])).toEqual([[thread.id, "Build only the pricing page"]]);
   });
 
   it("sends nothing more with an allow, or a denial without a note", async () => {

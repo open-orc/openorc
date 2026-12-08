@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { DEFAULT_CLAUDE_ACCOUNT, GROUP_ACROSS_ACCOUNTS, WORKSPACE_ID, type Orcling, type Run, type ThreadSummary } from "@openorc/protocol";
-import type { OutgoingMessage } from "@openorc/client";
+import { messageBody, type OutgoingMessage, type Route } from "@openorc/client";
 import { ON_ANOTHER_ACCOUNT, useAccountsSeparate } from "../lib/accounts-separate";
 import type { MentionEntry } from "../lib/composer-mentions";
 import { mentionedOrcling, orclingById, orclingHome, orclingMentionEntries, useOrclingGroups, useOrclings } from "../lib/orclings";
@@ -17,16 +17,19 @@ interface OrclingConversation {
   mentions: MentionEntry[] | undefined;
   /** The composer's model control, with Orclings offered beside models; undefined keeps the plain picker. */
   modelControl: ReactNode;
-  /** Sends a message that asks an Orcling to it instead of the conversation's agent. False when it names none. */
-  ask(text: string, attachments: string[]): Promise<boolean>;
+  /**
+   * Where a message goes instead of to the conversation's agent: a group chat's to its Orclings, one that names an
+   * Orcling with `@` to that Orcling. Undefined for any other message.
+   */
+  route(message: OutgoingMessage): Route | undefined;
+  /** Why a message that names an Orcling cannot go yet: the Orcling is asked once the running turn finishes. */
+  held(text: string, working: boolean): string | null;
   /** Bylines for guest Orclings' runs, and the face of the Orcling working here. */
   voice: ConversationVoice;
   /** The composer's placeholder when an Orcling works here. */
   placeholder: string | undefined;
   /** What an Orcling's own conversation shows before its first message. */
   empty: ReactNode;
-  /** How a group chat's messages go out: to its Orclings, not to one agent. */
-  route?: ((message: OutgoingMessage) => Promise<void>) | undefined;
   /** Why nothing can be sent here: a group whose Orclings work on different accounts, while accounts are kept separate. */
   disabledReason?: string | undefined;
 }
@@ -66,9 +69,12 @@ function groupParts(chat: OrclingChatSpec, runs: number, send: (params: { thread
     empty: runs === 0 ? <Empty title={`Say hi to ${names}`} icon={<OrclingGathering members={chat.members} />} /> : undefined,
     mentions: orclingMentionEntries(chat.members, null),
     modelControl: <OrclingFaces members={chat.members} size={22} className="composer-orcling-faces" />,
-    route: async ({ text, attachments, messageId }: OutgoingMessage) => {
-      await send({ threadId: chat.threadId, text, ...(attachments.length ? { attachments } : {}), ...(messageId ? { messageId } : {}) });
-    },
+    route:
+      (): Route =>
+      async ({ text, attachments, messageId }) => {
+        await send({ threadId: chat.threadId, text, ...(attachments.length ? { attachments } : {}), ...(messageId ? { messageId } : {}) });
+      },
+    held: () => null,
   };
 }
 
@@ -107,7 +113,7 @@ export function useOrclingConversation({
   const groupSend = useRpcMutation("orclings.groups.send");
   const separate = useAccountsSeparate();
   const elsewhere = onAnotherAccount(thread, separate);
-  if (chat?.group) return { voice, ask: async () => false, ...groupParts(chat, runs.length, groupSend.mutateAsync, separate) };
+  if (chat?.group) return { voice, ...groupParts(chat, runs.length, groupSend.mutateAsync, separate) };
   const open = Boolean(thread && !home && !thread.teamInstanceId && orclings.length);
   const askable = orclings.filter((orcling) => !elsewhere(orcling));
   const guests = open ? askable.filter((orcling) => orcling.id !== thread?.orclingId) : [];
@@ -136,11 +142,16 @@ export function useOrclingConversation({
           accounts={thread.orclingId ? undefined : accounts}
         />
       ) : undefined,
-    async ask(text, attachments) {
-      const orcling = thread ? mentionedOrcling(text, guests) : null;
-      if (!thread || !orcling) return false;
-      await askOrcling.mutateAsync({ id: orcling.id, threadId: thread.id, prompt: text, attachments });
-      return true;
+    route(message) {
+      const orcling = thread ? mentionedOrcling(message.text, guests) : null;
+      if (!thread || !orcling) return undefined;
+      return async ({ text, attachments, messageId }) => {
+        await askOrcling.mutateAsync({ id: orcling.id, threadId: thread.id, prompt: messageBody(text, attachments), attachments, ...(messageId ? { messageId } : {}) });
+      };
+    },
+    held(text, working) {
+      const orcling = thread && working ? mentionedOrcling(text, guests) : null;
+      return orcling ? `Wait for the current turn to finish, then ask ${orcling.name}.` : null;
     },
   };
 }

@@ -39,6 +39,12 @@ import { docHref } from "../../data/docs";
             <td>Don't choose those views, or set <strong>Harness</strong> to <strong>Off · use opening message</strong></td>
           </tr>
           <tr>
+            <td>Dashboard suggestions</td>
+            <td>The agent of the project's most recent conversation, or the harness you chose</td>
+            <td>When you open the <a href={docHref("dashboard")}>Dashboard</a>, for a project not looked at in the last 12 hours whose state has changed since</td>
+            <td><strong>Harness</strong> set to <strong>Off · use opening message</strong>, under Memory &amp; models</td>
+          </tr>
+          <tr>
             <td>Run summaries</td>
             <td>The agent that did the work, the provider you chose, or the Anthropic API with your key</td>
             <td>After each run, while memory is on</td>
@@ -95,8 +101,26 @@ import { docHref } from "../../data/docs";
           <tr>
             <td>GitHub CLI</td>
             <td>GitHub, through <code>gh</code></td>
-            <td>Using the Pull requests pages or creating a pull request, and every 5 minutes for each thread with an open pull request</td>
+            <td>Creating a pull request, posting a review, and every 5 minutes for each thread with an open pull request</td>
             <td>The check stops once the pull request is merged or closed</td>
+          </tr>
+          <tr>
+            <td>Pull requests pages</td>
+            <td><code>api.github.com</code>, or your GitHub Enterprise Server, signed with the token <code>gh</code> holds.</td>
+            <td>Opening the Pull requests pages or a pull request, and resting the pointer on a pull request's row, which starts reading its page</td>
+            <td>Stay off the Pull requests pages</td>
+          </tr>
+          <tr>
+            <td>Dashboard</td>
+            <td><code>api.github.com</code>, or your GitHub Enterprise Server, signed with the token <code>gh</code> holds.</td>
+            <td>Opening the Dashboard or resting the pointer on its row in the sidebar, then every 2 minutes while it is open: your projects' open pull requests. Opening it also reads a project's open pull requests and open issues to see whether anything changed, unless the project was looked at in the last 12 hours</td>
+            <td>Stay off the Dashboard</td>
+          </tr>
+          <tr>
+            <td>Pull request pictures and videos</td>
+            <td><code>github.com</code> and <code>githubusercontent.com</code></td>
+            <td>Opening a pull request: the pictures of the people on it, and the pictures and videos in its description and comments. Each is fetched once and kept on this computer.</td>
+            <td>Stay off the Pull requests pages</td>
           </tr>
           <tr>
             <td>Reviewer app</td>
@@ -193,19 +217,24 @@ import { docHref } from "../../data/docs";
         <strong>Code explanations</strong> send the file's path and its text, up to 160,000 characters. OpenOrc finds the other files that use it on your computer. The conversation's own agent answers with the model chosen under <strong>Text generation</strong>.
       </li>
       <li>
+        <strong>Dashboard suggestions</strong> send a project's name and short lines about where it stands: its 10 latest run summaries and 10 latest lessons and decisions from memory, 20 open tasks, 20 threads from the last week, 15 open pull
+        requests, 20 open issues, and the subjects of its 15 latest commits. Each is cut to a title or a few hundred characters. The agent of the project's most recent conversation answers with the model chosen under
+        <strong>Text generation</strong>. Opening the Dashboard asks for the project it covers, or for the 3 you worked in most recently when it covers all of them, each at most once every 12 hours and only when those lines have changed.
+      </li>
+      <li>
         <strong>Run summaries</strong> for memory send a digest of the run, up to 12,000 characters, with the thread's or task's title and a task's description. Memory is off in a new profile. Choosing a provider under Memory &amp; models
         sends every run's digest to that provider.
       </li>
     </ul>
     <p>
-      For titles, explanations, and summaries, Claude Code runs with Bash, Edit, Write, WebFetch, and WebSearch turned off and without MCP servers, but can still read and search files. Codex runs in a read-only sandbox with no MCP servers, where it can
+      For titles, explanations, suggestions, and summaries, Claude Code runs with Bash, Edit, Write, WebFetch, and WebSearch turned off and without MCP servers, but can still read and search files. Codex runs in a read-only sandbox with no MCP servers, where it can
       still run commands that only read. OpenCode is denied every tool.
     </p>
     <p>
       For <strong>usage</strong>, Claude Code answers a usage request with its own sign-in, and Codex reads your account's limits through its app server. Pressing <strong>Use reset</strong> asks Codex to spend a reset. OpenOrc never reads
       the credentials these CLIs store, and doesn't read OpenCode's usage at all.
     </p>
-    <p class="docs-source">Source: <code>packages/memory/src/text-generator.ts</code>, <code>packages/core/src/services/text-generation.ts</code>, <code>provider-usage.ts</code></p>
+    <p class="docs-source">Source: <code>packages/memory/src/text-generator.ts</code>, <code>packages/core/src/services/text-generation.ts</code>, <code>work-suggestions.ts</code>, <code>provider-usage.ts</code></p>
   </section>
 
   <section aria-labelledby="downloads">
@@ -250,9 +279,17 @@ import { docHref } from "../../data/docs";
       <li>For each thread with an open pull request, OpenOrc runs <code>gh pr view &lt;url&gt; --json state</code> every 5 minutes to show when it is merged or closed.</li>
     </ul>
     <p>
-      Everything else happens when you ask: pushing, creating a pull request, listing and reading pull requests on the <a href={docHref("pull-requests")}>Pull requests</a> pages, fetching a pull request to review it, and posting a review.
+      Everything else happens when you ask: pushing, creating a pull request, listing and reading pull requests on the <a href={docHref("pull-requests")}>Pull requests</a> pages and the <a href={docHref("dashboard")}>Dashboard</a>, fetching a pull request to review it, and posting a review.
       Before creating a pull request from a thread, OpenOrc checks that your branch is pushed using the remote branches Git already knows about, without going online.</p>
-    <p class="docs-source">Source: <code>packages/core/src/services/workspace.ts</code>, <code>lifecycle.ts</code>, <code>review.ts</code>, <code>packages/git/src/github.ts</code>, <code>github-app.ts</code></p>
+    <p>
+      The <a href={docHref("pull-requests")}>Pull requests</a> pages and the Dashboard ask GitHub's API directly, at <code>api.github.com</code> or your GitHub Enterprise Server. Each request is signed with the token <code>gh auth token</code> gives for that host, which goes to that host's API and nowhere else. OpenOrc asks <code>gh</code> for
+      the token again every few seconds, so after <code>gh auth switch</code> the pages use the new account. Where the direct connection gets no answer, behind a proxy only <code>gh</code> is set up for, the same request goes through <code>gh</code>.
+    </p>
+    <p>
+      Resting the pointer on a pull request's row starts reading its page, so it opens without a wait. Pictures and videos in a pull request's text are fetched only from GitHub's own hosts, once each, and kept in <code>pull-media</code> in the data folder. Your token is sent to <code>github.com</code> alone, never to the
+      hosts the files themselves come from.
+    </p>
+    <p class="docs-source">Source: <code>packages/core/src/services/workspace.ts</code>, <code>lifecycle.ts</code>, <code>review.ts</code>, <code>packages/git/src/github.ts</code>, <code>github-api.ts</code>, <code>github-app.ts</code>, <code>packages/core/src/services/pull-request-media.ts</code></p>
   </section>
 
   <section aria-labelledby="local">

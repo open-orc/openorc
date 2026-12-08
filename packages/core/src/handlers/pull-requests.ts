@@ -1,17 +1,22 @@
+import type { PullRequestMediaService } from "../services/pull-request-media.js";
 import { PullRequestService } from "../services/pull-requests.js";
 import type { Handlers } from "./types.js";
 
-type Dependencies = { pullRequests: PullRequestService };
+type Dependencies = { pullRequests: PullRequestService; media: PullRequestMediaService };
 type PullRequestMethod = Extract<keyof Handlers, `pulls.${string}`>;
 
-export function createPullRequestHandlers({ pullRequests }: Dependencies): Pick<Handlers, PullRequestMethod> {
+export function createPullRequestHandlers({ pullRequests, media }: Dependencies): Pick<Handlers, PullRequestMethod> {
   return {
     "pulls.list": ({ projectId, state, ...narrowing }) => pullRequests.list(projectId, state, narrowing),
     "pulls.counts": ({ projectId, ...narrowing }) => pullRequests.counts(projectId, narrowing),
     "pulls.choices": ({ projectId, kind }) => pullRequests.choices(projectId, kind),
     "pulls.branches": ({ projectId, prefer }) => pullRequests.branches(projectId, prefer),
+    "pulls.open": ({ projectId }) => pullRequests.openPulls(projectId),
     "pulls.get": (key) => pullRequests.get(key),
     "pulls.diff": (key) => pullRequests.diff(key),
+    "pulls.activity": (key) => pullRequests.activity(key),
+    "pulls.threads": (key) => pullRequests.threads(key),
+    "pulls.media": (input) => media.get(input),
     // A project only OpenOrc Cloud has keeps its draft there; one with a folder here, in this Mac's ledger.
     "pulls.review.get": (key) => pullRequests.drafts(key.projectId)?.get(key) ?? pullRequests.review(key),
     "pulls.review.comment": ({ commitId, ...input }) => {

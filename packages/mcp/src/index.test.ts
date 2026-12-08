@@ -235,6 +235,58 @@ void test("the device tool binds identity to the MCP connection, takes flat inpu
   ]);
 });
 
+void test("the computer tool binds identity to the MCP connection, checks each action's own shape and returns pictures as images", async (t) => {
+  const { host, connect } = await fixture(t);
+  const calls: unknown[] = [];
+  host.computer = async (runId, command) => {
+    calls.push({ runId, command });
+    return command.action === "screenshot" ? { text: "Screenshot of Notes.", screenshot: { data: "cG5n", mimeType: "image/jpeg" } } : { text: "1. click a1: done" };
+  };
+  const client = await connect("computer-run");
+  const tool = (await client.listTools()).tools.find((item) => item.name === "computer");
+  assert.deepEqual(Object.keys(tool?.inputSchema.properties ?? {}).sort(), ["action", "all", "app", "expect", "find", "menu", "steps", "under", "window"]);
+  assert.ok(internalToolNames.includes("computer"));
+  const steps = [{ step: "click", ref: "a1" }];
+  assert.equal(resultText(await client.callTool({ name: "computer", arguments: { action: "do", steps, expect: "Saved" } })), "1. click a1: done");
+  assert.deepEqual((await client.callTool({ name: "computer", arguments: { action: "screenshot", app: "Notes" } })).content, [
+    { type: "text", text: "Screenshot of Notes." },
+    { type: "image", data: "cG5n", mimeType: "image/jpeg" },
+  ]);
+  for (const input of [
+    { action: "look" },
+    { action: "do", steps: [] },
+    { action: "do", steps: [{ step: "click" }] },
+    { action: "apps", surface: "thread:other" },
+    { action: "look", app: "Notes", steps },
+  ]) {
+    assert.equal((await client.callTool({ name: "computer", arguments: input })).isError, true);
+  }
+  assert.equal(resultText(await client.callTool({ name: "computer", arguments: { action: "do", steps, under: "a1" } })), 'That computer call is not valid. Unrecognized key: "under".');
+  assert.deepEqual(calls, [
+    { runId: "computer-run", command: { action: "do", steps, expect: "Saved" } },
+    { runId: "computer-run", command: { action: "screenshot", app: "Notes" } },
+  ]);
+});
+
+void test("a failed computer step marks the call as an error and preserves its report", async (t) => {
+  const { host, connect } = await fixture(t);
+  const text = "1. click zz1: failed: No look gave the ref zz1.\nThe 1 later steps did not run.";
+  host.computer = async () => ({ text, isError: true });
+  const client = await connect("computer-run");
+  const result = await client.callTool({
+    name: "computer",
+    arguments: {
+      action: "do",
+      steps: [
+        { step: "click", ref: "zz1" },
+        { step: "click", ref: "c39" },
+      ],
+    },
+  });
+  assert.equal(result.isError, true);
+  assert.equal(resultText(result), text);
+});
+
 test("browser is absent from hosts without a browser and from read-only task comments", async (t) => {
   const { host, connect } = await fixture(t);
   const client = await connect("comment");

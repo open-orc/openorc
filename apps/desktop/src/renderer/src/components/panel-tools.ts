@@ -1,9 +1,10 @@
 import { WORKSPACE_ID, type Project, type Task, type ThreadSummary } from "@openorc/protocol";
-import { pageLabel, panelToolLabels, tabsFor as sharedTabsFor } from "@openorc/client";
+import { fileCount, pageLabel, panelToolLabels, tabsFor as sharedTabsFor, type PanelTool } from "@openorc/client";
 import type { FileSelection, PanelTab } from "../lib/layout";
 import { pageType, type PanelPage } from "../lib/panel-tabs";
+import { onGitHub } from "../lib/pull-requests";
 import { fileIcon } from "./FileGlyph";
-import { BookText, Brain, FileDiff, FileText, Folder, GitCommitHorizontal, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
+import { BookText, Brain, FileDiff, FileText, Folder, GitCommitHorizontal, GitPullRequest, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
 
 export type PanelContext =
   | { kind: "thread"; thread: ThreadSummary; project: Project; task?: Task }
@@ -23,6 +24,7 @@ export const panelTools = {
   tasks: { label: panelToolLabels.tasks, icon: ListTodo },
   task: { label: panelToolLabels.task, icon: SlidersHorizontal },
   commits: { label: panelToolLabels.commits, icon: GitCommitHorizontal },
+  pulls: { label: "Pull requests", icon: GitPullRequest },
   checkpoints: { label: panelToolLabels.checkpoints, icon: History },
   memory: { label: panelToolLabels.memory, icon: Brain },
   instructions: { label: panelToolLabels.instructions, icon: BookText },
@@ -58,14 +60,55 @@ export function panelFileScope(context: PanelContext): FileSelection["scope"] {
   return { kind: "project", id: context.project.id };
 }
 
+/** A tool every OpenOrc app has, which a cloud thread's server may hold back. The rest are this window's own. */
+export const sharedTool = (tool: PanelTab): tool is PanelTool => tool in panelToolLabels;
+
+/** The project's pull requests stand after its commits, or last where a thread has no commits of its own. */
+function withPullRequests(tools: PanelTab[]): PanelTab[] {
+  const commits = tools.indexOf("commits");
+  const at = commits === -1 ? tools.length : commits + 1;
+  return [...tools.slice(0, at), "pulls", ...tools.slice(at)];
+}
+
 /**
- * Available tools are launchers, never tabs opened on the user's behalf. Overview, a thread's facts on one page, and
- * the Device panel are the desktop's own.
+ * Available tools are launchers, never tabs opened on the user's behalf. Overview, a thread's facts on one page, the
+ * pull requests of a project on GitHub, and the Device panel are the desktop's own.
  */
 export function tabsFor(context: PanelContext): PanelTab[] {
   const tools: PanelTab[] = sharedTabsFor(context);
-  if (context.kind === "thread") return ["overview", ...tools, "device"];
+  if (context.kind === "thread") return ["overview", ...(onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools), "device"];
   return context.kind === "task" ? [...tools, "device"] : tools;
+}
+
+/** The tools that can stand empty. */
+const countedTools = ["changes", "plan", "tasks", "commits", "pulls", "device"] as const satisfies readonly PanelTab[];
+type CountedTool = (typeof countedTools)[number];
+const counted = (tool: PanelTab): tool is CountedTool => countedTools.some((each) => each === tool);
+
+/** The tools looked up now and then, whatever they hold. */
+const referenceTools: readonly PanelTab[] = ["checkpoints", "memory", "instructions"];
+
+/** How much a thread has in each tool that can stand empty: absent until read, and for Commits one where it has any. */
+export type ToolFacts = Partial<Record<CountedTool, number>>;
+
+/**
+ * A thread's tools as its New tab page lays them out: the ones always at hand, then those the thread has something in,
+ * each group in launcher order. The empty ones and the ones looked up now and then wait under More. Any other panel has
+ * no facts, and shows its few tools whole.
+ */
+export function arrangeTools(tools: PanelTab[], facts: ToolFacts | null): { shown: PanelTab[]; more: PanelTab[] } {
+  if (!facts) return { shown: tools, more: [] };
+  const filled = (tool: PanelTab) => counted(tool) && (facts[tool] ?? 0) > 0;
+  const atHand = (tool: PanelTab) => !counted(tool) && !referenceTools.includes(tool);
+  return { shown: [...tools.filter(atHand), ...tools.filter(filled)], more: tools.filter((tool) => !atHand(tool) && !filled(tool)) };
+}
+
+/** What a listed tool holds, said at the end of its row: Changes its files, Tasks and Pull requests how many. */
+export function toolCount(tool: PanelTab, facts: ToolFacts | null): string | null {
+  const count = facts && counted(tool) ? facts[tool] : undefined;
+  if (!count) return null;
+  if (tool === "changes") return fileCount(count);
+  return tool === "tasks" || tool === "pulls" ? String(count) : null;
 }
 
 /** A tab's name: a page's title or host, a shell's number, a file's name, else its tool's. */

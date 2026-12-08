@@ -123,9 +123,9 @@ describe("phone policy", () => {
     }
   });
 
-  it("lets an Orcling acting for the person name a new thread's id, which a phone never does", () => {
-    const named = { id: "5b0e7a52-1c3f-4d8e-9a6b-2f4c8e1d7a90", projectId: "p", agent: "claude", mode: "act", permissionMode: "autonomous", prompt: "x" };
-    expect(admitRemoteRequest("threads.start", named, context)).toEqual({ ok: false, message: "This is not available from a phone." });
+  it("lets a phone, and an Orcling acting for the person, name a new thread's id and its first message's", () => {
+    const named = { id: "5b0e7a52-1c3f-4d8e-9a6b-2f4c8e1d7a90", messageId: "user-1", projectId: "p", agent: "claude", mode: "act", permissionMode: "autonomous", prompt: "x" };
+    expect(admitRemoteRequest("threads.start", named, context)).toEqual({ ok: true });
     expect(admitRemoteRequest("threads.start", named, context, "person")).toEqual({ ok: true });
   });
 

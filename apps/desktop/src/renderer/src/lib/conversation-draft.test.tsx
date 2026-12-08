@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "./client";
-import { addToConversationDraft, useConversationDraft } from "./conversation-draft";
+import { addToConversationDraft, returnToConversationDraft, useConversationDraft } from "./conversation-draft";
 import { conversationDraftKey, readDraft } from "./drafts";
 
 const mutation = vi.hoisted(() => ({ mutate: vi.fn(), error: null }));
@@ -83,4 +83,25 @@ it("puts the message in a box already showing the thread, and in no other thread
   expect(shown.result.current.prompt).toBe("Earlier note\n\nReview this.");
   expect(other.result.current.prompt).toBe("");
   expect(readDraft(key, null)).toBeNull();
+});
+
+it("returns words on a line after what this window typed, into a box showing the thread and no other thread's", () => {
+  const shown = renderHook(() => useConversationDraft({ draftKey: key, threadId: "thread", initialText: "Earlier note" }));
+  const other = renderHook(() => useConversationDraft({ draftKey: conversationDraftKey("other"), threadId: "other", initialText: "" }));
+  act(() => shown.result.current.setPrompt("Look at the tests too.\n"));
+  act(() => returnToConversationDraft("thread", "Review this.", "Earlier note"));
+  expect(shown.result.current.prompt).toBe("Look at the tests too.\nReview this.");
+  expect(other.result.current.prompt).toBe("");
+  expect(readDraft(key, { text: "" }).text).toBe("Look at the tests too.\nReview this.");
+});
+
+it("returns words after the thread's saved draft when nothing was typed here, keeping them here and leaving the thread as read", () => {
+  const thread = { id: "thread", draft: "Earlier note" };
+  queryClient.setQueryData(["threads.get", { id: "thread" }], thread);
+  returnToConversationDraft("thread", "Review this.", "Earlier note");
+  expect(readDraft(key, null)).toEqual({ text: "Earlier note\nReview this." });
+  expect(queryClient.getQueryData(["threads.get", { id: "thread" }])).toBe(thread);
+  expect(queryClient.getQueryState(["threads.get", { id: "thread" }])?.isInvalidated).toBe(false);
+  const { result } = renderHook(() => useConversationDraft({ draftKey: key, threadId: "thread", initialText: "Earlier note" }));
+  expect(result.current.prompt).toBe("Earlier note\nReview this.");
 });

@@ -1,17 +1,25 @@
-/* Tasks, Pull requests and Schedules share one column: 1056 at most, centred in the work column. A row's lead (a glyph,
-   a task's mark, a project's mark on a label) sits in one 18px slot, so words start in one column on every page, and
-   the last column of a row is its move. */
+/* Tasks, Pull requests and Automations share one column. A row's lead (a glyph, a task's mark, a project's mark on a
+   label) sits in one 18px slot, so words start in one column on every page, and the last column of a row is its move.
+   A row's fill reaches `--list-bleed` past its lead and its move. */
 .list-page {
   --list-lead: 18px;
   --list-lead-gap: 10px;
+  --list-bleed: 12px;
   max-width: calc(1056px + 56px);
+}
+/* Tasks and Pull requests are tables of rows, so their column fills the work column from under the top bar's title,
+   to 1440 at most: a row's mark stands 16px in, under the title's own mark, its words start under the title's words,
+   and its move ends 16px from the column's end. A fill reaches 8px past both, as a sidebar row's does. */
+.page-column.list-page-wide {
+  --list-lead-gap: 8px;
+  --list-bleed: 8px;
+  max-width: calc(1440px + 2 * var(--list-bleed));
+  margin-left: 0;
+  padding-inline: var(--list-bleed);
 }
 .list-page .list-group-header {
   gap: var(--list-lead-gap);
 }
-.list-page .list-group-header > :first-child:not(span.truncate) {
-  display: grid;
+.list-page .list-group-lead {
   width: var(--list-lead);
-  flex-shrink: 0;
-  place-items: center;
 }
