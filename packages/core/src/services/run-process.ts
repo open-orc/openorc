@@ -49,6 +49,7 @@ export class RunProcess {
       prompt: input.promptRole === "system" ? null : input.prompt,
       reply: null,
       unprompted: Boolean(input.unprompted),
+      sent: !input.unprompted,
       started: false,
       stderr: [],
       failed: null,

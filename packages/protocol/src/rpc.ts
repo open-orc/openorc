@@ -86,6 +86,7 @@ import { type CommentAttempt, CommentRecipient, type TaskComment, type TaskDiscu
 import { taskRefineRpcParams, type TaskRefineRpcResults } from "./task-refine.js";
 import { taskThreadRpcParams, type TaskThreadRpcResults } from "./task-threads.js";
 import { ThreadListParams } from "./thread-list.js";
+import { resolveAllRpcParams, type ResolveAllRpcResults } from "./thread-resolve-all.js";
 import { ThreadStartParams } from "./thread-start.js";
 import { threadSendRpcParams } from "./thread-send.js";
 import { BranchLoss, type ChangePreview, type CommitChanges, type FileDiff, type RemovalImpact, workspaceChangeRpcParams, type WorkspaceChanges } from "./workspace-changes.js";
@@ -206,6 +207,7 @@ export const rpcParams = {
    * whose tree last worked before `quietBefore`, which the asker's clock sets.
    */
   "threads.resolvedCount": z.object({ spaceId: SpaceId.optional(), ownership: z.enum(["mine", "everyone"]).optional(), projectIds: z.array(z.string()), quietBefore: z.number() }).strict(),
+  ...resolveAllRpcParams,
   "threads.get": z.object({ id: z.string() }),
   "threads.messages": z.object({ id: z.string() }),
   /** The newest thing the person or an agent said in the conversation, its text clipped for a preview. */
@@ -583,6 +585,7 @@ export interface RpcResults
     ProjectRpcResults,
     TaskRefineRpcResults,
     TaskThreadRpcResults,
+    ResolveAllRpcResults,
     FileRpcResults,
     EditorRpcResults,
     CodeExplanationRpcResults,

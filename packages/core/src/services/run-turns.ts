@@ -225,7 +225,9 @@ function markUnprompted(entry: LiveRun, startsTurn: boolean, unprompted = false)
   if (entry.unprompted) entry.reply = null;
 }
 
-/** A sent message is activity in the thread, unless it is OpenOrc's own nudge that nobody has answered yet. */
+/** A sent message is activity in the thread, and makes the turn a sent one, unless it is OpenOrc's own nudge that nobody has answered yet. */
 function touchUnlessUnprompted(db: Db, entry: LiveRun, threadId: string): void {
-  if (!entry.unprompted) threads.touch(db, threadId);
+  if (entry.unprompted) return;
+  entry.sent = true;
+  threads.touch(db, threadId);
 }

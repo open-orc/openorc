@@ -372,6 +372,7 @@ export class RunApprovals {
     }
     if (pending.userInput && decision !== "deny") validateUserAnswers(pending.userInput, answers);
     this.pendingApprovals.delete(key);
+    if (actor === "user") this.answeredByPerson(runId, pending.info.threadId);
     pending.resolve({ decision, ...(answers ? { answers } : {}) });
     // The adapters emit approval.resolved themselves for their own requests; Claude's MCP path has no adapter hook.
     if (pending.own || pending.userInput || !this.deps.live.get(runId) || this.deps.live.get(runId)?.run.agent === "claude") {
@@ -385,6 +386,13 @@ export class RunApprovals {
       metadata: { approvalId, ...(actor === "openorc" && decision === "allow" ? { policy: "autonomous" } : {}) },
     });
     this.deps.invalidate(["inbox", "threads", "tasks"]);
+  }
+
+  /** The person's answer to an approval or a question is activity in the thread, as a message they send is, and makes the turn theirs. */
+  private answeredByPerson(runId: string, threadId: string | null): void {
+    const entry = this.deps.live.get(runId);
+    if (entry) entry.sent = true;
+    if (threadId) threads.touch(this.deps.db, threadId);
   }
 
   private permissionEntries(thread: Thread): LiveRun[] {

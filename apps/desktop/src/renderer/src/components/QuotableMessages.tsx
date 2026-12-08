@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { floatingGround } from "../lib/use-anchor-ground";
 import { QuoteNote } from "./ComposerQuote";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 const HIGHLIGHT = "quoted-passage";
 
@@ -50,7 +51,10 @@ export function QuotableMessages({ children, onQuote }: { children: ReactNode; o
   const anchor = useMemo(() => (picked ? { getBoundingClientRect: () => picked.range.getBoundingClientRect(), contextElement: pane.current ?? undefined } : null), [picked]);
   return (
     <div ref={pane} className="flex-1 min-h-0 relative">
-      {children}
+      {/* Messages that cannot be drawn leave the composer below, and the draft in it, as they were. */}
+      <ErrorBoundary where="transcript" title="Could not show this conversation">
+        {children}
+      </ErrorBoundary>
       <Popover.Root open={picked !== null} onOpenChange={(open) => void (open || setPicked(null))}>
         <Popover.Portal>
           <CoversPreview />

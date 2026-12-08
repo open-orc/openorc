@@ -1057,7 +1057,7 @@ describe("thread lifecycle", () => {
     const r = runRepo.insert(core.db, { id: "unarchive-run", taskId: null, threadId: t.id, agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
     const activity = vi.spyOn(core.runs, "threadActivity").mockReturnValue("running");
     const deliver = vi.spyOn(core.threads, "continueThread").mockResolvedValue(r);
-    core.threads.queueFollowUp({ threadId: t.id, text: "Wait while archived", requestKey: "archive" });
+    core.threads.queueFollowUp({ threadId: t.id, text: "Wait while archived", requestKey: "archive", origin: "person" });
     core.threads.update(t.id, { archived: true });
     activity.mockReturnValue("idle");
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1093,7 +1093,7 @@ describe("thread lifecycle", () => {
     const r = runRepo.insert(core.db, { id: "reopen-run", taskId: null, threadId: t.id, agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
     vi.spyOn(core.threads, "continueThread").mockResolvedValue(r);
     core.threads.update(t.id, { archived: true });
-    core.threads.queueFollowUp({ threadId: t.id, text: "One more thing", requestKey: "reopen" });
+    core.threads.queueFollowUp({ threadId: t.id, text: "One more thing", requestKey: "reopen", origin: "person" });
     expect(core.threads.get(t.id)?.archivedAt).toBeNull();
 
     // Quiet for weeks, so resolved by its age: a reopen brings it to the top of the list without marking it unread.
@@ -1162,9 +1162,9 @@ describe("thread lifecycle", () => {
           reject = fail;
         }),
     );
-    const receipt = core.threads.queueFollowUp({ threadId: t.id, text: "Send now", requestKey: "steer-first" });
+    const receipt = core.threads.queueFollowUp({ threadId: t.id, text: "Send now", requestKey: "steer-first", origin: "person" });
     const sending = expect(core.threads.sendQueued(t.id, receipt.messageId)).rejects.toThrow("Provider refused");
-    core.threads.queueFollowUp({ threadId: t.id, text: "Next", requestKey: "steer-next" });
+    core.threads.queueFollowUp({ threadId: t.id, text: "Next", requestKey: "steer-next", origin: "person" });
     await new Promise<void>((resolve) => setImmediate(resolve));
     reject(new Error("Provider refused"));
     await sending;
@@ -1179,9 +1179,9 @@ describe("thread lifecycle", () => {
     vi.spyOn(core.runs, "liveRunForThread").mockImplementation((id) => (id === t.id ? r : null));
     vi.spyOn(core.runs, "canDeliver").mockReturnValue(true);
     const send = vi.spyOn(core.runs, "send").mockResolvedValue();
-    const first = core.threads.queueFollowUp({ threadId: t.id, text: "First", requestKey: "first" });
-    const second = core.threads.queueFollowUp({ threadId: t.id, text: "Second", requestKey: "second" });
-    const third = core.threads.queueFollowUp({ threadId: t.id, text: "Third", requestKey: "third" });
+    const first = core.threads.queueFollowUp({ threadId: t.id, text: "First", requestKey: "first", origin: "person" });
+    const second = core.threads.queueFollowUp({ threadId: t.id, text: "Second", requestKey: "second", origin: "person" });
+    const third = core.threads.queueFollowUp({ threadId: t.id, text: "Third", requestKey: "third", origin: "person" });
     await core.threads.sendQueued(t.id, first.messageId);
     core.threads.unqueue(t.id, first.messageId); // A stale remove cannot cancel Second.
     expect(core.threads.get(t.id)?.queued.map((m) => m.id)).toEqual([second.messageId, third.messageId]);
@@ -1197,9 +1197,9 @@ describe("thread lifecycle", () => {
     const t = insert("Images");
     const activity = vi.spyOn(core.runs, "threadActivity").mockReturnValue("running");
     try {
-      const receipt = core.threads.queueFollowUp({ threadId: t.id, text: "", attachments: ["/tmp/image.png"], requestKey: "image" });
+      const receipt = core.threads.queueFollowUp({ threadId: t.id, text: "", attachments: ["/tmp/image.png"], requestKey: "image", origin: "person" });
       expect(core.threads.get(t.id)?.queued).toMatchObject([{ id: receipt.messageId, text: "", attachments: ["/tmp/image.png"] }]);
-      expect(() => core.threads.queueFollowUp({ threadId: t.id, text: " ", requestKey: "empty" })).toThrow(/message/);
+      expect(() => core.threads.queueFollowUp({ threadId: t.id, text: " ", requestKey: "empty", origin: "person" })).toThrow(/message/);
     } finally {
       core.threads.unqueue(t.id, core.threads.get(t.id)!.queued[0]!.id);
       activity.mockRestore();

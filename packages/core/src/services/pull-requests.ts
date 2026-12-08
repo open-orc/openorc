@@ -383,7 +383,7 @@ export class PullRequestService {
     const same = conversation.agent === reviewer.agent && conversation.model === reviewer.model && conversation.effort === reviewer.effort && conversation.fastMode === reviewer.fastMode;
     if (!same) this.options.threads.update(conversation.id, { agent: reviewer.agent, model: reviewer.model, effort: reviewer.effort, fastMode: reviewer.fastMode });
     if ((conversation.orclingId ?? null) !== reviewer.orclingId) threads.update(this.db, conversation.id, { orclingId: reviewer.orclingId });
-    this.options.threads.queueFollowUp({ threadId: conversation.id, text: againPrompt(detail, previous), requestKey: randomUUID() });
+    this.options.threads.queueFollowUp({ threadId: conversation.id, text: againPrompt(detail, previous), requestKey: randomUUID(), origin: "person" });
     this.options.invalidate(["threads", `thread:${conversation.id}`, `checkpoints:${conversation.id}`, `threaddiff:${conversation.id}`, "workspace-diff"]);
     return { threadId: conversation.id };
   }

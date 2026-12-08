@@ -1,5 +1,5 @@
-import { formatBytes, relativeTime, threadResolved } from "@openorc/client";
-import { WORKTREE_BLOCK_WORDS, type WorktreeEntry, type WorktreeOwner, type WorktreeRemoval } from "@openorc/protocol";
+import { formatBytes, relativeTime, threadPrefsLookup, threadResolved } from "@openorc/client";
+import { WORKTREE_BLOCK_WORDS, type ProjectThreadPrefs, type WorktreeEntry, type WorktreeOwner, type WorktreeRemoval } from "@openorc/protocol";
 import { useState } from "react";
 import { WORKTREE_REMOVAL_NOTE } from "../components/RemoveWorktreeDialog";
 import { Button, Checkbox, Dialog } from "../components/ui";
@@ -18,9 +18,9 @@ function byProject(rows: readonly WorktreeEntry[]): WorktreeEntry[][] {
   return [...groups.values()];
 }
 
-/** Put away in the sidebar's Resolved, or its pull request is done with: the ones worth suggesting. */
-function suggested(row: WorktreeEntry, now: number): boolean {
-  return row.blocked === null && (threadResolved(row, now) || row.prState === "merged" || row.prState === "closed");
+/** Put away in the sidebar's Resolved, by its project's own rule, or its pull request is done with: the ones worth suggesting. */
+function suggested(row: WorktreeEntry, now: number, prefs: ProjectThreadPrefs): boolean {
+  return row.blocked === null && (threadResolved(row, now, prefs) || row.prState === "merged" || row.prState === "closed");
 }
 
 /** The worktrees on this Mac in Local storage; nothing while there are none. */
@@ -43,6 +43,7 @@ export function WorktreesRow() {
 
 function WorktreeCleanupDialog({ onClose }: { onClose: () => void }) {
   const list = useRpc("worktrees.list", {}, { staleTime: 0 });
+  const projectList = useRpc("projects.list", {});
   const remove = useRpcMutation("worktrees.remove");
   const rows = list.data?.worktrees ?? [];
   // Suggestions are made once, from the first list, so a refresh never ticks a box the person cleared.
@@ -50,7 +51,10 @@ function WorktreeCleanupDialog({ onClose }: { onClose: () => void }) {
   const [outcome, setOutcome] = useState<{ result: WorktreeRemoval; titles: Map<string, string> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = Date.now();
-  const selected = chosen ?? (list.data ? new Set(rows.filter((row) => suggested(row, now)).map((row) => ownerKey(row.owner))) : new Set<string>());
+  const prefsOf = threadPrefsLookup(projectList.data);
+  // Suggestions wait for the projects too, each of which says what it counts as resolved.
+  const suggesting = list.data && !projectList.isPending;
+  const selected = chosen ?? (suggesting ? new Set(rows.filter((row) => suggested(row, now, prefsOf(row.projectId))).map((row) => ownerKey(row.owner))) : new Set<string>());
   const picked = rows.filter((row) => row.blocked === null && selected.has(ownerKey(row.owner)));
   const toggle = (row: WorktreeEntry, on: boolean) => {
     const next = new Set(selected);

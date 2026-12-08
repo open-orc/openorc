@@ -50,6 +50,8 @@ const mutationRules: Rules = {
   "organization.projects.add": ({ spaceId }) => ["spaces", "projects", `repositories:${spaceId}`],
   "organization.projects.remove": ({ spaceId }) => ["spaces", "projects", "threads", `repositories:${spaceId}`],
   "subagents.stop": ({ threadId }) => ["threads", `thread:${threadId}`, `runs:thread:${threadId}`],
+  // The threads that went with each root are the core's to name; its own push follows with every one of them.
+  "threads.resolveAll": ({ ids }) => ["threads", ...ids.map((id) => `thread:${id}`)],
   "review.comments.add": reviewCommentTags,
   "review.comments.remove": reviewCommentTags,
   "review.comments.send": ({ threadId, taskId }) => [...reviewCommentTags({ threadId, taskId }), "threads", `thread:${threadId}`, ...(taskId ? ["tasks", `task:${taskId}`] : [])],
@@ -129,6 +131,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "projects.checkoutBranch": ["projects", "workspace-diff"],
   "threads.list": ["threads"],
   "threads.resolvedCount": ["threads"],
+  // Read again as any thread changes, so the confirm counts what would go as it stands.
+  "threads.resolveAllPreview": ["threads"],
   "threads.search": ["threads", "messages"],
   "inbox.list": ["inbox", "tasks"],
   // GitHub's side of a pull request, and the draft review kept here.
@@ -294,6 +298,8 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "providers.codex.reset": ["provider-usage"],
   "agents.models.refresh": ["models"],
   "workspace.configure": ["workspace", "projects"],
+  // As every projects.* write, and a project's thread preferences decide which threads its list and Resolved hold.
+  "projects.updateSettings": ["projects", "tasks", "threads"],
   "app.settings.set": ["settings"],
   "memory.settings.set": ["settings"],
   "textGeneration.settings.set": ["text-generation"],

@@ -12,6 +12,7 @@ let threadId: string;
 let waiting: WaitingTaskAnswer[];
 const delivered = vi.fn(async (_spaceId: string, _reportId: string) => {});
 const queue = vi.fn();
+const staysResolved = vi.fn((_id: string) => false);
 const account = { taskAnswers: { onWaiting: () => () => {}, organizations: () => ["org-1"], waiting: async () => waiting, delivered } };
 
 beforeEach(() => {
@@ -26,7 +27,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const answers = () => new TeamTaskAnswers({ db, account: () => account as never, threads: { queue }, log: { info: () => {}, warn: () => {}, error: () => {} } as never });
+const answers = () =>
+  new TeamTaskAnswers({ db, account: () => account as never, threads: { queueAutomatic: queue, staysResolved }, log: { info: () => {}, warn: () => {}, error: () => {} } as never });
 const answer = (reportId: string, thread: string, reply: string): WaitingTaskAnswer => ({ reportId, taskId: "task-1", threadId: thread, reply, by: { userId: "dana", name: "Dana Lee" } });
 
 it("passes a teammate's answer to the agent's thread here as the reply chosen, once, and says it was delivered", async () => {
@@ -37,4 +39,17 @@ it("passes a teammate's answer to the agent's thread here as the reply chosen, o
     ["org-1", "report-1"],
     ["org-1", "report-2"],
   ]);
+});
+
+it("passes an answer to a resolved thread only where its project keeps resolved threads resolved, where it waits for a reopen", async () => {
+  threads.resolve(db, threadId, Date.now());
+  waiting = [answer("report-1", threadId, "Approve the plan")];
+  await answers().check("org-1");
+  expect(queue).not.toHaveBeenCalled();
+
+  staysResolved.mockReturnValueOnce(true);
+  waiting = [answer("report-2", threadId, "Also add a test")];
+  await answers().check("org-1");
+  expect(queue.mock.calls).toEqual([[threadId, "Also add a test"]]);
+  expect(delivered.mock.calls.map(([, reportId]) => reportId)).toEqual(["report-1", "report-2"]);
 });

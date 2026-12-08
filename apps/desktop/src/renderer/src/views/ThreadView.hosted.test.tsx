@@ -16,6 +16,7 @@ vi.mock("../lib/client", () => ({
 vi.mock("../lib/read-while-shown", () => ({ useReadWhileShown: () => {} }));
 vi.mock("../components/Conversation", () => ({ Conversation: () => <div>Conversation</div> }));
 vi.mock("../components/ThreadHeader", () => ({ ThreadHeader: () => null, ThreadHeaderPlaceholder: () => null }));
+vi.mock("./ThreadFailure", () => ({ ThreadFailure: () => null }));
 vi.mock("./UnavailableThread", () => ({ UnavailableThread: () => null }));
 afterEach(() => {
   cleanup();

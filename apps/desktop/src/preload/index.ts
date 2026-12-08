@@ -28,6 +28,12 @@ const api: OpenOrcApi = {
   report(payload) {
     ipcRenderer.send("report", payload);
   },
+  reportError(report) {
+    ipcRenderer.send("renderer:error", report);
+  },
+  revealLog() {
+    ipcRenderer.send("renderer:revealLog");
+  },
   pickDirectory(purpose) {
     return ipcRenderer.invoke("dialog:directory", purpose) as Promise<string | null>;
   },

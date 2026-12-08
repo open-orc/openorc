@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { mergeThreadPages, type ThreadSummary } from "@openorc/protocol";
-import { subthreadStatuses, threadBranchPath, threadPageBranchPath, threadTreeRows } from "./thread-tree.js";
+import { subthreadCalls, subthreadStatuses, threadBranchPath, threadPageBranchPath, threadTreeRows } from "./thread-tree.js";
 import { sidebarThreadPage, visibleSidebarThreadIds } from "./sidebar-thread-groups.js";
 
 const parent = { id: "parent", projectId: "project", title: "Parent", createdAt: 0, lastActivityAt: 0, activity: "idle", parentThreadId: null, archivedAt: null } as ThreadSummary;
@@ -116,6 +116,32 @@ it("tells every ancestor how many sub threads below it work or need you, and lea
   const asking = subthreadStatuses([parent, running(mine!), { ...nested[0]!, activity: "waiting" }]);
   expect(asking.get("parent")).toEqual({ kind: "waiting", label: "A subthread needs you" });
   expect(asking.get("parent-0")).toEqual({ kind: "waiting", label: "A subthread needs you" });
+});
+
+it("opens a parent by itself only while a sub thread works or waits, never for one that failed or is unread, whose row stays past the page once the person opens it", () => {
+  const started = (thread: ThreadSummary, values: Partial<ThreadSummary>): ThreadSummary => ({ ...thread, parentRelation: "started", ...values });
+  const siblings = children(parent, 7).map((child) => started(child, {}));
+  const unread = started(siblings[0]!, { unread: true });
+  const failed = started(siblings[1]!, { session: { status: "error", message: null } } as Partial<ThreadSummary>);
+  const all = [parent, unread, failed, ...siblings.slice(2)];
+  expect(threadTreeRows([parent], all, [])).toMatchObject([{ expanded: false }]);
+  // Nor does one deeper down open the parent or the sub thread over it.
+  const deep = started({ ...siblings[2]!, id: "deep", parentThreadId: "parent-2" }, { unread: true });
+  expect(threadTreeRows([parent], [parent, ...siblings, deep], [])).toMatchObject([{ expanded: false }]);
+  // One at work or waiting on the person opens it, as before.
+  expect(threadTreeRows([parent], [parent, started(siblings[0]!, { activity: "running" })], [])[0]).toMatchObject({ expanded: true });
+  expect(threadTreeRows([parent], [parent, started(siblings[0]!, { activity: "waiting" })], [])[0]).toMatchObject({ expanded: true });
+  // Opened by the person, the parent shows the two that call past its page of five.
+  const rows = threadTreeRows([parent], all, ["thread-open:parent"]);
+  expect(rows[0]).toMatchObject({ expanded: true, visibleChildren: 7, hiddenChildren: 0 });
+  expect(ids(rows).slice(-2)).toEqual(["parent-1", "parent-0"]);
+  expect(threadTreeRows([parent], [parent, ...siblings], ["thread-open:parent"])[0]).toMatchObject({ visibleChildren: 5, hiddenChildren: 2 });
+  expect(subthreadCalls(all)).toEqual(new Set(["parent"]));
+  expect(subthreadCalls([parent, ...siblings, deep])).toEqual(new Set(["parent", "parent-2"]));
+  // A subagent's result is its parent's to read, so it calls no one and holds no row.
+  const helped = [parent, { ...siblings[0]!, parentRelation: "subagent", unread: true } as ThreadSummary];
+  expect(subthreadCalls(helped).size).toBe(0);
+  expect(threadTreeRows([parent], helped, [])[0]).toMatchObject({ expanded: false });
 });
 
 it("stops climbing at a parent cycle or a parent the list never read", () => {

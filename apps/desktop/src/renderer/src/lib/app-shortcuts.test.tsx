@@ -118,6 +118,33 @@ it.each(["j", "p", "⇧f", "⇧p", "⇧a"])("does not apply ⌘%s to a subagent"
   expect(vi.mocked(core.call).mock.calls.some(([method]) => method === "threads.update")).toBe(false);
 });
 
+it.each([
+  { autoResolve: true, archived: false, why: "reopens an old quiet thread its project resolves by age, and stays on it", after: { view: "thread", threadId: "t10" } },
+  {
+    autoResolve: false,
+    archived: true,
+    why: "resolves an old quiet thread its project keeps in its rows, and leaves it for a new thread in its project",
+    after: { view: "newthread", projectId: "p" },
+  },
+])("⌘⇧a $why", async ({ autoResolve, archived, after }) => {
+  const old = { id: "t10", projectId: "p", pinnedAt: null, archivedAt: null, snoozedUntil: null, parentThreadId: null, unread: false, activity: "idle", lastActivityAt: Date.now() - 5 * 86_400_000 };
+  vi.mocked(core.call).mockImplementation(async (method: string, params: unknown) => {
+    if (method === "projects.get") return { id: "p", settings: { autoResolve } };
+    if (method === "orclings.list" || method === "orclings.groups.list") return [];
+    if (method !== "threads.update") return old;
+    updates.push(params as RpcParams<"threads.update">);
+    return { ...old, archivedAt: archived ? Date.now() : null };
+  });
+  useRouter.setState({ threadIds: ["t10"], history: [] });
+  renderHook(() => useAppShortcuts("project"));
+  press("⇧a");
+  await vi.waitFor(() => expect(updates).toEqual([{ id: "t10", patch: { archived } }]));
+  expect(core.call).toHaveBeenCalledWith("projects.get", { id: "p" });
+  await vi.waitFor(() => expect(route()).toEqual(after));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(useRouter.getState().history).toEqual(archived ? [{ view: "thread", threadId: "t10" }] : []);
+});
+
 it("takes Ctrl as ⌘, and leaves keys without either to typing", () => {
   renderHook(() => useAppShortcuts("project"));
   expect(fireEvent.keyDown(window, { key: "b" }), "plain B is typing").toBe(true);

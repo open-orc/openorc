@@ -17,6 +17,7 @@ export const PHONE_CAPABILITIES = [
   "look-backdrop",
   "board-columns",
   "start-ids",
+  "thread-prefs",
 ] as const;
 export const supportsSubagents = (capabilities: readonly string[] = []): boolean => capabilities.includes("subagent-threads");
 /** The Mac answers `session.negotiate` with the capabilities it shares; an older Mac's link refuses a reply image. */
@@ -45,6 +46,12 @@ export const supportsCommitReads = (capabilities: readonly string[] = []): boole
 /** A Mac that shares it starts a phone's thread under the ids the phone made for it and its first message; an older Mac refuses `threads.start` with `id`. */
 export const START_IDS = "start-ids";
 export const supportsStartIds = (capabilities: readonly string[] = []): boolean => capabilities.includes(START_IDS);
+/**
+ * A Mac that shares it lists each project's threads as the project's settings choose and reads them by when they started;
+ * an older Mac refuses `threads.list` with `orderBy` "created" and lists every project as the defaults, whatever its
+ * settings hold.
+ */
+export const THREAD_PREFS = "thread-prefs";
 
 /**
  * Frozen at the installed builds, App Store 1.0.0 (202610270002, 85bf1c5e) and TestFlight 202610270003, whose

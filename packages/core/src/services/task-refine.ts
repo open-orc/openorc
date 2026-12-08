@@ -16,7 +16,8 @@ import { AttachmentService } from "./attachments.js";
 import { assertOnTaskAccount, assertOrclingOnTaskAccount, keptTaskAccount } from "./claude-account-separation.js";
 import { claudeRunAccount } from "./claude-run-account.js";
 import { startingAccount } from "./project-claude-accounts.js";
-import { isSessionLost, type RunService, type TurnSettledOutcome } from "./runs.js";
+import { isSessionLost } from "./run-settlement.js";
+import type { RunService, TurnSettledOutcome } from "./runs.js";
 import { asOrcling, BackgroundJobs, recipientCatalog, taskSideRunFolder, validateRecipient } from "./task-side-runs.js";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

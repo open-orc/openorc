@@ -58,6 +58,7 @@ describe("calls over the link", () => {
           "look-backdrop",
           "board-columns",
           "start-ids",
+          "thread-prefs",
         ],
       },
     });

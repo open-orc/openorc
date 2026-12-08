@@ -5,6 +5,7 @@ export * from "./skills.js";
 export * from "./diff-lines.js";
 export * from "./domain.js";
 export * from "./thread-status.js";
+export * from "./thread-age.js";
 export * from "./thread-title.js";
 export * from "./redact.js";
 export * from "./events.js";
@@ -60,6 +61,7 @@ export * from "./tool-digest.js";
 export { MAX_TEAM_CONTEXT_BYTES } from "./legacy-migrations.js";
 export * from "./workspace-transfer.js";
 export { THREAD_CHILD_PAGE } from "./thread-list.js";
+export type { ResolveAllPreview, ResolveAllResult } from "./thread-resolve-all.js";
 
 export * from "./spaces.js";
 export * from "./organization-setup.js";

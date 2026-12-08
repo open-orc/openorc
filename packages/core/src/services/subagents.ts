@@ -3,6 +3,7 @@ import { listEvents, runs, subagents, threads, type Db, type SubagentRecord } fr
 import type { RunHandle } from "@openorc/agents";
 import { isSubagentThread, type AgentEvent, type Run, type Thread, type ThreadSummary, type Usage } from "@openorc/protocol";
 import { titleFromPrompt } from "./thread-inputs.js";
+import { staysResolved } from "./thread-keep-resolved.js";
 
 type Started = Extract<AgentEvent, { type: "subagent.started" }>;
 type Updated = Extract<AgentEvent, { type: "subagent.updated" }>;
@@ -13,6 +14,8 @@ interface Dependencies {
   db: Db;
   emit(event: AgentEvent): void;
   invalidate(keys: string[]): void;
+  /** Approvals and questions waiting on the person, which keep a quiet conversation out of Resolved. */
+  pending(): readonly { threadId: string | null }[];
   handle(hostRunId: string): RunHandle | undefined;
   flush(): void;
   ended?(hostRunId: string, nativeId: string): void;
@@ -104,6 +107,8 @@ export class SubagentService {
       return subagents.update(this.deps.db, { ...found, hostRunId: host.run.id });
     }
     const parent = start?.parentSubagentId && start.parentSubagentId !== nativeId ? this.ensure(host, start.parentSubagentId, ts) : null;
+    // Before its thread, whose work would count as the conversation's latest.
+    this.keepResolved(parent?.threadId ?? host.thread.id);
     const row = this.deps.db.transaction(() => {
       const thread = threads.insert(this.deps.db, {
         projectId: host.thread.projectId,
@@ -318,7 +323,16 @@ export class SubagentService {
     return thread?.parentThreadId ? (subagents.byThread(this.deps.db, thread.parentThreadId)?.runId ?? row.hostRunId) : row.hostRunId;
   }
 
+  /**
+   * A helper's work is not the person's: in a project that keeps resolved threads resolved, a conversation quiet since
+   * before yesterday is resolved for real before its work lands, so it stays in Resolved.
+   */
+  private keepResolved(threadId: string): void {
+    staysResolved(this.deps.db, threadId, { pending: () => this.deps.pending(), invalidate: (keys) => this.deps.invalidate(keys) });
+  }
+
   private changed(row: SubagentRecord, touch = true): void {
+    if (touch) this.keepResolved(row.threadId);
     const keys = ["threads", `runs:thread:${row.threadId}`, `thread:${row.threadId}`];
     for (let thread = threads.get(this.deps.db, row.threadId); thread?.parentThreadId; thread = threads.get(this.deps.db, thread.parentThreadId)) {
       keys.push(`thread:${thread.parentThreadId}`);

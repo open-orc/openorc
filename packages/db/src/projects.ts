@@ -17,6 +17,9 @@ interface ProjectRow {
 
 const defaultSettings: ProjectSettings = { setupScript: null, worktreeInclude: [".env", ".env.*"], branchPrefix: "openorc", detectedConfigs: [], claudeAccounts: null };
 
+/** Settings that leave the project's place in the list as it was: choices about its accounts, buttons and threads, not edits to the project. */
+const KEEPS_PLACE: ReadonlySet<string> = new Set<string>(["claudeAccounts", "taskButtons", "autoResolve", "threadOrder", "keepResolved"] satisfies (keyof ProjectSettings)[]);
+
 function projectFromRow(r: ProjectRow): Project {
   return {
     id: r.id,
@@ -78,12 +81,13 @@ export const projects = {
   },
   /**
    * A shallow merge: keys the patch leaves out, such as ones an older client does not know, keep their values. Choosing
-   * the project's own Claude accounts or its task buttons alone leaves updated_at, which orders the project list, as it was.
+   * the project's own Claude accounts, its task buttons or how its threads are kept alone leaves updated_at, which orders
+   * the project list, as it was.
    */
   updateSettings(db: Db, id: string, patch: Partial<ProjectSettings>): Project {
     const current = projects.get(db, id);
     if (!current) throw new Error(`project ${id} not found`);
-    const touched = Object.keys(patch).some((key) => key !== "claudeAccounts" && key !== "taskButtons");
+    const touched = Object.keys(patch).some((key) => !KEEPS_PLACE.has(key));
     db.stmt("UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...current.settings, ...patch }), touched ? now() : current.updatedAt, id);
     return projects.get(db, id) as Project;
   },

@@ -237,8 +237,8 @@ export interface HostPage {
   rows: readonly ThreadSummary[];
 }
 
-type ListOrder = { filter?: ThreadFilter | undefined; orderBy?: "activity" | undefined };
-type Sorted = Pick<ThreadSummary, "id" | "pinnedAt" | "lastActivityAt" | "archivedAt" | "doneAt">;
+type ListOrder = { filter?: ThreadFilter | undefined; orderBy?: "activity" | "created" | undefined };
+type Sorted = Pick<ThreadSummary, "id" | "pinnedAt" | "createdAt" | "lastActivityAt" | "archivedAt" | "doneAt">;
 
 const later = (a: number | null, b: number | null) => (b ?? -Infinity) - (a ?? -Infinity);
 const higherId = (a: Sorted, b: Sorted) => Number(a.id < b.id) - Number(a.id > b.id);
@@ -246,6 +246,7 @@ const higherId = (a: Sorted, b: Sorted) => Number(a.id < b.id) - Number(a.id > b
 /** The JS twin of db's threadListOrder; ties, which SQL leaves open, fall to the higher id. */
 export function threadListCompare({ filter, orderBy }: ListOrder = {}): (a: Sorted, b: Sorted) => number {
   if (orderBy === "activity") return (a, b) => later(a.lastActivityAt, b.lastActivityAt) || higherId(a, b);
+  if (orderBy === "created") return (a, b) => later(a.createdAt, b.createdAt) || higherId(a, b);
   if (filter === "archived") return (a, b) => later(a.archivedAt, b.archivedAt) || higherId(a, b);
   if (filter === "done") return (a, b) => later(a.doneAt, b.doneAt) || higherId(a, b);
   return (a, b) => Number(b.pinnedAt !== null) - Number(a.pinnedAt !== null) || later(a.lastActivityAt, b.lastActivityAt) || higherId(a, b);

@@ -26,7 +26,7 @@ export function createThreadMessagesHandlers({
     "threads.ready": () => null,
     "threads.readyStart": () => null,
     "threads.send": async ({ id, text, fromThreadId }) => {
-      await threadService.send(id, text, fromThreadId ? threads.get(db, fromThreadId) : null);
+      await threadService.send(id, text, fromThreadId ? threads.get(db, fromThreadId) : null, { origin: "person" });
       return null;
     },
   };

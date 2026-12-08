@@ -1,4 +1,5 @@
 import type { Db } from "@openorc/db";
+import type { Run } from "@openorc/protocol";
 import { expect, it } from "vitest";
 import { createRunsHandlers } from "./runs.js";
 
@@ -22,4 +23,22 @@ it("hands the person's message, and a denial's note, to the thread service to se
     ["run-1", "Also check the docs.", ["/tmp/shot.png"], "m1"],
     ["run-1", "Build only the pricing page"],
   ]);
+});
+
+it("brings a resolved thread back before the person's next turn starts in it", async () => {
+  const order: string[] = [];
+  const handlers = createRunsHandlers({
+    db: {} as Db,
+    dataDir: "/tmp",
+    runService: {} as never,
+    threadService: {
+      reopenForMessage: (threadId: string) => void order.push(`reopen ${threadId}`),
+      continueThread: async (threadId: string) => {
+        order.push(`continue ${threadId}`);
+        return { id: "run-2", threadId } as Run;
+      },
+    } as never,
+  });
+  await handlers["runs.start"]({ threadId: "thread-1", agent: "codex", model: undefined, mode: "act", permissionMode: "trusted", prompt: "One more thing" } as never);
+  expect(order).toEqual(["reopen thread-1", "continue thread-1"]);
 });

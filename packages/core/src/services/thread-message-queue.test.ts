@@ -1,6 +1,6 @@
-import { runs, threadQueue, type Db } from "@openorc/db";
+import { runs, threadQueue, threads, type Db } from "@openorc/db";
 import { LiveInputUnavailable } from "@openorc/agents";
-import type { Run } from "@openorc/protocol";
+import type { Run, Thread } from "@openorc/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Logger } from "../transport.js";
 import type { RunService } from "./runs.js";
@@ -10,11 +10,19 @@ afterEach(() => vi.restoreAllMocks());
 
 const REWINDING = "Wait for the rewind to finish before sending.";
 
-/** A queue whose run-1 is thread-1's, whose run refuses a message with `error` when given, and whose rewind is under way when `rewinding`. */
-function messageQueue({ error, rewinding = false }: { error?: Error; rewinding?: boolean } = {}) {
-  vi.spyOn(runs, "get").mockReturnValue({ id: "run-1", threadId: "thread-1" } as Run);
-  vi.spyOn(threadQueue, "list").mockReturnValue([]);
+/**
+ * A queue whose run-1 is thread-1's, whose run refuses a message with `error` when given, whose rewind is under way when
+ * `rewinding`, and whose thread sits in Resolved when `resolved`.
+ */
+function messageQueue({ error, rewinding = false, resolved = false }: { error?: Error; rewinding?: boolean; resolved?: boolean } = {}) {
   const steps: string[] = [];
+  vi.spyOn(runs, "get").mockReturnValue({ id: "run-1", threadId: "thread-1" } as Run);
+  vi.spyOn(threads, "get").mockReturnValue({ id: "thread-1", archivedAt: resolved ? 1 : null } as Thread);
+  vi.spyOn(threads, "reopen").mockImplementation((_db, id) => {
+    steps.push(`reopen ${id}`);
+    return [];
+  });
+  vi.spyOn(threadQueue, "list").mockReturnValue([]);
   const sent: string[] = [];
   const queued: unknown[] = [];
   const runService = {
@@ -49,7 +57,7 @@ function messageQueue({ error, rewinding = false }: { error?: Error; rewinding?:
 it("holds a message in the queue when the running turn can't take one now, such as while it waits on an approval", async () => {
   const run = messageQueue({ error: new LiveInputUnavailable("Wait for the turn to finish.") });
   await expect(run.send("run-1", "Also check the docs.", ["/tmp/shot.png"])).resolves.toBeUndefined();
-  expect(run.queued).toEqual([{ threadId: "thread-1", text: "Also check the docs.", attachments: ["/tmp/shot.png"], requestKey: expect.any(String) }]);
+  expect(run.queued).toEqual([{ threadId: "thread-1", text: "Also check the docs.", attachments: ["/tmp/shot.png"], requestKey: expect.any(String), origin: "person" }]);
 });
 
 it("sends into the turn when it can, and still reports a failure that waiting would not fix", async () => {
@@ -82,8 +90,14 @@ it("holds off a rewind of the run's conversation until the message is in, queued
   expect(failing.steps).toEqual(["arrive thread-1", "send", "arrived thread-1"]);
 });
 
+it("brings a resolved thread back before the person's message goes into its run", async () => {
+  const run = messageQueue({ resolved: true });
+  await run.send("run-1", "Go on.");
+  expect(run.steps).toEqual(["arrive thread-1", "reopen thread-1", "send", "arrived thread-1"]);
+});
+
 it("sends nothing while a rewind changes the run's conversation", async () => {
-  const run = messageQueue({ rewinding: true });
+  const run = messageQueue({ rewinding: true, resolved: true });
   await expect(run.send("run-1", "Go on.")).rejects.toThrow(REWINDING);
   expect([run.steps, run.sent, run.queued]).toEqual([[], [], []]);
 });

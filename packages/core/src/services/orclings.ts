@@ -347,17 +347,24 @@ export class OrclingService {
     if (who.orclingId && (thread.orclingId !== id || thread.claudeAccountId !== orcling.claudeAccountId)) threads.update(db, thread.id, { orclingId: id, claudeAccountId: orcling.claudeAccountId });
     if (options.followUp) orclingFollowups.arm(db, thread.id, id);
     const images = await new AttachmentService(this.deps.dataDir).forTask(task.spec ?? "");
-    const started = this.deps.threads().startTaskInThread(taskId, undefined, images, {
-      agent,
-      model,
-      effort,
-      fastMode,
-      mode: ceiling.mode === "plan" ? "plan" : input.mode,
-      permissionMode: stricterPermission(input.permissionMode, ceiling.permissionMode),
-      prompt: input.prompt,
-      ...(input.promptRole ? { promptRole: input.promptRole } : {}),
-      attachments: undefined,
-    });
+    const started = this.deps.threads().startTaskInThread(
+      taskId,
+      undefined,
+      images,
+      {
+        agent,
+        model,
+        effort,
+        fastMode,
+        mode: ceiling.mode === "plan" ? "plan" : input.mode,
+        permissionMode: stricterPermission(input.permissionMode, ceiling.permissionMode),
+        prompt: input.prompt,
+        ...(input.promptRole ? { promptRole: input.promptRole } : {}),
+        attachments: undefined,
+      },
+      // The Orcling's own start, which leaves a thread its project keeps resolved there.
+      { origin: "automatic" },
+    );
     return started.catch((error: unknown) => {
       if (options.followUp) orclingFollowups.take(db, thread.id);
       throw error;

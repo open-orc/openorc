@@ -1,9 +1,10 @@
-import { audit, redactValue, runs, type Db } from "@openorc/db";
+import { audit, redactValue, runs, tasks, threads, type Db } from "@openorc/db";
 import type { OrclingTools } from "@openorc/mcp";
 import { REMOTE_METHODS, rpcParams, type Orcling, type RemoteMethod, type RpcMethod, type RpcParams } from "@openorc/protocol";
 import { z } from "zod";
 import { admitRemoteRequest, type GuardContext } from "../remote/policy.js";
 import type { RunService } from "../services/runs.js";
+import type { ThreadService } from "../services/threads.js";
 import { keptToOwnAccount, mentionedRecipients, onOwnAccount, separateAccountsRefusal, type CloudHolds } from "./orcling-app-accounts.js";
 
 /**
@@ -129,6 +130,7 @@ const RESULT_CHARS = 20_000;
 export type AppDependencies = {
   db: Db;
   runs: Pick<RunService, "authorizeAppAction" | "models">;
+  threads: Pick<ThreadService, "staysResolved">;
   guard: GuardContext;
   /** One call into the core, answered as a window on the Mac is answered. */
   call: (method: string, params: unknown) => Promise<unknown>;
@@ -147,6 +149,41 @@ function selfRefusal(self: Orcling, db: Db, method: AppMethod, params: unknown):
   if (method === "orclings.update" && p["id"] === self.id && raising) return "Only the person can let you work without asking.";
   if (method === "approvals.resolve" && runs.get(db, String(p["runId"]))?.orclingId === self.id) return "Only the person can answer what you asked them.";
   return null;
+}
+
+/**
+ * The thread a call writes into as the person would, which brings it back from Resolved: a message, a start, or the note
+ * with a denial. Null for any other call.
+ */
+function writtenThread(db: Db, method: AppMethod, params: Record<string, unknown>): string | null {
+  const id = (key: string) => (typeof params[key] === "string" ? params[key] : null);
+  const ofRun = () => runs.get(db, id("runId") ?? "")?.threadId ?? null;
+  const ofTask = () => tasks.get(db, id("taskId") ?? "")?.executionThreadId ?? null;
+  switch (method) {
+    case "threads.queue":
+    case "threads.sendQueued":
+      return id("id");
+    case "runs.start":
+      return id("threadId") ?? ofTask();
+    case "runs.send":
+      return ofRun();
+    case "approvals.resolve":
+      return params["decision"] === "deny" && id("note") ? ofRun() : null;
+    case "tasks.runButton":
+      return ofTask();
+    default:
+      return null;
+  }
+}
+
+/**
+ * What an Orcling writes is its own, not the person's: like its start_work and thread_send, it never brings back a thread
+ * whose project keeps resolved threads resolved.
+ */
+function keptResolvedRefusal(db: Db, deps: Pick<AppDependencies, "threads">, method: AppMethod, params: Record<string, unknown>): string | null {
+  const threadId = writtenThread(db, method, params);
+  if (!threadId || !deps.threads.staysResolved(threadId)) return null;
+  return `The thread "${threads.get(db, threadId)?.title ?? threadId}" is resolved, and its project keeps resolved threads resolved. Ask the person to reopen it.`;
 }
 
 function schemaOf(method: AppMethod): unknown {
@@ -187,6 +224,8 @@ export function appTools(deps: AppDependencies, speaker: (runId: string) => Orcl
         (isRemote(method) ? admitRemoteRequest(method, data, deps.guard, "person") : { ok: true as const });
       if (typeof refusal === "string") throw new Error(refusal);
       if (!refusal.ok) throw new Error(refusal.message);
+      const kept = keptResolvedRefusal(db, deps, method, data as Record<string, unknown>);
+      if (kept) throw new Error(kept);
       if (ACCESS[method] === "changes") {
         await deps.runs.authorizeAppAction(runId, "person_action", { toolName: "orcling_app", reason: `${self.name} wants to ${method} for you.`, input: { method, params: data } });
         audit.record(db, { actor: "agent", action: "orcling.act", resourceType: "orcling", resourceId: self.id, metadata: { runId, method } });

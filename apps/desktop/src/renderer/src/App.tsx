@@ -12,6 +12,7 @@ import { DeleteThreadDialog } from "./components/ThreadActions";
 import { ThreadMoveDialog } from "./components/ThreadMoveDialog";
 import { CloudMoveDialog } from "./components/CloudMoveDialog";
 import { RemoveWorktreeDialog } from "./components/RemoveWorktreeDialog";
+import { ResolveAllDialog } from "./components/ResolveAllDialog";
 import { ThreadWorkspace } from "./components/ThreadWorkspace";
 import { TooltipProvider } from "./components/ui";
 import { ImportProjectDialog } from "./dialogs/ImportProjectDialog";
@@ -40,6 +41,8 @@ import { AgentUpdateNotice } from "./views/settings-agent-updates";
 import { TaskListView } from "./views/TaskList";
 import { RetainedTeamChat } from "./components/RetainedTeamChat";
 import { TeamChatProvider } from "./components/TeamChatProvider";
+import { ErrorBoundary, FailureNotice, type Failure } from "./components/ErrorBoundary";
+import { TopBar } from "./components/TopBar";
 
 // The diagnostics screen and its benchmark controls ship only in development and QA builds.
 const Diagnostics = __OPENORC_QA__ ? lazy(() => import("./views/Diagnostics").then((m) => ({ default: m.Diagnostics }))) : null;
@@ -81,7 +84,6 @@ function DesktopApp() {
   const route = useRouter((s) => s.route);
   const chatWork = useRouter((s) => s.chatWork);
   const workRoute = route.view === "team-chat" ? chatWork : route;
-  const ui = useUi();
   const projectId = useLayout(focusedProject);
   const currentProject = projectForRoute(route, projectId);
   useDashboardReadAhead();
@@ -90,38 +92,102 @@ function DesktopApp() {
       <Sidebar key={`sidebar:${home}`} />
       <div key={home} className="work-row flex-1 min-w-0 h-full flex" data-chat={route.view === "team-chat" || undefined}>
         <OrganizationWorkGate route={route}>
-          {workRoute ? <StartScreen route={workRoute} /> : null}
-          {workRoute?.view === "thread" ? <ThreadWorkspace /> : null}
-          <RetainedTeamChat route={route} />
+          {workRoute ? (
+            <ScreenBoundary where="start" title="Could not show this page">
+              <StartScreen route={workRoute} />
+            </ScreenBoundary>
+          ) : null}
+          {workRoute?.view === "thread" ? (
+            <ScreenBoundary where="threads" title="Could not show these threads">
+              <ThreadWorkspace />
+            </ScreenBoundary>
+          ) : null}
+          <ScreenBoundary where="team-chat" title="Could not show this chat" shown={route.view === "team-chat"}>
+            <RetainedTeamChat route={route} />
+          </ScreenBoundary>
           {route.view === "task" ? (
-            <Suspense
-              fallback={
-                <Main>
-                  <div className="document-skeleton" aria-label="Loading task" />
-                </Main>
-              }
-            >
-              <TaskView key={taskRefKey(route.taskRef ?? { kind: "local", id: route.taskId })} taskId={route.taskId} {...(route.taskRef && { taskRef: route.taskRef })} tab={route.tab} />
-            </Suspense>
+            <ScreenBoundary where="task" title="Could not show this task">
+              <Suspense
+                fallback={
+                  <Main>
+                    <div className="document-skeleton" aria-label="Loading task" />
+                  </Main>
+                }
+              >
+                <TaskView key={taskRefKey(route.taskRef ?? { kind: "local", id: route.taskId })} taskId={route.taskId} {...(route.taskRef && { taskRef: route.taskRef })} tab={route.tab} />
+              </Suspense>
+            </ScreenBoundary>
           ) : null}
           <MainScreen route={route} currentProject={currentProject} />
         </OrganizationWorkGate>
       </div>
-      <CommandPalette open={ui.palette} onOpenChange={ui.setPalette} />
-      <div className="workspace-update-notices">
-        <AppUpdateNotice />
-        <AgentUpdateNotice />
-      </div>
-      <ImportProjectDialog open={ui.importProject} onOpenChange={ui.setImportProject} />
-      <ImportSessionsDialog open={ui.importSessions.open} projectId={ui.importSessions.projectId ?? currentProject} onOpenChange={(open) => ui.setImportSessions(open)} />
-      <DeleteThreadDialog />
-
-      <ThreadMoveDialog />
-      <CloudMoveDialog />
-      <RemoveWorktreeDialog />
-      <NewFileDialog />
-      <WhatsNew />
+      <Overlays currentProject={currentProject} />
     </div>
+  );
+}
+
+/**
+ * The palette, the update notices and the dialogs over the work. One that fails leaves nothing in its place and goes
+ * to the log while the work goes on. A notice is drawn again when the route changes; a dialog closes, and opens afresh
+ * when asked again.
+ */
+function Overlays({ currentProject }: { currentProject: string | undefined }) {
+  const ui = useUi();
+  const route = useRouter((s) => s.route);
+  return (
+    <>
+      <DialogBoundary where="palette" open={ui.palette} close={() => ui.setPalette(false)}>
+        <CommandPalette open={ui.palette} onOpenChange={ui.setPalette} />
+      </DialogBoundary>
+      <div className="workspace-update-notices">
+        <ErrorBoundary where="notice:app-update" resetKeys={[route]}>
+          <AppUpdateNotice />
+        </ErrorBoundary>
+        <ErrorBoundary where="notice:agent-update" resetKeys={[route]}>
+          <AgentUpdateNotice />
+        </ErrorBoundary>
+      </div>
+      <DialogBoundary where="dialog:import-project" open={ui.importProject} close={() => ui.setImportProject(false)}>
+        <ImportProjectDialog open={ui.importProject} onOpenChange={ui.setImportProject} />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:import-sessions" open={ui.importSessions.open} close={() => ui.setImportSessions(false)}>
+        <ImportSessionsDialog open={ui.importSessions.open} projectId={ui.importSessions.projectId ?? currentProject} onOpenChange={(open) => ui.setImportSessions(open)} />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:delete-thread" open={ui.deleteThreadId} close={() => ui.setDeleteThread(null)}>
+        <DeleteThreadDialog />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:resolve-all" open={ui.resolveAll} close={() => ui.setResolveAll(null)}>
+        <ResolveAllDialog />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:move-thread" open={ui.moveThreadId} close={() => ui.setMoveThread(null)}>
+        <ThreadMoveDialog />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:cloud-move" open={ui.cloudMove} close={() => ui.setCloudMove(null)}>
+        <CloudMoveDialog />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:remove-worktree" open={ui.removeWorktreeThreadId} close={() => ui.setRemoveWorktree(null)}>
+        <RemoveWorktreeDialog />
+      </DialogBoundary>
+      <DialogBoundary where="dialog:new-file" open={ui.newFile} close={() => ui.setNewFile(null)}>
+        <NewFileDialog />
+      </DialogBoundary>
+      <ErrorBoundary where="whats-new" resetKeys={[route]}>
+        <WhatsNew />
+      </ErrorBoundary>
+    </>
+  );
+}
+
+/**
+ * A dialog that fails closes, clearing what opened it in the store. Left open there, asking again would change nothing
+ * and the next route would bring it back over another screen; closed, asking again draws it afresh.
+ */
+function DialogBoundary({ where, open, close, children }: { where: string; open: unknown; close: () => void; children: ReactNode }) {
+  const route = useRouter((s) => s.route);
+  return (
+    <ErrorBoundary where={where} resetKeys={[route, open]} onError={close}>
+      {children}
+    </ErrorBoundary>
   );
 }
 
@@ -193,7 +259,47 @@ function MainScreen({ route, currentProject }: { route: Route; currentProject: s
   return screen ? <Main>{screen}</Main> : null;
 }
 
-/** The main column for screens without a panel. */
+/** The main column for screens without a panel. A screen that fails keeps the column and says so, until the route changes. */
 export function Main({ children }: { children: React.ReactNode }) {
-  return <main className="well flex-1 min-w-0 flex flex-col">{children}</main>;
+  const route = useRouter((s) => s.route);
+  return (
+    <main className="well flex-1 min-w-0 flex flex-col">
+      <ErrorBoundary where={`screen:${route.view}`} resetKeys={[route]} fallback={(failure) => <ScreenFailure title="Could not show this page" failure={failure} />}>
+        {children}
+      </ErrorBoundary>
+    </main>
+  );
+}
+
+/** A screen that failed: a header, so the window still drags and the sidebar can come back, and what failed. */
+function ScreenFailure({ title, failure }: { title: string; failure: Failure }) {
+  return (
+    <>
+      <TopBar orcling={false}>
+        <span />
+      </TopBar>
+      <div className="flex-1 min-h-0">
+        <FailureNotice title={title} failure={failure} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * Keeps a screen's failure to its place in the work row, until the route changes. A screen kept mounted out of sight
+ * is not `shown`, and its failure stays out of sight too.
+ */
+function ScreenBoundary({ where, title, shown = true, children }: { where: string; title: string; shown?: boolean; children: ReactNode }) {
+  const route = useRouter((s) => s.route);
+  const fallback = (failure: Failure) =>
+    shown ? (
+      <main className="well flex-1 min-w-0 flex flex-col">
+        <ScreenFailure title={title} failure={failure} />
+      </main>
+    ) : null;
+  return (
+    <ErrorBoundary where={where} resetKeys={[route]} fallback={fallback}>
+      {children}
+    </ErrorBoundary>
+  );
 }

@@ -22,6 +22,7 @@ import {
 import type { Logger } from "../transport.js";
 import type { RunScope, RunService, StartRunInput } from "./runs.js";
 import { AppSettingsService } from "./settings.js";
+import type { MessageOrigin } from "./thread-keep-resolved.js";
 import type { ThreadMessageQueue } from "./thread-message-queue.js";
 import type { SpawnTaskInput, ThreadService } from "./threads.js";
 import { executionProject } from "./workspace-home.js";
@@ -42,8 +43,8 @@ type ThreadStart = { account: string | undefined; fastMode?: boolean; choice?: T
 /** What picks a task's thread: a person's choice of model and account, or a starter's model and its own account. */
 type ThreadPick = { choice?: ThreadChoice | undefined; selected?: Pick<Thread, "agent" | "model" | "effort"> | undefined; ownAccount?: string | undefined };
 
-/** How a task's thread starts: `withTask` false sends the prompt alone, as a button set not to include the task does. */
-type TaskStartOptions = { withTask?: boolean; byButton?: boolean };
+/** How a task's thread starts: `withTask` false sends the prompt alone, as a button set not to include the task does. `origin` says who made the start. */
+type TaskStartOptions = { withTask?: boolean; byButton?: boolean; origin?: MessageOrigin };
 
 interface TaskThreadContext {
   get(id: string): ThreadSummary | null;
@@ -71,7 +72,7 @@ export class ThreadTaskExecution {
     private readonly invalidate: (keys: string[]) => void,
     private readonly log: Logger,
     private readonly writers: WorkspaceWriters,
-    private readonly queue: Pick<ThreadMessageQueue, "hasTaskThreadReservation" | "reserveTaskThread" | "releaseTaskThread" | "deliver">,
+    private readonly queue: Pick<ThreadMessageQueue, "hasTaskThreadReservation" | "reserveTaskThread" | "releaseTaskThread" | "deliver" | "staysResolved" | "reopenForStart">,
     private readonly context: TaskThreadContext,
   ) {}
 
@@ -280,9 +281,9 @@ export class ThreadTaskExecution {
     workspaceMode: WorkspaceMode | undefined,
     images: string[],
     input: Parameters<ThreadService["continueThread"]>[1] | undefined,
-    { withTask = true, byButton = false }: TaskStartOptions,
+    { withTask = true, byButton = false, origin = "person" }: TaskStartOptions,
   ): Promise<Run> {
-    const { task, thread } = this.prepareTaskThreadStart(taskId, workspaceMode, input);
+    const { task, thread } = this.prepareTaskThreadStart(taskId, workspaceMode, input, origin);
     try {
       const run = await this.context.continueThread(thread.id, this.taskRunInput(task, thread, images, input, withTask));
       this.acceptTaskThreadStart(task, thread, { withTask, byButton });
@@ -292,13 +293,13 @@ export class ThreadTaskExecution {
     }
   }
 
-  private prepareTaskThreadStart(taskId: string, workspaceMode: WorkspaceMode | undefined, input?: ContinueThreadInput): { task: Task; thread: Thread } {
+  private prepareTaskThreadStart(taskId: string, workspaceMode: WorkspaceMode | undefined, input: ContinueThreadInput | undefined, origin: MessageOrigin): { task: Task; thread: Thread } {
     const task = tasks.get(this.db, taskId);
     if (!task) throw new Error("Task not found.");
     this.assertTaskThreadStartAllowed(task, workspaceMode, input);
     const thread = this.context.taskThreadForStart(taskId, input ? { agent: input.agent, model: input.model ?? null, effort: input.effort ?? null } : undefined);
     if (workspaceMode && workspaceMode !== thread.workspaceMode) throw new Error("Move the thread to change its workspace before starting this task.");
-    if (thread.archivedAt !== null) threads.reopen(this.db, thread.id);
+    this.queue.reopenForStart(thread, origin);
     if (!input && thread.mode !== "act") throw new Error("Switch the thread to Act before starting this task.");
     this.queue.reserveTaskThread(thread.id);
     return { task, thread };
@@ -539,7 +540,7 @@ export class ThreadTaskExecution {
    * A message sent with the task carried the handoff the thread's box held, so the box is cleared; a prompt alone leaves
    * it. A button moves the task to In progress only from before work on it began, leaving one in Review or Done there.
    */
-  private acceptTaskThreadStart(task: Task, thread: Thread, { withTask, byButton }: Required<TaskStartOptions>): void {
+  private acceptTaskThreadStart(task: Task, thread: Thread, { withTask, byButton }: Required<Omit<TaskStartOptions, "origin">>): void {
     // A fast provider or another window may already have advanced the record.
     const moves = !byButton || task.status === "proposed" || task.status === "backlog";
     if (moves && tasks.get(this.db, task.id)?.status === task.status) tasks.update(this.db, task.id, { status: "in_progress", completedAt: null }, { explicitStatus: true });
@@ -637,11 +638,13 @@ export class ThreadTaskExecution {
     await this.context.rewindSettled(threadId);
     const thread = threads.get(this.db, threadId);
     if (!thread) return;
+    // The report is not the person's word: a thread its project keeps resolved stays there, one resolved by its age too.
+    const kept = this.queue.staysResolved(thread.id);
     threads.touch(this.db, thread.id);
     this.invalidate(["threads", `thread:${thread.id}`, "tasks"]);
     const report = this.taskReport(run, task);
     if (!this.runs.postThreadNotice(thread.id, `task-report-${run.id}`, report)) return;
-    if (thread.mode !== "act" || thread.archivedAt) return;
+    if (thread.mode !== "act" || thread.archivedAt || kept) return;
     try {
       await this.queue.deliver(thread, `${report}\n\nTask id: ${task.id}. Report the outcome to the user. Start further work only if their request calls for it.`, "system", [], {
         recordPrompt: false,

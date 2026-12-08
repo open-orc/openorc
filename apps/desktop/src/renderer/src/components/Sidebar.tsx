@@ -7,6 +7,7 @@ import { useNavigationGone } from "../lib/navigation-column";
 import { useProjectIconChanges } from "../lib/project-icons";
 import { OrclingsModeContext, useOrclingsMode } from "../lib/orclings-mode";
 import { useOrclings } from "../lib/orclings";
+import { ErrorBoundary, FailureNotice, type Failure } from "./ErrorBoundary";
 import { ResizeHandle } from "./ResizeHandle";
 import { SidebarFooter } from "./SidebarFooter";
 import { ListSwitcher, type ListChoice } from "./ListSwitcher";
@@ -56,25 +57,39 @@ export function Sidebar() {
         {settings ? <SidebarSettings route={route} /> : null}
         {/* Settings takes the screens' and threads' place; the list keeps its pages, filters and scroll for the way back. */}
         <div className="sidebar-body" hidden={settings}>
-          <SidebarNav route={route} projectId={projectId} />
-          {/* Keep loaded pages and filters while the Orclings take the threads' place. */}
-          <div className="sidebar-browser-slot" hidden={orclings.active}>
-            <OrganizationSidebarWork closed={<SidebarListHead name={switcher} tools={null} />}>
-              <SidebarThreadBrowser name={switcher} />
-            </OrganizationSidebarWork>
-          </div>
-          {orclings.active ? (
-            <div className="sidebar-workspaces">
-              <SidebarListHead name={switcher} tools={<NewOrclingButton />} />
-              <SidebarOrclings route={route} />
+          {/* A part that fails takes nothing else with it: the header, the screens and the footer stay to get around by. */}
+          <ErrorBoundary where="sidebar:nav" resetKeys={[route]}>
+            <SidebarNav route={route} projectId={projectId} />
+          </ErrorBoundary>
+          <ErrorBoundary where="sidebar:list" resetKeys={[route, orclings.active]} fallback={(failure) => <ListFailure failure={failure} />}>
+            {/* Keep loaded pages and filters while the Orclings take the threads' place. */}
+            <div className="sidebar-browser-slot" hidden={orclings.active}>
+              <OrganizationSidebarWork closed={<SidebarListHead name={switcher} tools={null} />}>
+                <SidebarThreadBrowser name={switcher} />
+              </OrganizationSidebarWork>
             </div>
-          ) : null}
-          <OrganizationChat />
+            {orclings.active ? (
+              <div className="sidebar-workspaces">
+                <SidebarListHead name={switcher} tools={<NewOrclingButton />} />
+                <SidebarOrclings route={route} />
+              </div>
+            ) : null}
+            <OrganizationChat />
+          </ErrorBoundary>
         </div>
         <SidebarFooter />
       </aside>
       {open ? <ResizeHandle edge="sidebar" /> : null}
     </>
+  );
+}
+
+/** The list could not be shown. It says so in the list's place, never as an empty list. */
+function ListFailure({ failure }: { failure: Failure }) {
+  return (
+    <div className="flex-1 min-h-0">
+      <FailureNotice title="Could not show this list" failure={failure} />
+    </div>
   );
 }
 

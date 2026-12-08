@@ -41,8 +41,9 @@ import { connectWindow, hostCores, type CoreProcess } from "./host-core";
 import { importProject, installHostControls } from "./host-controls";
 import { CoreLifecycle, type DistroAnswer, type StopsAnswer } from "./core-lifecycle";
 import { keepCoreOutput } from "./core-output";
+import { installRendererErrors, watchWindow } from "./renderer-health";
 import { thisComputer, type HostChoice } from "../shared/host";
-import { coreLogPath } from "../shared/crash-log";
+import { coreLogPath, rendererLogPath } from "../shared/crash-log";
 
 const here = import.meta.dirname;
 const appIcon = join(here, "../../resources/icon.png");
@@ -273,6 +274,7 @@ function createWindow(route?: string): BrowserWindow {
   installLinkNavigation(win, isAppOrigin);
   installImageContextMenu(win, app.getPath("userData"), assetResponse);
   hostSandboxFrames(win.webContents);
+  watchWindow(win, { log: rendererLogPath(app.getPath("userData")), version: app.getVersion(), opened: route });
   // A reload replaces the page without running React cleanup, so no panel gets
   // to say it stopped watching its shell. Main drops every viewer here and
   // lets the new page attach again; the shells keep running throughout.
@@ -364,6 +366,7 @@ app.whenReady().then(async () => {
     if (event.senderFrame !== event.sender.mainFrame || !isAppOrigin(event.senderFrame.url)) return;
     lifecycle.connect(event.sender);
   });
+  installRendererErrors(ipcMain, { isAppOrigin, log: rendererLogPath(app.getPath("userData")), version: app.getVersion() });
 
   ipcMain.handle("metrics", () => ({
     coldStartMs,

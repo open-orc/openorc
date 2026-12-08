@@ -1,6 +1,7 @@
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { useRpcMutation } from "../lib/client";
+import { leaveResolved } from "../lib/leave-resolved";
 import { threadDragId, useDraggedThread } from "../lib/thread-drag";
 import { ChevronRight, CircleCheck } from "./icons";
 
@@ -37,10 +38,17 @@ export function useThreadDrop(accepts: (id: string, over: Element) => boolean, o
   };
 }
 
-/** Puts a thread in Resolved, or brings it back. */
+/**
+ * Puts a thread in Resolved, or brings it back. One put there leaves the window too, so it leaves the list; that waits
+ * on the call's own promise, which still answers if what it was dropped on is gone by then.
+ */
 export function useResolveThread() {
   const update = useRpcMutation("threads.update");
-  return (id: string, resolved: boolean) => update.mutate({ id, patch: { archived: resolved } });
+  return (id: string, resolved: boolean) =>
+    void update.mutateAsync({ id, patch: { archived: resolved } }).then(
+      (thread) => (resolved ? leaveResolved(thread) : undefined),
+      () => undefined,
+    );
 }
 
 /** Marks a project's Resolved in the list, so the list knows a thread held over it is not held over the list's own rows. */
@@ -48,9 +56,10 @@ export const PROJECT_RESOLVED = "project-resolved";
 
 /**
  * A project's Resolved, the last part of its rows: the word and a chevron, folded until the person opens it. Folded, it
- * still holds the open thread when that one is resolved. While a thread it would take is dragged, it stands out as a
- * place to drop it, and lights while one is held over it. With nothing resolved it is not drawn, so a list of new
- * projects is not a column of the same empty label; it comes up only as the place to drop a dragged thread.
+ * still holds the open thread when a resolved one is opened again, by Back or search; one the person resolves takes the
+ * window off it first. While a thread it would take is dragged, it stands out as a place to drop it, and lights while
+ * one is held over it. With nothing resolved it is not drawn, so a list of new projects is not a column of the same
+ * empty label; it comes up only as the place to drop a dragged thread.
  */
 export function ProjectResolved({
   open,

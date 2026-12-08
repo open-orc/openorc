@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { ClaudeAccountConnection, ClaudeAccounts, Project, ProjectClaudeAccounts } from "@openorc/protocol";
+import type { ClaudeAccountConnection, ClaudeAccounts, Project, ProjectClaudeAccounts, ProjectThreadOrder } from "@openorc/protocol";
 import { TaskButtonsSection } from "../components/task-buttons/TaskButtonsSection";
-import { Button, Checkbox, Field, Input, Textarea, TextButton } from "../components/ui";
+import { Button, Checkbox, Field, Input, Select, Textarea, TextButton } from "../components/ui";
 import { queryClient, useRpc, useRpcMutation } from "../lib/client";
+import { useThreadPrefsSave } from "../lib/thread-prefs";
 import { accountMeta, connectionLabels } from "./settings-claude-accounts";
-import { Status, Toggle } from "./settings-shared";
+import { Field as SettingField, Status, Toggle } from "./settings-shared";
 
 /** What the repository already says about itself: its default branch, remote and other tools' config files. */
 function ProjectFacts({ project: p }: { project: Project }) {
@@ -89,6 +90,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </section>
         <TaskButtonsSection project={p} />
         <ProjectClaudeAccountsSection project={p} />
+        <ProjectThreadsSection project={p} />
       </div>
     </div>
   );
@@ -174,6 +176,46 @@ function ProjectClaudeAccountsSection({ project }: { project: Project }) {
         {only && value && list.data ? (
           <ChosenAccounts own={withoutRemoved(value, list.data.accounts)} accounts={list.data.accounts} appSetting={appSetting} separate={separate} pending={pending} onChange={save} />
         ) : null}
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-bad">
+          {error.message}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** How the sidebar lists the project's threads: their order, and when they move to Resolved. Each change saves at once. */
+function ProjectThreadsSection({ project }: { project: Project }) {
+  const { prefs, save, pending, error } = useThreadPrefsSave(project.id, project.settings);
+  return (
+    <section className="settings-section project-threads" aria-labelledby="project-threads-title">
+      <header className="settings-section-intro">
+        <h2 id="project-threads-title">Threads</h2>
+        <p>Choose how the sidebar lists this project&apos;s threads.</p>
+      </header>
+      <div className="settings-section-body settings-group">
+        <SettingField label="Sort threads">
+          <Select value={prefs.threadOrder} disabled={pending} onChange={(event) => save({ threadOrder: event.target.value as ProjectThreadOrder })}>
+            <option value="activity">Latest activity</option>
+            <option value="created">Date created</option>
+          </Select>
+        </SettingField>
+        <Toggle
+          label="Resolve quiet threads"
+          hint="Threads with no new work since before yesterday move to Resolved."
+          checked={prefs.autoResolve}
+          disabled={pending}
+          onChange={(autoResolve) => save({ autoResolve })}
+        />
+        <Toggle
+          label="Keep resolved threads resolved"
+          hint="Work from agents and automations leaves them in Resolved. A message you send brings one back."
+          checked={prefs.keepResolved}
+          disabled={pending}
+          onChange={(keepResolved) => save({ keepResolved })}
+        />
       </div>
       {error ? (
         <p role="alert" className="mt-2 text-sm text-bad">

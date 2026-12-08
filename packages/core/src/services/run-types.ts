@@ -178,6 +178,8 @@ export interface LiveRun {
   reply: string | null;
   /** The turn under way is OpenOrc's own idea: until the agent says something, nothing happened in the thread. */
   unprompted?: boolean;
+  /** The turn under way was sent or answered here. One without it the agent began by itself, as when its background work finished. */
+  sent?: boolean;
   /** The provider announced its session. Without it, a run that exits early never had one. */
   started: boolean;
   stderr: string[];

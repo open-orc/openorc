@@ -5,7 +5,7 @@ import { ThreadService } from "../services/threads.js";
 import { taskAndProject } from "./context.js";
 import type { Handlers } from "./types.js";
 type Dependencies = {
-  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "sendToRun">;
+  threadService: Pick<ThreadService, "continueThread" | "startTaskInThread" | "conversationRuns" | "sendToRun" | "reopenForMessage">;
   runService: Pick<RunService, "interrupt" | "close" | "subagents" | "resolveApproval">;
   db: Db;
   dataDir: string;
@@ -23,7 +23,9 @@ export function createRunsHandlers({
       return null;
     },
     "runs.start": async ({ taskId, threadId, workspaceMode, agent, model, effort, fastMode, attachments, mode, permissionMode, prompt, resume, claudeAccountId, messageId }) => {
-      if (threadId)
+      if (threadId) {
+        // The person writes in the thread, so a resolved one comes back, as it does for a queued message.
+        threadService.reopenForMessage(threadId);
         return threadService.continueThread(threadId, {
           agent,
           model,
@@ -37,6 +39,7 @@ export function createRunsHandlers({
           claudeAccountId,
           promptMessageId: messageId,
         });
+      }
       if (!taskId) throw new Error("runs.start needs a taskId or a threadId");
       if (claudeAccountId) throw new Error("A task goes on with the Claude account it ran on.");
       const { task } = taskAndProject(db, taskId);

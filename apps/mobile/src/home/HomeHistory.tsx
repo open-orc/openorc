@@ -46,6 +46,7 @@ function HomeRow({ item, home, motion, fold, shownId }: { item: HomeItem; home: 
           arriving={item.arriving}
           tree={item.tree}
           cloudLabel={item.cloudLabel}
+          autoResolve={item.autoResolve}
           motion={motion}
           onFold={fold}
           shown={item.thread.id === shownId}

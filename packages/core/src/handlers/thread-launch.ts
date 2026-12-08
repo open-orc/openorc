@@ -1,6 +1,7 @@
 import { CLOUD_ACCOUNT_ONLY, ExecutableAgent, type RpcParams } from "@openorc/protocol";
 import { ImportService } from "../services/imports.js";
 import type { OrclingService } from "../services/orclings.js";
+import { ThreadResolveAll, type ResolveAllDeps } from "../services/thread-resolve-all.js";
 import { ThreadService } from "../services/threads.js";
 import type { WorkSuggestionService } from "../services/work-suggestions.js";
 import type { Handlers } from "./types.js";
@@ -9,6 +10,8 @@ type Dependencies = {
   orclings: Pick<OrclingService, "startThread" | "threadPatch">;
   imports: Pick<ImportService, "import">;
   suggestions: Pick<WorkSuggestionService, "started">;
+  /** What resolving a project's threads at once reads and tells: the ledger, what each thread is doing, and the windows. */
+  resolving: ResolveAllDeps;
 };
 
 /**
@@ -31,7 +34,12 @@ export function createThreadLaunchHandlers({
   orclings,
   imports,
   suggestions,
-}: Dependencies): Pick<Handlers, "threads.implementPlan" | "threads.exportPlan" | "threads.start" | "threads.update" | "threads.switchClaudeAccount" | "threads.import"> {
+  resolving,
+}: Dependencies): Pick<
+  Handlers,
+  "threads.implementPlan" | "threads.exportPlan" | "threads.start" | "threads.update" | "threads.resolveAllPreview" | "threads.resolveAll" | "threads.switchClaudeAccount" | "threads.import"
+> {
+  const resolveAll = new ThreadResolveAll(resolving);
   const start: Handlers["threads.start"] = ({
     id,
     messageId,
@@ -100,6 +108,8 @@ export function createThreadLaunchHandlers({
       if (cloudAccountId !== undefined) throw new Error(CLOUD_ACCOUNT_ONLY);
       return threadService.update(id, orclings.threadPatch(id, patch));
     },
+    "threads.resolveAllPreview": ({ projectId }) => resolveAll.preview(projectId),
+    "threads.resolveAll": ({ projectId, ids }) => resolveAll.resolve(projectId, ids),
     "threads.switchClaudeAccount": ({ id, claudeAccountId }) => threadService.switchClaudeAccount(id, claudeAccountId),
     "threads.import": ({ projectId, sessions }) => imports.import(projectId, sessions),
   };

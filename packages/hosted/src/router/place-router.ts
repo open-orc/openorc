@@ -15,7 +15,11 @@ import { isTeamChatMethod, noOrclingRunner, runsOrcling, teamChatCalls, type Tea
 import {
   mergeThreadPages,
   ownerRoute,
+  projectThreadPrefs,
+  resolvedBefore,
   rpcParams,
+  type Project,
+  type ResolveAllPreview,
   type RoutedMethod,
   type RpcMethod,
   type RpcParams,
@@ -73,6 +77,7 @@ export class PlaceRouter {
     if (method === "projects.get" && place.holds({ project: String(params["id"]) })) return Promise.resolve(result(request, place.project(String(params["id"]))));
     if (method === "threads.start" && params["hosted"]) return this.asked(place, request, "threads.start", params);
     if (method === "threads.readyStart") return this.readyStart(place, request, params as RpcParams<"threads.readyStart">);
+    if (method === "threads.resolveAllPreview") return this.resolveAllPreview(place, request, params as RpcParams<"threads.resolveAllPreview">);
     return this.routed(place, request, method, params);
   }
 
@@ -112,6 +117,24 @@ export class PlaceRouter {
   private readyStart(place: HostedThreads, request: RpcRequest, params: RpcParams<"threads.readyStart">): Promise<RpcReply> {
     void place.readyStart?.(params).catch(() => undefined);
     return Promise.resolve(result(request, null));
+  }
+
+  /**
+   * Resolve all threads is this Mac's own: its core counts and resolves only this Mac's threads. The place's threads
+   * that the project's group lists beside them stay as they are, so they are counted here, for the dialog to say so.
+   */
+  private async resolveAllPreview(place: HostedThreads, request: RpcRequest, { projectId }: RpcParams<"threads.resolveAllPreview">): Promise<RpcReply> {
+    const now = Date.now();
+    const open = place.listed("threads.list", { projectId })?.rows.filter((row) => !row.pinnedAt && !(row.snoozedUntil && row.snoozedUntil > now)) ?? [];
+    if (!open.length) return this.deps.next(request);
+    const [base, project] = await Promise.all([this.deps.next(request), this.deps.next({ ...request, method: "projects.get", params: { id: projectId } })]);
+    if (base.type === "rpc.error") return base;
+    // As the group lists them: one quiet since before yesterday that waits on no one is under Resolved by its age,
+    // unless the project keeps its quiet threads in its rows.
+    const settings = project.type === "rpc.result" ? (project.result as Project | null)?.settings : null;
+    const quietBefore = projectThreadPrefs(settings).autoResolve ? resolvedBefore(now) : 0;
+    const cloud = open.filter((row) => row.activity === "waiting" || (row.treeActivityAt ?? row.lastActivityAt) >= quietBefore).length;
+    return cloud ? result(request, { ...(base.result as ResolveAllPreview), cloud }) : base;
   }
 
   /** A team chat call as a reply, with the chat's words when it refuses. */

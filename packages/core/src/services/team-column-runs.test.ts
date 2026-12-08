@@ -65,7 +65,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const runner = () => new TeamColumnRuns({ db, account: () => account as never, threads: { start, queue } as never, log: { info: () => {}, warn: () => {}, error: () => {} } as never });
+const runner = (staysResolved = () => false) =>
+  new TeamColumnRuns({ db, account: () => account as never, threads: { start, queueAutomatic: queue, staysResolved } as never, log: { info: () => {}, warn: () => {}, error: () => {} } as never });
 
 it("claims a run waiting for this person and starts its column's agent in the project's folder here, told the task and where it goes next", async () => {
   waiting = [item("run-1")];
@@ -90,6 +91,15 @@ it("continues the thread that worked the task in that column when the card comes
   await team.check("org-1");
   expect(start).toHaveBeenCalledTimes(1);
   expect(queue).toHaveBeenCalledWith(expect.any(String), expect.stringMatching(/^This task is back in the "Review" column\./));
+});
+
+it("starts a new thread when the one that worked the task there stays resolved, as its project keeps resolved threads resolved", async () => {
+  waiting = [item("run-1")];
+  await runner().check("org-1");
+  waiting = [item("run-2")];
+  await runner(() => true).check("org-1");
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(queue).not.toHaveBeenCalled();
 });
 
 it("says this computer has no folder for the project, and claims nothing", async () => {

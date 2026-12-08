@@ -1,9 +1,12 @@
-import type { ThreadSummary } from "@openorc/protocol";
+import { projectThreadPrefs, type ThreadSummary } from "@openorc/protocol";
 import { describe, expect, it } from "vitest";
 import {
   liveSidebarFold,
   projectDaySections,
+  projectPageGrows,
+  quietBeforeFor,
   RECENT_MS,
+  resolvedBefore,
   resolvedRows,
   sidebarDayKey,
   sidebarDayList,
@@ -13,13 +16,25 @@ import {
   sidebarPlace,
   threadResolved,
 } from "./sidebar-days.js";
+import { projectGroups } from "./sidebar-groups.js";
 import { sidebarFoldKey, sidebarThreadPage, toggleSidebarFold } from "./sidebar-thread-groups.js";
 
 const now = new Date(2026, 10, 6, 20, 0).getTime();
 const at = (day: number, hour = 12) => new Date(2026, 10, day, hour).getTime();
 
 function thread(id: string, lastActivityAt: number, values: Partial<ThreadSummary> = {}): ThreadSummary {
-  return { id, projectId: "project", lastActivityAt, archivedAt: null, pinnedAt: null, snoozedUntil: null, activity: "idle", unread: false, ...values } as ThreadSummary;
+  return {
+    id,
+    projectId: "project",
+    lastActivityAt,
+    archivedAt: null,
+    pinnedAt: null,
+    snoozedUntil: null,
+    activity: "idle",
+    unread: false,
+    session: { status: "idle", message: null },
+    ...values,
+  } as ThreadSummary;
 }
 
 describe("sidebar days", () => {
@@ -181,17 +196,154 @@ describe("sidebar days", () => {
   });
 });
 
-describe("a project's rows under their days", () => {
-  const days = (rows: ThreadSummary[]) => projectDaySections(rows, rows, now).map(({ label, roots }) => [label, ...roots.map((root) => root.id)]);
+describe("a project's own choices of how it lists its threads", () => {
+  const ids = (roots: readonly ThreadSummary[]) => roots.map((root) => root.id);
+  const page = (fetched: ThreadSummary[], limit = 12, filter: "active" | "archived" = "active", order?: "activity" | "created") =>
+    sidebarThreadPage({ projectId: "keeps", fetched, selected: null, filter, limit, now, order });
+  /** A thread of the project that keeps its quiet threads, started at `createdAt` and last at work at `lastActivityAt`. */
+  const kept = (id: string, createdAt: number, lastActivityAt: number, values: Partial<ThreadSummary> = {}) => thread(id, lastActivityAt, { projectId: "keeps", createdAt, ...values });
 
-  it("leads with today's rows unlabelled, labels the later days that hold rows, and files a tree kept past yesterday under Earlier", () => {
+  it("resolves only what was put there in a project that turned resolving by age off, and by age when the project says nothing", () => {
+    const quiet = thread("quiet", at(-3));
+    expect(threadResolved(quiet, now)).toBe(true);
+    expect(threadResolved(quiet, now, projectThreadPrefs(undefined))).toBe(true);
+    expect(threadResolved(quiet, now, { autoResolve: false })).toBe(false);
+    expect(threadResolved(quiet, now, projectThreadPrefs({ autoResolve: false }))).toBe(false);
+    expect(threadResolved({ ...quiet, archivedAt: now }, now, { autoResolve: false })).toBe(true);
+  });
+
+  it("counts a project's resolved threads from the start of yesterday, or only those put there when it resolves nothing by age", () => {
+    expect(quietBeforeFor(undefined, now)).toBe(resolvedBefore(now));
+    expect(quietBeforeFor({ autoResolve: true }, now)).toBe(at(5, 0));
+    expect(quietBeforeFor(projectThreadPrefs({ autoResolve: false }), now)).toBe(0);
+  });
+
+  it("keeps a project's quiet threads in its rows when it does not resolve by age, and its Resolved holds only what was put there", () => {
+    const fetched = [thread("today", at(6)), thread("kept quiet", at(-3), { projectId: "keeps" }), thread("quiet", at(-4))];
+    const put = page([thread("kept put", at(-1), { projectId: "keeps", archivedAt: now })], 12, "archived");
+    const list = sidebarDayList({ pages: [page(fetched)], resolved: put, pinnedOnly: false, activeId: null, now, autoResolves: (id) => id !== "keeps" });
+    expect(ids(list.rest)).toEqual(["today", "kept quiet"]);
+    expect(ids(list.resolved.roots)).toEqual(["kept put", "quiet"]);
+    // The list still reads on only until its pages reach Resolved, whichever project their last thread is in.
+    expect(list.end).toBe("resolved");
+    const everyProject = sidebarDayList({ pages: [page(fetched)], resolved: put, pinnedOnly: false, activeId: null, now });
+    expect(ids(everyProject.rest)).toEqual(["today"]);
+    expect(ids(everyProject.resolved.roots)).toEqual(["kept put", "kept quiet", "quiet"]);
+  });
+
+  it("adds a project's own read to its rows without moving where the list's pages end, so the list reads on as before", () => {
+    const listed = page([thread("a", at(6)), kept("k1", at(5, 10), at(5, 10)), thread("b", at(5, 9)), kept("k2", at(-2), at(-2))], 3);
+    const own = page([kept("k1", at(5, 10), at(5, 10)), kept("k2", at(-2), at(-2)), kept("k3", at(-3), at(-3))], 2);
+    const list = sidebarDayList({
+      pages: [listed],
+      pinnedOnly: false,
+      activeId: null,
+      now,
+      autoResolves: (id) => id !== "keeps",
+      projectPages: [{ projectIds: ["keeps"], order: "activity", page: own }],
+    });
+    expect(ids(list.rest)).toEqual(["a", "k1", "b", "k2"]);
+    expect(list.all.map((row) => row.id)).toContain("k2");
+    expect(list).toMatchObject({ end: "yesterday", hasMore: true });
+    expect(list.resolved.roots).toEqual([]);
+    expect(sidebarDayList({ pages: [listed], pinnedOnly: true, activeId: null, now, projectPages: [{ projectIds: ["keeps"], order: "activity", page: own }] }).rest).toEqual([]);
+  });
+
+  it("by when threads started, holds a project's roots only as far as its own read reaches, but never hides one at work or the open one", () => {
+    const rows = [
+      kept("old busy", at(-10), at(6, 9), { activity: "running" }),
+      kept("new", at(6, 8), at(6, 8)),
+      kept("old touched", at(-9), at(6, 7)),
+      kept("mid", at(4), at(4)),
+      kept("late", at(2), at(2)),
+    ];
+    const byStart = [...rows].sort((a, b) => b.createdAt - a.createdAt);
+    const own = page(byStart, 2, "active", "created");
+    expect([ids(own.rest), own.hasMore]).toEqual([["new", "mid"], true]);
+    const list = (activeId: string | null) =>
+      sidebarDayList({ pages: [page(rows.slice(0, 3))], pinnedOnly: false, activeId, now, autoResolves: () => false, projectPages: [{ projectIds: ["keeps"], order: "created", page: own }] });
+    // "old touched" lies past "mid", the last the project's read holds, and the read has not reached what lies between.
+    expect(ids(list(null).rest)).toEqual(["old busy", "new", "mid"]);
+    expect(ids(list("old touched").rest)).toEqual(["old busy", "new", "old touched", "mid"]);
+    const groups = projectGroups([{ id: "keeps", name: "keeps", prefs: { threadOrder: "created" } }], list(null).rest, list(null).all);
+    expect(ids(groups[0]!.roots)).toEqual(["new", "mid", "old busy"]);
+    const whole = page(byStart, 12, "active", "created");
+    expect(
+      ids(sidebarDayList({ pages: [], pinnedOnly: false, activeId: null, now, autoResolves: () => false, projectPages: [{ projectIds: ["keeps"], order: "created", page: whole }] }).rest),
+    ).toEqual(["old busy", "new", "old touched", "mid", "late"]);
+  });
+
+  it("reads a project's own list on by itself until its group holds a press of Show N more past its rows", () => {
+    expect(projectPageGrows({ hasMore: true, hidden: 9, limit: 12 })).toBe(true);
+    expect(projectPageGrows({ hasMore: true, hidden: 10, limit: 12 })).toBe(false);
+    expect(projectPageGrows({ hasMore: false, hidden: 0, limit: 12 })).toBe(false);
+    expect(projectPageGrows({ hasMore: true, hidden: 0, limit: 400 })).toBe(false);
+  });
+});
+
+describe("a project's rows under their days", () => {
+  const days = (rows: ThreadSummary[], order?: "activity" | "created") => projectDaySections(rows, rows, now, order).map(({ label, roots }) => [label, ...roots.map((root) => root.id)]);
+
+  it("leads with today's rows unlabelled, labels the later days that hold rows, and files a tree kept past yesterday under the days it falls in", () => {
     expect(days([thread("new", now - 1000), thread("morning", at(6, 9)), thread("waiting", at(2), { activity: "waiting" })])).toEqual([
       [null, "new", "morning"],
-      ["Earlier", "waiting"],
+      ["Previous 7 days", "waiting"],
+    ]);
+  });
+
+  it("splits what is older than yesterday into the previous 7 days, the previous 30, then each calendar month, with its year when not this one", () => {
+    const month = (index: number, day: number, year = 2026) => new Date(year, index, day, 12).getTime();
+    const rows = [
+      thread("yesterday", at(5)),
+      thread("this week", at(2)),
+      thread("seven days back", new Date(2026, 9, 30, 0, 30).getTime()),
+      thread("eight days back", new Date(2026, 9, 29, 23, 30).getTime()),
+      thread("three weeks back", month(9, 20)),
+      thread("thirty days back", month(9, 7)),
+      thread("early october", month(9, 6)),
+      thread("october first", month(9, 1)),
+      thread("september", month(8, 15)),
+      thread("last december", month(11, 24, 2025)),
+      thread("last november", month(10, 30, 2025)),
+    ];
+    expect(days(rows)).toEqual([
+      ["Yesterday", "yesterday"],
+      ["Previous 7 days", "this week", "seven days back"],
+      ["Previous 30 days", "eight days back", "three weeks back", "thirty days back"],
+      ["October", "early october", "october first"],
+      ["September", "september"],
+      ["December 2025", "last december"],
+      ["November 2025", "last november"],
+    ]);
+    // Only the headings that hold rows: nothing from yesterday or the past week leaves theirs out.
+    expect(days([thread("new", now - 1000), thread("september", month(8, 15))])).toEqual([
+      [null, "new"],
+      ["September", "september"],
     ]);
   });
 
   it("keeps a held row under the day of the row above it, so no row moves for work it got since", () => {
     expect(days([thread("old", at(5)), thread("woke", now - 1000)])).toEqual([["Yesterday", "old", "woke"]]);
+    const september = thread("september", new Date(2026, 8, 15).getTime());
+    expect(days([thread("new", now - 1000), september, thread("this week", at(2)), thread("october", new Date(2026, 9, 3).getTime())])).toEqual([
+      [null, "new"],
+      ["September", "september", "this week", "october"],
+    ]);
+  });
+
+  it("files a project listed by when its threads started under the day each started, however recent its work", () => {
+    const fresh = thread("fresh", now - 1000, { createdAt: now - 1000 });
+    const started = thread("started yesterday", now - 500, { createdAt: at(5, 9) });
+    const old = thread("old", at(6, 10), { createdAt: at(1) });
+    expect(days([fresh, started, old])).toEqual([[null, "fresh", "started yesterday", "old"]]);
+    const august = thread("august", now - 200, { createdAt: new Date(2026, 7, 9).getTime() });
+    expect(days([fresh, started, old, august], "created")).toEqual([
+      [null, "fresh"],
+      ["Yesterday", "started yesterday"],
+      ["Previous 7 days", "old"],
+      ["August", "august"],
+    ]);
+    // Held, a row that arrived above keeps the later rows under its day, as by latest work.
+    expect(days([started, fresh], "created")).toEqual([["Yesterday", "started yesterday", "fresh"]]);
   });
 });

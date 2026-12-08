@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { claudeAccounts, orclingFollowups, projects, pullReviews, runs, taskComments, tasks, threads } from "@openorc/db";
+import { claudeAccounts, orclingFollowups, projects, pullReviews, runs, taskComments, tasks, threadQueue, threads } from "@openorc/db";
 import { ClaudeAdapter, CodexAdapter, RunHandle } from "@openorc/agents";
 import { DEFAULT_CLAUDE_ACCOUNT, defaultOrclingLook, type AgentKind, type InboxList, type ModelOption, type OrclingDraft, type PlanLimits } from "@openorc/protocol";
 import { createOrclingHost } from "../mcp-host/orcling.js";
@@ -789,6 +789,32 @@ it("leaves another Claude account's working and waiting threads, and OpenOrc Clo
     new AppSettingsService(core.db).set({ claudeAccountsSeparate: true });
     expect(await going()).toEqual(["Mine"]);
     expect(await waiting()).toEqual([mine.id]);
+  } finally {
+    await core.close();
+  }
+});
+
+it("never brings back through the app a thread its project keeps resolved, which elsewhere its message brings back as before", async () => {
+  const { core, host, ready } = await fixture();
+  try {
+    const { run, project } = await ready();
+    const putAway = (title: string) => {
+      const row = threads.insert(core.db, { projectId: project.id, title, agent: "codex", model: "fixture", mode: "act", permissionMode: "autonomous" });
+      core.threads.update(row.id, { archived: true });
+      return row;
+    };
+    projects.updateSettings(core.db, project.id, { keepResolved: true });
+    const kept = putAway("Kept away");
+    const refused = /"Kept away" is resolved, and its project keeps resolved threads resolved\. Ask the person to reopen it\./;
+    await expect(host().app(run, "threads.queue", { id: kept.id, text: "Any news?" })).rejects.toThrow(refused);
+    await expect(host().app(run, "runs.start", { threadId: kept.id, agent: "codex", model: "fixture", mode: "act", permissionMode: "autonomous", prompt: "Any news?" })).rejects.toThrow(refused);
+    expect(threads.get(core.db, kept.id)?.archivedAt).not.toBeNull();
+    expect(threadQueue.list(core.db, kept.id)).toEqual([]);
+
+    projects.updateSettings(core.db, project.id, { keepResolved: false });
+    const plain = putAway("Put away");
+    await host().app(run, "threads.queue", { id: plain.id, text: "Any news?" });
+    expect(threads.get(core.db, plain.id)?.archivedAt).toBeNull();
   } finally {
     await core.close();
   }
