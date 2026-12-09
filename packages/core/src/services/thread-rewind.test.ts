@@ -1,6 +1,6 @@
 import { RunHandle, claudeConfigDir } from "@openorc/agents";
 import { listEvents, rewinds, runs, tasks, threadQueue, threads } from "@openorc/db";
-import { COMPACTING_CONTEXT, defaultOrclingLook, type Thread } from "@openorc/protocol";
+import { COMPACTING_CONTEXT, defaultOrclingLook, type AgentEvent, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +8,9 @@ import { claudeThreads, conversation, core, cutPoint, live, nextMessage, notes, 
 import { WorkspaceInUseError } from "./workspace-writers.js";
 
 claudeThreads();
+
+/** An event as the agent says it, before the run and the moment are stamped on it. */
+type Unstamped = AgentEvent extends infer E ? (E extends AgentEvent ? Omit<E, "runId" | "ts"> : never) : never;
 
 /** What the refusal of a message sent while a rewind changes the conversation says. */
 const SENDING_BUSY = "Wait for the rewind to finish before sending.";
@@ -786,6 +789,40 @@ describe("undo and redo", () => {
     reloaded();
     await core.threads.rewinds.switch({ id: thread.id, rewindId: rewind.id, to: "rewound" });
     reloaded();
+  });
+
+  it("takes a subagent and a plan made in what it left out off the sidebar, search and the Plan panel, and an undo brings them back", async () => {
+    const thread = threads.insert(core.db, { projectId: project.id, title: "Planning", agent: "claude", model: null, mode: "plan", permissionMode: "review" });
+    const ask = { agent: "claude", model: undefined, effort: undefined, attachments: undefined, mode: "plan", permissionMode: "review" } as const;
+    const run = await core.threads.continueThread(thread.id, { ...ask, prompt: "Reply with just OK", promptMessageId: "m1" });
+    await turn(thread, "one\n");
+    await rpc("runs.send", { runId: run.id, text: "Plan PLANTAPIR after a look around", messageId: "m2" });
+    const emit = (event: Unstamped) => live().handle.emit("event", { ...event, runId: run.id, ts: Date.now() });
+    emit({ type: "subagent.started", subagentId: "explore-1", toolCallId: "agent-1", title: "Read README first line", prompt: "Look for ZEBRAQUOKKA", agentType: "Explore" });
+    emit({ type: "message.completed", subagentId: "explore-1", messageId: "explore-reply", role: "assistant", text: "No ZEBRAQUOKKA here" });
+    emit({ type: "turn.completed", subagentId: "explore-1", turnId: "explore", status: "success", durationMs: 1, resultText: "No ZEBRAQUOKKA here" });
+    emit({ type: "plan.updated", documentId: "plan.md", text: "1. Add PLANTAPIR to README.md\n2. Commit it", complete: true });
+    await turn(thread, "two\n");
+    const shown = async () => ({
+      sidebar: (await rpc("threads.list", { projectId: project.id, includeChildren: true })).flatMap((row) => (row.parentThreadId === thread.id ? [row.title] : [])),
+      search: (await rpc("threads.search", { query: "ZEBRAQUOKKA" })).map((hit) => hit.snippet),
+      // The Plan panel shows Claude's own plan documents, not its replies.
+      plans: (await rpc("threads.plans", { id: thread.id })).flatMap((plan) => (plan.source === "native" ? [plan.text] : [])),
+    });
+    const before = await shown();
+    expect(before).toEqual({ sidebar: ["Read README first line"], search: expect.arrayContaining(["Look for ZEBRAQUOKKA"]), plans: ["1. Add PLANTAPIR to README.md\n2. Commit it"] });
+    const plan = core.threads.plans(thread.id).find((row) => row.source === "native")!;
+
+    pushes.length = 0;
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" });
+    expect(pushes).toContainEqual({ type: "invalidate", keys: expect.arrayContaining(["threads", `plans:${thread.id}`]) });
+    expect(await shown()).toEqual({ sidebar: [], search: [], plans: [] });
+    await expect(core.threads.implementPlan(thread.id, plan.id, "review")).rejects.toThrow("The plan changed or is unfinished.");
+
+    pushes.length = 0;
+    await core.threads.rewinds.switch({ id: thread.id, rewindId: rewinds.latest(core.db, thread.id)!.id, to: "original" });
+    expect(pushes).toContainEqual({ type: "invalidate", keys: expect.arrayContaining(["threads", `plans:${thread.id}`]) });
+    expect(await shown()).toEqual(before);
   });
 
   it("carry an undone rewind's branch on where the rewind before it left off, when nothing was said in between", async () => {
