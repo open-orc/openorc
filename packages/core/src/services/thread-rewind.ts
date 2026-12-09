@@ -238,7 +238,7 @@ export class ThreadRewinds {
   }
 
   private changed(id: string): void {
-    this.deps.invalidate(["threads", `thread:${id}`, `runs:thread:${id}`, `checkpoints:${id}`]);
+    this.deps.invalidate(["threads", `thread:${id}`, `runs:thread:${id}`, `checkpoints:${id}`, `plans:${id}`]);
     this.deps.reload(runRepo.listForThread(this.deps.db, id).map((run) => run.id));
   }
 }
