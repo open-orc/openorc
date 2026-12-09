@@ -226,6 +226,21 @@ describe("a fork whose Claude starts afresh", () => {
   });
 });
 
+describe("a fork compacted with no process to compact in", () => {
+  it("hands the fresh session what the fork shows of its parent too", async () => {
+    const { thread } = await conversation();
+    const fork = core.threads.fork(thread.id);
+    await nextMessage(fork, "From the fork", "f1");
+    await turn(fork, "fork\n", "fork-session");
+    await core.runs.closeAndWait(live().spec.runId);
+
+    await core.threads.compact(fork.id);
+
+    expect(live().spec.resumeSessionId).toBeUndefined();
+    expect(live().spec.systemPromptAppendix).toContain("- First\n- Second\n- From the fork");
+  });
+});
+
 describe("a fork of an agent whose session can't be cut at a message", () => {
   it("waits for the agent to finish its turn, then shows the turn whole", async () => {
     const { thread, run } = await conversation("codex");
