@@ -17,9 +17,9 @@ export class PiRpc extends EventEmitter<{ event: [PiEvent]; failure: [Error] }> 
   private readonly pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   readonly done: Promise<number | null>;
 
-  constructor(launch: AgentLaunchEnvironment, cwd: string, args: string[]) {
+  constructor(launch: AgentLaunchEnvironment, cwd: string, args: string[], runId?: string) {
     super();
-    this.proc = spawnAgentProcess(launch.binary, args, { cwd, env: { ...launch.env }, ...(launch.processRegistry ? { registry: launch.processRegistry } : {}) });
+    this.proc = spawnAgentProcess(launch.binary, args, { cwd, env: { ...launch.env }, ...(launch.processRegistry ? { registry: launch.processRegistry } : {}), ...(runId ? { runId } : {}) });
     this.proc.stdout.setEncoding("utf8");
     this.proc.stdout.on("data", (chunk: string) => this.read(chunk));
     this.proc.stderr.resume();

@@ -368,6 +368,7 @@ const progressive: Record<string, string> = {
   Delegated: "Delegating",
   "Searched the web": "Searching the web",
   "Searched memory": "Searching memory",
+  "Asked for room to run": "Waiting for room to run",
 };
 
 /** A section's label while one of its calls runs: "Reading", "Using Figma". */

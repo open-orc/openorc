@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { projects, threadFolders, type Db } from "@openorc/db";
 import type { LocalServer, ThreadServer } from "@openorc/protocol";
+import { elapsedSeconds } from "../devices/process-tree.js";
 import { nodeSystem, terminate, type DeviceSystem } from "../devices/system.js";
 
 /** What a person calls a server, by the program that runs it. A storybook runs on vite, so it is asked first. */
@@ -35,13 +36,6 @@ export function serverName(command: string): string {
   if (!script) return path.basename(first);
   // A package's own program reads as its name; a script of the project's keeps its file name.
   return script.includes("node_modules/") ? program(script) : path.basename(script);
-}
-
-/** `[[dd-]hh:]mm:ss`, as ps says how long a process has run, in seconds. */
-function elapsedSeconds(etime: string): number {
-  const [clock = "", days] = etime.split("-").reverse();
-  const [seconds = 0, minutes = 0, hours = 0] = clock.split(":").reverse().map(Number);
-  return Number(days ?? 0) * 86_400 + hours * 3600 + minutes * 60 + seconds;
 }
 
 /** lsof's field output, a `p` line for each process and an `n` line for each of its files: every value `read` finds, by process. */

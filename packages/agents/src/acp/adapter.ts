@@ -348,7 +348,7 @@ function toolsAddress(spec: RunSpec, host: AgentHost | undefined): string | unde
 /** The agent's ACP process, on its host when the run has one, as the Codex adapter starts its own. */
 function acpProcess(launch: AgentLaunchEnvironment, spec: RunSpec, place: LaunchPlace, args: string[], env: NodeJS.ProcessEnv, cwd = spec.cwd) {
   if (launch.host) return launch.host.spawn(launch.binary, args, { runId: spec.runId, cwd, env: definedEnv(env), files: place.files, dirs: place.dirs });
-  return spawnAgentProcess(launch.binary, args, { cwd, env, registry: launch.processRegistry });
+  return spawnAgentProcess(launch.binary, args, { cwd, env, registry: launch.processRegistry, runId: spec.runId });
 }
 
 /** An extension notification's parameters, read as a plain object. */

@@ -88,6 +88,9 @@ export interface McpHost {
   memoryFeedback(runId: string, id: string, verdict: "helpful" | "wrong" | "stale"): Promise<void>;
   tasks: TaskTools;
   threads: ThreadTools;
+  /** What the computer has left and what each thread's agent holds, for an agent about to start a heavy job. */
+  /** With the command the agent is about to start, it answers when there is room for it, unless the call is given up first. */
+  machineLoad?(runId: string, command?: string, left?: AbortSignal): Promise<MachineLoad>;
   /** Execution choices scoped to the authenticated, active Slack run. */
   execution?: ExecutionTools;
   pullReview?: PullReviewTools;
@@ -105,6 +108,39 @@ export interface ThreadCard {
   current: boolean;
   lastReply: string | null;
   lastActivityAt: number;
+}
+
+/** A command an agent started that weighs on the computer now, with every process under it. */
+export interface LoadJob {
+  /** The program doing the work, such as eslint or Vitest. */
+  name: string;
+  memoryGb: number;
+  /** Share of the whole computer, 0 to 100. */
+  cpuPercent: number;
+  /** How long ago it started, as "2m 10s". */
+  runningFor: string;
+}
+
+/** What a thread's agent holds on this computer now, with everything it started. */
+export interface ThreadLoad {
+  id: string;
+  title: string;
+  /** True when this is the thread the calling run belongs to. */
+  current: boolean;
+  memoryGb: number;
+  jobs: LoadJob[];
+}
+
+export interface MachineLoad {
+  /** Asked with a command: whether its job may start now, and how long the question waited, as "40s". */
+  start?: boolean;
+  waited?: string;
+  /** What the computer can still hand out, and its own word for how pressed it is where it has one. */
+  memory: { totalGb: number; availableGb: number; state: "normal" | "tight" | "critical" };
+  /** Threads the caller can message whose agent runs on this computer now, heaviest first. */
+  threads: ThreadLoad[];
+  /** Threads the caller cannot message, such as another project's: counted, never named. Null with none. */
+  otherThreads: { count: number; memoryGb: number; jobs: LoadJob[] } | null;
 }
 
 export interface ThreadTools {
@@ -244,6 +280,7 @@ export const internalToolNames = [
   "thread_read",
   "thread_send",
   "thread_start",
+  "machine_load",
   "execution_context",
   "execution_switch",
   "pull_request_diff",
@@ -457,6 +494,19 @@ function buildServer(host: McpHost, runId: string, scopes: readonly OnlineTaskSc
     },
     async (input) => ({ content: [{ type: "text", text: JSON.stringify(await host.threads.start(runId, input)) }] }),
   );
+
+  if (host.machineLoad)
+    mcp.registerTool(
+      "machine_load",
+      {
+        description:
+          "Ask before you start a heavy job (a full test suite, lint, a type check or a build): pass the command, and it answers when this computer has room for it, holding your call for up to 45 seconds while other threads' jobs finish. start: true means go now. start: false means there is no room yet: call it again, or ask the thread that holds the memory with thread_send. Without a command it only tells how much memory is left and what each thread's agent and the commands it started hold right now.",
+        inputSchema: { command: z.string().trim().min(1).max(4000).optional().describe("The heavy command you are about to start, as you will run it") },
+        // Asked before every heavy job: found through tool search it would cost a model request more each time.
+        _meta: { "anthropic/alwaysLoad": true },
+      },
+      async ({ command }, extra) => ({ content: [{ type: "text", text: JSON.stringify(await host.machineLoad!(runId, command, extra.signal)) }] }),
+    );
 
   return mcp;
 }

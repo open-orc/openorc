@@ -326,6 +326,30 @@ test("plan_write is offered only where the host accepts a plan document", async 
   assert.ok(!(await (await connect("act-run")).listTools()).tools.some((tool) => tool.name === "plan_write"));
 });
 
+void test("machine_load is told to every agent up front and takes the command about to start", async (t) => {
+  const { host, connect } = await fixture(t);
+  const client = await connect("load-run");
+  assert.ok(!(await client.listTools()).tools.some((tool) => tool.name === "machine_load"));
+  const load = { memory: { totalGb: 36, availableGb: 12, state: "normal" as const }, threads: [], otherThreads: null };
+  const asked: unknown[] = [];
+  host.machineLoad = async (runId, command, left) => {
+    // The call's own signal comes with it, so a host holding the call knows when it is given up.
+    asked.push({ runId, command, held: left instanceof AbortSignal });
+    return command ? { start: true, waited: "0s", ...load } : load;
+  };
+  const tool = (await client.listTools()).tools.find((tool) => tool.name === "machine_load");
+  // Found through tool search it would cost a model request more before every heavy job.
+  assert.deepEqual(tool?._meta, { "anthropic/alwaysLoad": true });
+  assert.ok(internalToolNames.includes("machine_load"));
+  assert.deepEqual(JSON.parse(resultText(await client.callTool({ name: "machine_load", arguments: {} }))), load);
+  assert.deepEqual(JSON.parse(resultText(await client.callTool({ name: "machine_load", arguments: { command: " pnpm lint " } }))), { start: true, waited: "0s", ...load });
+  for (const command of ["", "   ", "x".repeat(4001), 7]) assert.equal((await client.callTool({ name: "machine_load", arguments: { command } })).isError, true);
+  assert.deepEqual(asked, [
+    { runId: "load-run", command: undefined, held: true },
+    { runId: "load-run", command: "pnpm lint", held: true },
+  ]);
+});
+
 void test("an agent writes an automation with a check of its own, and one that is not well formed never reaches the host", async (t) => {
   const { host, connect } = await fixture(t);
   const client = await connect("run-1");

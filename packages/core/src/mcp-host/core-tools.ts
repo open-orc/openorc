@@ -8,6 +8,7 @@ import { createBrowserHost } from "./browser.js";
 import { createComputerHost } from "./computer.js";
 import { createContextHost } from "./context.js";
 import { createDeviceHost } from "./device.js";
+import { createMachineLoadHost } from "./machine-load.js";
 import { createMemoryHost } from "./memory.js";
 import { createOrclingHost } from "./orcling.js";
 import { createRunHost } from "./run.js";
@@ -65,6 +66,7 @@ export function startCoreMcp(core: CoreServices, own: CoreOwn): Promise<OpenOrcM
       switch: (runId, input) => (input.orclingId ? core.slack.switchToOrcling(runId, input.orclingId, input.instructions) : core.slack.switchExecution(runId, input)),
     },
     ...threadsHost,
+    ...createMachineLoadHost({ db: core.db, runService: core.runs, threadService: core.threads, assertRunAvailable, projectFor }),
     ...createOrclingHost({
       db: core.db,
       orclings: core.orclings,

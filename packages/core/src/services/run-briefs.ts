@@ -3,6 +3,10 @@ import { DEFAULT_CLAUDE_ACCOUNT, WORKSPACE_ID, type Project, type RunMode, type 
 import { taskOwnerAccount, threadAccount } from "./claude-account-separation.js";
 import type { RunHooks } from "./run-types.js";
 
+/** Nothing else tells an agent what the other threads are running on the computer they share. A task's agent shares it too. */
+const HEAVY_JOBS =
+  "A full test suite, lint, a type check or a build can hold several GB of memory, and every thread on this computer shares it. Before you start one, call machine_load with the command, and start it when the answer says start: true. The call itself waits while other threads' jobs finish, so do not sleep or poll around it. A run of a few test files needs no call. Subagents you start do not see this rule: put it in their brief, or keep those jobs for yourself.";
+
 /** Prompts for a task or conversation, with memory and mode copy in document order. */
 export class RunBriefs {
   constructor(
@@ -27,6 +31,7 @@ export class RunBriefs {
     }
     lines.push("", "Stay inside this task. Do not create tasks; task_list and task_get show sibling tasks if you need context.");
     if (mode === "plan") lines.push("", "Plan mode: investigate and produce a concrete plan. Do not modify files or run commands that change state.");
+    lines.push("", HEAVY_JOBS);
     lines.push(
       "",
       this.hooks.memoryEnabled?.() === false
@@ -72,6 +77,7 @@ export class RunBriefs {
       "",
       "Other threads of this project are reachable with thread_list, thread_read, and thread_send. Message a thread only when its work depends on yours or you need something it knows; keep the message short and specific, and don't reply just to acknowledge. When the user asks you to hand work to another agent or have something done alongside yours, start a thread with thread_start; ask first only if it's unclear what to start or with which agent.",
     );
+    lines.push("", HEAVY_JOBS);
     lines.push(
       "",
       this.hooks.memoryEnabled?.() === false

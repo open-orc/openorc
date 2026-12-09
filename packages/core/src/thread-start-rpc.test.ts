@@ -156,6 +156,7 @@ it("holds reads of a thread its starter already shows until the start ends, and 
   expect(thread, "never read as missing or before its first turn").toMatchObject({ id, hasStarted: true, activity: "running" });
   expect(history).toHaveLength(1);
   const { run } = await starting;
+  core.ledger.flush();
   expect(listEvents(core.db, run!.id)).toContainEqual(expect.objectContaining({ type: "message.completed", role: "user", messageId: "user-shown", text: "Shown at once" }));
 });
 
