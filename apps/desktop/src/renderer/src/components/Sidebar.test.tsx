@@ -154,6 +154,7 @@ import { ALL_WORKSPACES, useLayout } from "../lib/layout";
 import { openThread, useRouter } from "../lib/router";
 import { useUi } from "../lib/ui";
 import { useWindow } from "../lib/window";
+import { syncWindowAppearance } from "../lib/window-appearance";
 import { Sidebar } from "./Sidebar";
 import { core } from "../lib/rpc";
 
@@ -444,7 +445,8 @@ async function withSidebarStyles(run: () => Promise<void>) {
   try {
     await run();
   } finally {
-    delete document.documentElement.dataset.transparentShell;
+    Reflect.deleteProperty(window.openorc, "syncWindowAppearance");
+    delete document.documentElement.dataset.transparentSidebar;
     styles.remove();
   }
 }
@@ -458,8 +460,10 @@ it("sticks each project's label to the list's top on the sidebar's own ground, w
     expect(getComputedStyle(head)).toMatchObject({ position: "sticky", top: "0px", zIndex: "1", backgroundColor: "var(--sidebar)" });
     // A row the keyboard reaches scrolls into view clear of the label.
     expect(getComputedStyle(document.querySelector(".sidebar-list-view > .browser-threads")!).scrollPaddingTop).toBe("28px");
-    document.documentElement.dataset.transparentShell = "true";
-    expect(getComputedStyle(head).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    // Turned on the way the app does it, so the label answers to the flag the page really carries.
+    Object.assign(window.openorc, { syncWindowAppearance: async () => ({ supported: true, enabled: true, reducedTransparency: false }) });
+    syncWindowAppearance("dark");
+    await waitFor(() => expect(getComputedStyle(head).backgroundColor).toBe("rgba(0, 0, 0, 0)"));
     head.setAttribute("data-stuck", "");
     expect(getComputedStyle(head).backgroundColor).toBe("var(--sidebar)");
   });

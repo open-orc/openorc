@@ -520,7 +520,7 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 }
 /* Over the window's blur a label at rest keeps no ground, which would show as a band; stuck with rows
    under it, it takes the sidebar's. */
-html[data-transparent-shell="true"] .sidebar-project-head:not([data-stuck]) {
+html[data-transparent-sidebar="true"] .sidebar-project-head:not([data-stuck]) {
   background-color: transparent;
 }
 .sidebar-project-head > * {
