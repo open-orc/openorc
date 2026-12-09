@@ -226,7 +226,7 @@ function forkStart(db: Db, parent: Thread): ForkStart | null {
 export function shownSession(db: Db, thread: Thread): string | null {
   const start = rewindStart(db, thread);
   if (!start) return shownBranchSession(db, thread);
-  return start.resumeFrom && !start.resumeFrom.fork ? start.resumeFrom.sessionId : null;
+  return start.resumeFrom && !start.resumeFrom.at ? start.resumeFrom.sessionId : null;
 }
 
 /** After a rewind, undo or redo, the shown branch's first Claude run picks up the session the rewind keeps for it. */
@@ -238,13 +238,15 @@ function rewindStart(db: Db, thread: Thread, agent: AgentKind = "claude"): Sessi
 }
 
 /**
- * Where a rewind's shown branch carries on. An original branch without a session of its own was itself a rewound branch
- * with none yet when the rewind was made, so it carries on as the rewind before it says.
+ * Where a rewind's shown branch carries on. The original branch carries on in a copy of its session, never in the
+ * session itself: the rewound branch starts from that session where the rewind cut it, and a compaction there would
+ * take every line before it out of Claude's reach. An original branch without a session of its own was itself a
+ * rewound branch with none yet when the rewind was made, so it carries on as the rewind before it says.
  */
 function branchStart(all: ThreadRewind[], index: number): SessionStart {
   const rewind = all[index]!;
   if (rewind.branch === "original") {
-    if (rewind.originalSession) return { resume: false, resumeFrom: { sessionId: rewind.originalSession, fork: false } };
+    if (rewind.originalSession) return { resume: false, resumeFrom: { sessionId: rewind.originalSession, fork: true } };
     return index > 0 ? branchStart(all, index - 1) : { resume: false };
   }
   if (rewind.rewoundSession) return { resume: false, resumeFrom: { sessionId: rewind.rewoundSession, fork: false } };

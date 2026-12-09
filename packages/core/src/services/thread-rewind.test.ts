@@ -761,9 +761,10 @@ describe("undo and redo", () => {
     expect(core.threads.conversationRuns(thread.id).map((r) => r.id)).toEqual([run.id]);
     expect(core.threads.get(thread.id)?.rewinds).toMatchObject([{ branch: "original", undoable: true }]);
     expect(await notes()).toBe("hi\n");
-    expect(await nextMessage(thread, "Carry on", "m4")).toMatchObject({ resumeSessionId: "original-session" });
-    expect(live().spec.forkSession).toBeUndefined();
-    await turn(thread, "carried\n");
+    const carried = await nextMessage(thread, "Carry on", "m4");
+    expect(carried).toMatchObject({ resumeSessionId: "original-session", forkSession: true });
+    expect(carried.resumeSessionAt).toBeUndefined();
+    await turn(thread, "carried\n", "carried-on-session");
 
     await core.threads.rewinds.switch({ id: thread.id, rewindId: rewind.id, to: "rewound" });
     expect(said(run.id)).toEqual(["First", "Wrote one\n"]);
