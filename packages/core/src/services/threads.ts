@@ -603,8 +603,10 @@ export class ThreadService {
 
   /* Compaction */
 
-  /** Compact natively when the live harness supports it, otherwise start a fresh session with a conversation brief. */
-  async compact(id: string): Promise<void> {
+  /** Compact natively when the live harness supports it, otherwise start a fresh session with a conversation brief. Refused while a rewind changes the conversation, as a message is. */
+  readonly compact = (id: string): Promise<void> => this.rewinds.arrival(id, () => this.compactNow(id));
+
+  private async compactNow(id: string): Promise<void> {
     const thread = this.thread(id);
     const live = this.runs.liveRunForThread(id);
     if (live && this.runs.canCompact(live.id)) {

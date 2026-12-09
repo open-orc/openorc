@@ -154,6 +154,16 @@ export class ThreadRewinds {
     };
   }
 
+  /** Does `work`, which puts something into the conversation, as a message on its way in: see `arrive`. */
+  async arrival<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const arrived = this.arrive(id);
+    try {
+      return await work();
+    } finally {
+      arrived();
+    }
+  }
+
   /** Resolves once no rewind, undo or redo is changing the conversation: news Claude would otherwise lose, such as a task's report, waits for it. */
   async settled(id: string): Promise<void> {
     for (let change = this.changing.get(id); change; change = this.changing.get(id)) await change;
