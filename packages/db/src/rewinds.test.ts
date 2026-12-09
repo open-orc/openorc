@@ -7,6 +7,7 @@ import { LedgerWriter, listEvents } from "./ledger.js";
 import { projects, runs, threads } from "./repos.js";
 import { rewinds } from "./rewinds.js";
 import { messages } from "./search.js";
+import { subagents } from "./subagents.js";
 import { transcriptPage } from "./transcript-page.js";
 
 const say = (runId: string, ts: number, role: "user" | "assistant", text: string): AgentEvent => ({ type: "message.completed", runId, ts, messageId: `${role}-${text}`, role, text });
@@ -35,7 +36,45 @@ function conversation() {
     const target = rewinds.userMessage(db, threadId, `user-Remember ${word}`)!;
     return rewinds.rewind(db, { threadId, messageId: `user-Remember ${word}`, eventId: target.eventId, originalSession: "original", forkFromSession: "original", forkAt: "reply" });
   };
-  return { db, threadId, otherThreadId, insertThread, run, said, page, found, rewindTo };
+  /** A subagent the agent started under `parent` from run `hostRunId`, which was asked `prompt` and answered. */
+  const helper = (title: string, parent: string, hostRunId: string, ts: number, prompt: string) => {
+    const helperId = threads.insert(db, { projectId: project.id, title, agent: "claude", model: null, mode: "act", permissionMode: "trusted", createdAt: ts }).id;
+    threads.update(db, helperId, { parentThreadId: parent, parentRelation: "subagent" });
+    run(`${title} run`, [say(`${title} run`, ts, "user", prompt), say(`${title} run`, ts + 1, "assistant", `Done: ${prompt}`)], helperId);
+    subagents.insert(db, {
+      threadId: helperId,
+      runId: `${title} run`,
+      hostRunId,
+      rootThreadId: threadId,
+      nativeId: title,
+      toolCallId: null,
+      taskId: null,
+      agentType: "Explore",
+      prompt,
+      status: "completed",
+      result: null,
+      startedAt: ts,
+      endedAt: ts + 1,
+    });
+    return helperId;
+  };
+  /** The project's conversations as the sidebar's tree and the flat list name them, the conversation's own children, and its agent's helpers. */
+  const listed = () => ({
+    tree: threads
+      .list(db, { projectId: project.id, includeChildren: true })
+      .map((thread) => thread.title)
+      .sort(),
+    flat: threads
+      .list(db, { projectId: project.id })
+      .map((thread) => thread.title)
+      .sort(),
+    children: threads.children(db, threadId).map((thread) => thread.title),
+    helpers: subagents
+      .forRoot(db, threadId)
+      .map((row) => row.nativeId)
+      .sort(),
+  });
+  return { db, threadId, otherThreadId, insertThread, run, said, page, found, rewindTo, helper, listed };
 }
 
 describe("a rewind", () => {
@@ -67,6 +106,36 @@ describe("a rewind", () => {
 
     expect(found("QUOKKA")).toEqual([]);
     expect(found("APPLE").sort()).toEqual(["Code words: Noted APPLE", "Code words: Remember APPLE"]);
+  });
+
+  it("takes the subagents started in what it left out, and theirs, out of the sidebar, search and the conversation's helpers, and an undo swaps them back", () => {
+    const { db, threadId, run, found, rewindTo, helper, listed } = conversation();
+    run("first", exchange("first", 10, "APPLE"));
+    helper("Early helper", threadId, "first", 13, "Read the APPLE notes");
+    run("first", exchange("first", 20, "BANANA"));
+    const late = helper("Late helper", threadId, "first", 23, "Look for ZEBRAQUOKKA");
+    helper("Nested helper", late, "first", 24, "Dig for ZEBRAQUOKKA");
+
+    const rewind = rewindTo("BANANA");
+    run("second", exchange("second", 40, "DATE"));
+    helper("Rewound helper", threadId, "second", 43, "Seek PELICAN");
+
+    const early = ["Code words", "Early helper", "Elsewhere"];
+    expect(listed()).toEqual({ tree: [...early, "Rewound helper"], flat: [...early, "Rewound helper"], children: ["Early helper", "Rewound helper"], helpers: ["Early helper", "Rewound helper"] });
+    expect(found("ZEBRAQUOKKA")).toEqual([]);
+    expect(found("APPLE notes")).toEqual(["Early helper: Read the APPLE notes", "Early helper: Done: Read the APPLE notes"]);
+    expect(found("PELICAN")).toHaveLength(2);
+
+    rewinds.switch(db, rewind.id, null);
+    const original = ["Early helper", "Late helper", "Nested helper"];
+    expect(listed()).toEqual({
+      tree: ["Code words", "Elsewhere", ...original].sort(),
+      flat: ["Code words", "Elsewhere", ...original].sort(),
+      children: ["Early helper", "Late helper"],
+      helpers: original,
+    });
+    expect(found("ZEBRAQUOKKA")).toHaveLength(4);
+    expect(found("PELICAN")).toEqual([]);
   });
 
   it("shows what was said after it, and nothing it left out", () => {
