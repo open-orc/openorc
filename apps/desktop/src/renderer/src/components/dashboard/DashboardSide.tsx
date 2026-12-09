@@ -1,11 +1,11 @@
 import { usageResetLabel } from "@openorc/client";
-import { percentLeft, weeklyWindow, type LocalServer, type OpenPull } from "@openorc/protocol";
+import { percentLeft, weeklyWindow, type LocalJob, type LocalServer, type LocalThread, type OpenPull } from "@openorc/protocol";
 import { useRpc, useRpcMutation } from "../../lib/client";
-import { memoryWords, oncePerRepository, pullReviewWord, pullStanding, pullWantsYou, serversByLoad, type PullStanding } from "../../lib/dashboard";
-import { DASHBOARD_KEPT, dashboardScope } from "../../lib/dashboard-reads";
+import { elapsedWords, memoryWords, oncePerRepository, pullReviewWord, pullStanding, pullWantsYou, serversByLoad, type PullStanding } from "../../lib/dashboard";
+import { DASHBOARD_KEPT, DASHBOARD_LIVE, dashboardScope } from "../../lib/dashboard-reads";
 import { useUsageAccounts } from "../../lib/account-usage-data";
-import { openPullRequest } from "../../lib/router";
-import { useInSpace } from "../../lib/space-queries";
+import { openPullRequest, openThread } from "../../lib/router";
+import { useInSpace, useSpaceProjects, useSpaceThread } from "../../lib/space-queries";
 import { useNow } from "../AccountUsage";
 import { HarnessLogo } from "../HarnessLogo";
 import { GitMerge, GitPullRequest } from "../icons";
@@ -18,8 +18,45 @@ const PULLS_SHOWN = 5;
 const PULLS_EVERY_MS = 2 * 60_000;
 /** Under this much of a week left, the amount turns amber. */
 const LOW_PERCENT = 20;
+/** How often what the computer is doing is read again while the dashboard is open. */
+const LOAD_EVERY_MS = 10_000;
 
-function ServerRow({ server, onStop, stopping }: { server: LocalServer; onStop: () => void; stopping: boolean }) {
+/**
+ * What the scoped projects' servers and threads cost the computer now. Both lists stand on this one read, taken again
+ * as the screen opens and as the window comes back to the front.
+ */
+const useComputerLoad = (projectId: string | null) => useRpc("computer.load", dashboardScope(projectId), { ...DASHBOARD_LIVE, refetchInterval: LOAD_EVERY_MS, refetchOnWindowFocus: true });
+
+/** A project's name by its id while the lists span several, and nothing while they are one project's: all of it is that project's. */
+function useProjectNames(projectId: string | null): (id: string) => string | null {
+  const projects = useSpaceProjects().data;
+  return (id) => (projectId ? null : (projects?.find((project) => project.id === id)?.name ?? null));
+}
+
+/** What a list of servers or threads adds up to: its memory, and its share of the computer's processor. */
+function costWords(costs: { memoryBytes: number; cpuPercent: number }[]): string {
+  const memory = costs.reduce((sum, cost) => sum + cost.memoryBytes, 0);
+  return `${memoryWords(memory)} · ${Math.round(costs.reduce((sum, cost) => sum + cost.cpuPercent, 0))}% CPU`;
+}
+
+/** The thread whose worktree a server runs in, by its title, which opens it. Nothing until the thread is known. */
+function ServerThread({ id }: { id: string }) {
+  const thread = useSpaceThread(id);
+  const title = thread.data?.title ?? thread.knownTitle;
+  if (!title) return null;
+  return (
+    <button type="button" className="dash-server-thread focus-ring" onClick={() => openThread(id)}>
+      {title}
+    </button>
+  );
+}
+
+/**
+ * A server's row: its name, its port, its share of the computer's processor and its memory, over where it runs.
+ * `project` is the name of its project, given when the list spans several; a server in a thread's worktree names the
+ * thread too.
+ */
+function ServerRow({ server, project, onStop, stopping }: { server: LocalServer; project: string | null; onStop: () => void; stopping: boolean }) {
   return (
     <div className="dash-server">
       <span className="dash-side-name" data-tip={server.command}>
@@ -33,30 +70,82 @@ function ServerRow({ server, onStop, stopping }: { server: LocalServer; onStop: 
           Stop
         </Button>
       </span>
+      {project || server.threadId ? (
+        <span className="dash-place">
+          {project ? <span>{project}</span> : null}
+          {server.threadId ? <ServerThread id={server.threadId} /> : null}
+        </span>
+      ) : null}
     </div>
   );
 }
 
 /**
- * What listens on a port from inside the scoped projects' folders, the busiest first: its name, its port, how much of
- * a core it uses as dots, and its memory. A row offers Stop in place of its memory while pointed at. Nothing when no
- * server runs.
+ * What listens on a port from inside the scoped projects' folders, the busiest first: its name, its port, where it
+ * runs, how much of the computer's processor it uses as dots, and its memory, both counted with the processes it
+ * started. What a thread's agent runs is told with the threads. A row offers Stop in place of its memory while pointed
+ * at. Nothing when no server runs.
  */
 export function ServersSection({ projectId }: { projectId: string | null }) {
   const inSpace = useInSpace();
-  const read = useRpc("servers.list", dashboardScope(projectId), { ...DASHBOARD_KEPT, refetchInterval: 10_000 });
-  const servers = serversByLoad((read.data ?? []).filter((server) => inSpace(server.projectId)));
+  const projectName = useProjectNames(projectId);
+  const servers = serversByLoad((useComputerLoad(projectId).data?.servers ?? []).filter((server) => inSpace(server.projectId)));
   const stop = useRpcMutation("servers.stop");
   if (servers.length === 0) return null;
   // A process that listens on two ports is two rows of one cost, counted once.
   const processes = [...new Map(servers.map((server) => [server.pid, server])).values()];
-  const memory = processes.reduce((sum, server) => sum + server.memoryBytes, 0);
-  const cpu = Math.round(processes.reduce((sum, server) => sum + server.cpuPercent, 0));
   return (
     <section>
-      <SectionHead note={`${memoryWords(memory)} · ${cpu}% CPU`}>Servers</SectionHead>
+      <SectionHead note={costWords(processes)}>Servers</SectionHead>
       {servers.map((server) => (
-        <ServerRow key={`${server.pid}:${server.port}`} server={server} stopping={stop.isPending} onStop={() => stop.mutate({ pid: server.pid })} />
+        <ServerRow key={`${server.pid}:${server.port}`} server={server} project={projectName(server.projectId)} stopping={stop.isPending} onStop={() => stop.mutate({ pid: server.pid })} />
+      ))}
+    </section>
+  );
+}
+
+/** A thread's heavy commands on one line, each with how long it has run: "tsc · 38s, Vitest · 2m". */
+const jobWords = (jobs: LocalJob[]) => jobs.map((job) => `${job.name} · ${elapsedWords(job.runningSeconds * 1000)}`).join(", ");
+
+/**
+ * A thread's row, which opens the thread: its title, its share of the computer's processor and its memory, over the
+ * heavy commands it runs now. `project` is the name of its project, given when the list spans several. Nothing until
+ * the thread is known.
+ */
+function ThreadLoadRow({ load, project }: { load: LocalThread; project: string | null }) {
+  const thread = useSpaceThread(load.threadId);
+  const title = thread.data?.title ?? thread.knownTitle;
+  if (!title) return null;
+  return (
+    <button type="button" className="dash-thread focus-ring" onClick={() => openThread(load.threadId)}>
+      <span className="dash-side-name">{title}</span>
+      <Meter percent={load.cpuPercent} />
+      <span className="dash-amount tabular">{memoryWords(load.memoryBytes)}</span>
+      {project || load.jobs.length > 0 ? (
+        <span className="dash-place">
+          {project ? <span>{project}</span> : null}
+          {load.jobs.length > 0 ? <span>{jobWords(load.jobs)}</span> : null}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * The scoped projects' threads whose agents run on this computer now, the one holding the most memory first: each
+ * with what its agent and every command the agent runs cost, as a server is told. A server a thread started is told
+ * with the servers. Nothing when no agent runs.
+ */
+export function ThreadsSection({ projectId }: { projectId: string | null }) {
+  const inSpace = useInSpace();
+  const projectName = useProjectNames(projectId);
+  const threads = (useComputerLoad(projectId).data?.threads ?? []).filter((thread) => inSpace(thread.projectId));
+  if (threads.length === 0) return null;
+  return (
+    <section>
+      <SectionHead note={costWords(threads)}>Threads</SectionHead>
+      {threads.map((thread) => (
+        <ThreadLoadRow key={thread.threadId} load={thread} project={projectName(thread.projectId)} />
       ))}
     </section>
   );

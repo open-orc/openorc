@@ -1,9 +1,10 @@
 import { realpath } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { projects, threadFolders, type Db } from "@openorc/db";
 import type { LocalServer, ThreadServer } from "@openorc/protocol";
-import { elapsedSeconds } from "../devices/process-tree.js";
-import { nodeSystem, terminate, type DeviceSystem } from "../devices/system.js";
+import { costsUnder, elapsedSeconds, rootOver, runningProcesses, shareOfProcessor, startedBy, type RunningProcess } from "../devices/process-tree.js";
+import { nodeSystem, terminateAll, type DeviceSystem } from "../devices/system.js";
 
 /** What a person calls a server, by the program that runs it. A storybook runs on vite, so it is asked first. */
 const KNOWN: [name: string, programs: string[]][] = [
@@ -25,9 +26,32 @@ const RUNTIMES = new Set(["node", "bun", "deno", "tsx", "python", "python3", "ru
 const PRELOADS = new Set(["--require", "-r", "--import", "--loader", "--experimental-loader"]);
 const program = (word: string) => path.basename(word).replace(/\.[cm]?[jt]s$/, "");
 
-/** A server's name from its command line: the framework when one runs it, else its script, else the program itself. */
-export function serverName(command: string): string {
-  const words = command.split(/\s+/).filter(Boolean);
+/** Stands in for a space inside a path while a command line is cut into words; no command line holds it. */
+const HELD = "\0";
+
+/**
+ * A command line's words. ps joins them with spaces, so a path with a space in it reads as several words. The folder
+ * the process runs in is known whole, and what a server runs lies in it or in a folder above it, as every worktree
+ * lies under Application Support: each of those folders' paths stays one word.
+ */
+function commandWords(command: string, cwd: string): string[] {
+  let kept = command;
+  for (let end = cwd.length; end > 0; end = cwd.lastIndexOf(path.sep, end - 1)) {
+    const folder = cwd.slice(0, end);
+    if (/\s/.test(path.basename(folder))) kept = kept.replaceAll(folder, folder.replace(/\s/g, HELD));
+  }
+  return kept
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.replaceAll(HELD, " "));
+}
+
+/**
+ * A server's name from its command line: the framework when one runs it, else its script, else the program itself.
+ * `cwd` is the folder it runs in, which keeps a path with a space in it whole.
+ */
+export function serverName(command: string, cwd = ""): string {
+  const words = commandWords(command, cwd);
   const programs = new Set(words.map(program));
   const known = KNOWN.find(([, names]) => names.some((name) => programs.has(name) || command.includes(`node_modules/${name}/`)));
   if (known) return known[0];
@@ -51,6 +75,8 @@ function byProcess<T>(printed: string, read: (name: string) => T | null): Map<nu
 }
 
 const OWN = new Set([process.pid, process.ppid]);
+/** Whether this app started the process itself, as it does each agent. */
+const startedByApp = ({ parent }: RunningProcess) => parent === process.pid;
 const inside = (root: string, folder: string) => folder === root || folder.startsWith(root + path.sep);
 /** The folder as lsof names it, symlinks resolved; one that is gone keeps its path. */
 const real = (folder: string) => realpath(folder).catch(() => folder);
@@ -75,7 +101,7 @@ export function serverFolders(db: Db): ServerFolder[] {
   return [...roots, ...threadFolders(db).filter((folder) => listed.has(folder.projectId))];
 }
 
-/** A listening server as one read of the computer finds it: the folder it runs in, and its share of a core as ps reports it. */
+/** A listening server as one read of the computer finds it: the folder it runs in, and the share of the computer's processor it uses with what it started. */
 interface Listening {
   server: ThreadServer;
   cwd: string;
@@ -83,15 +109,38 @@ interface Listening {
 }
 
 /**
+ * One read of the computer: its listening servers, every process running, and the processes each of which is counted
+ * with what it started, apart from anything above it: every server, and everything this app started itself.
+ */
+interface Reading {
+  listening: Listening[];
+  running: Map<number, RunningProcess>;
+  apart: Set<number>;
+}
+
+/** What listens from inside the folders, with every process the same read found running beside those servers. */
+export interface ServersRead {
+  servers: LocalServer[];
+  /** Every process but the listed servers and what counts toward them. */
+  beside: Map<number, RunningProcess>;
+}
+
+/**
  * What listens on a port from inside a folder: dev servers an agent or the person started there. Read with lsof and
  * ps, so a computer without them, as Windows is, lists nothing.
  */
 export class ThreadServers {
-  constructor(private readonly system: DeviceSystem = nodeSystem) {}
+  constructor(
+    private readonly system: DeviceSystem = nodeSystem,
+    /** The folder this app runs its own helpers from, such as the daemon agents drive devices through. */
+    private readonly ownTools: string | null = null,
+    /** The computer's processor cores. ps tells a share of one of them; a server's share is told of them all. */
+    readonly cores: number = availableParallelism(),
+  ) {}
 
   /** What listens from inside one folder, by port. */
   async list(folder: string): Promise<ThreadServer[]> {
-    const [listening, root] = await Promise.all([this.listening(), real(folder)]);
+    const [{ listening }, root] = await Promise.all([this.read(), real(folder)]);
     const servers = listening.filter(({ cwd }) => inside(root, cwd)).map(({ server }) => server);
     return servers.sort((left, right) => left.port - right.port);
   }
@@ -102,14 +151,26 @@ export class ThreadServers {
    * at one path, the first holds it.
    */
   async listAcross(folders: ServerFolder[]): Promise<LocalServer[]> {
-    if (folders.length === 0) return [];
-    const [listening, known] = await Promise.all([this.listening(), Promise.all(folders.map(async (folder) => ({ ...folder, path: await real(folder.path) })))]);
+    return folders.length === 0 ? [] : (await this.readAcross(folders)).servers;
+  }
+
+  /**
+   * `listAcross`, with what the same read found running beside the servers it lists. What a thread's agent costs is
+   * counted from those processes, so nothing a listed server is told with is told again.
+   */
+  async readAcross(folders: ServerFolder[]): Promise<ServersRead> {
+    const [{ listening, running, apart }, known] = await Promise.all([this.read(), Promise.all(folders.map(async (folder) => ({ ...folder, path: await real(folder.path) })))]);
     const servers: LocalServer[] = [];
     for (const { server, cwd, cpuPercent } of listening) {
       const [nearest] = known.filter((folder) => inside(folder.path, cwd)).sort((left, right) => right.path.length - left.path.length);
       if (nearest) servers.push({ ...server, cpuPercent, projectId: nearest.projectId, threadId: nearest.threadId });
     }
-    return servers.sort((left, right) => right.cpuPercent - left.cpuPercent || left.port - right.port);
+    const listed = new Set(servers.map((server) => server.pid));
+    const beside = [...running].filter(([pid]) => {
+      const counted = rootOver(pid, running, apart);
+      return counted === null || !listed.has(counted);
+    });
+    return { servers: servers.sort((left, right) => right.cpuPercent - left.cpuPercent || left.port - right.port), beside: new Map(beside) };
   }
 
   /** Stops a server the folder's list names, and nothing else. */
@@ -122,36 +183,53 @@ export class ThreadServers {
     await this.stopListed(await this.listAcross(folders), pid);
   }
 
+  /**
+   * Stops a listed server with every process it started: a server does its work in those, and they do not all end
+   * with it. This app is left alone when it runs under the server it stops, and ends as that server does.
+   */
   private async stopListed(listed: ThreadServer[], pid: number): Promise<void> {
     if (!listed.some((server) => server.pid === pid)) throw new Error("That server is no longer running.");
-    await terminate(this.system, pid);
+    const running = await runningProcesses(this.system);
+    await terminateAll(this.system, [pid, ...startedBy(running, pid).filter((each) => rootOver(each, running, OWN) === null)]);
   }
 
-  /** Every server listening on this computer, once per port, in one read of lsof and ps that every list shares. */
-  private async listening(): Promise<Listening[]> {
+  /**
+   * Every server listening on this computer, once per port, in one read of lsof and ps that every list shares. Each
+   * is told with what it costs: its own process and every process it started. What this app started is counted apart:
+   * an agent's work is its thread's cost, not that of a server the app itself runs under, as it does when run from its
+   * source.
+   */
+  private async read(): Promise<Reading> {
     const open = await this.system.run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], { timeoutMs: 5000 });
     const ports = byProcess(open.stdout, (name) => Number(name.slice(name.lastIndexOf(":") + 1)) || null);
-    if (ports.size === 0) return [];
-    const pids = [...ports.keys()].join(",");
-    const [folders, processes] = await Promise.all([
-      this.system.run("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids], { timeoutMs: 5000 }),
-      this.system.run("ps", ["-o", "pid=,ppid=,%cpu=,rss=,etime=,command=", "-p", pids], { timeoutMs: 5000 }),
+    const [folders, running] = await Promise.all([
+      ports.size > 0 ? this.system.run("lsof", ["-a", "-d", "cwd", "-Fn", "-p", [...ports.keys()].join(",")], { timeoutMs: 5000 }) : null,
+      runningProcesses(this.system),
     ]);
-    const cwds = byProcess(folders.stdout, (name) => name);
-    const listening: Listening[] = [];
-    for (const line of processes.stdout.split("\n")) {
-      const match = /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-      if (!match) continue;
-      const [pid, parent, rss] = [Number(match[1]), Number(match[2]), Number(match[4])];
+    const cwds = byProcess(folders?.stdout ?? "", (name) => name);
+    const served = new Map<number, { cwd: string; own: RunningProcess }>();
+    for (const pid of ports.keys()) {
       const [cwd] = cwds.get(pid) ?? [];
-      // This app and the agents it started answer on ports of their own; they are not what a folder serves.
-      if (!cwd || OWN.has(pid) || parent === process.pid) continue;
-      const command = match[6]!.trim();
-      const facts = { pid, name: serverName(command), command, startedAt: this.system.now() - elapsedSeconds(match[5]!) * 1000, memoryBytes: rss * 1024 };
-      // ps writes the share with a comma where the computer's language does.
-      const cpuPercent = Number(match[3]!.replace(",", "."));
+      const own = running.get(pid);
+      if (cwd && own && !this.ours(pid, own)) served.set(pid, { cwd, own });
+    }
+    const apart = new Set([...served.keys(), ...[...running].flatMap(([pid, started]) => (startedByApp(started) ? [pid] : []))]);
+    const costs = costsUnder(running, apart);
+    const listening: Listening[] = [];
+    for (const [pid, { cwd, own }] of served) {
+      const cost = costs.get(pid) ?? own;
+      const facts = { pid, name: serverName(own.command, cwd), command: own.command, startedAt: this.system.now() - elapsedSeconds(own.elapsed) * 1000, memoryBytes: cost.memoryBytes };
+      const cpuPercent = shareOfProcessor(cost.cpuPercent, this.cores);
       for (const port of new Set(ports.get(pid))) listening.push({ server: { ...facts, port }, cwd, cpuPercent });
     }
-    return listening;
+    return { listening, running, apart };
+  }
+
+  /**
+   * Whether a listening process is this app's own: the app, an agent it started, or a helper it runs from its own
+   * folder. Those answer on ports of their own; they are not what a folder serves.
+   */
+  private ours(pid: number, own: RunningProcess): boolean {
+    return OWN.has(pid) || startedByApp(own) || (this.ownTools !== null && own.command.includes(this.ownTools + path.sep));
   }
 }

@@ -77,7 +77,7 @@ import { previewRpcParams, type PreviewRpcResults } from "./preview.js";
 import { projectRpcParams, type ProjectRpcResults } from "./projects.js";
 import { BranchName, pullRequestRpcParams, type PullRequestRpcResults } from "./pull-requests.js";
 import { threadOverviewRpcParams, type ThreadOverviewRpcResults } from "./thread-overview.js";
-import { localServerRpcParams, type LocalServerRpcResults } from "./local-servers.js";
+import { computerLoadRpcParams, type ComputerLoadRpcResults } from "./computer-load.js";
 import { workSuggestionRpcParams, type WorkSuggestionRpcResults } from "./work-suggestions.js";
 import { remoteRpcParams, type RemoteRpcResults } from "./remote.js";
 import { slackRpcParams, type SlackRpcResults } from "./slack.js";
@@ -128,7 +128,7 @@ export const rpcParams = {
   ...slackRpcParams,
   ...pullRequestRpcParams,
   ...threadOverviewRpcParams,
-  ...localServerRpcParams,
+  ...computerLoadRpcParams,
   ...workSuggestionRpcParams,
   ...orclingRpcParams,
   ...projectRpcParams,
@@ -577,7 +577,7 @@ export interface RpcResults
     SlackRpcResults,
     PullRequestRpcResults,
     ThreadOverviewRpcResults,
-    LocalServerRpcResults,
+    ComputerLoadRpcResults,
     WorkSuggestionRpcResults,
     OrclingRpcResults,
     ProjectRpcResults,

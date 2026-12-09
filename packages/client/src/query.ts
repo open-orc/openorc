@@ -3,7 +3,9 @@ import type { RpcMethod, RpcParams, RpcResults } from "@openorc/protocol";
 import type { CoreConnection } from "./connection.js";
 import { invalidatesFor, tagsFor } from "./query-tags.js";
 
-export type RpcQueryOptions<M extends RpcMethod> = Partial<Pick<UseQueryOptions<RpcResults[M]>, "enabled" | "staleTime" | "gcTime" | "refetchInterval" | "placeholderData" | "retry">>;
+export type RpcQueryOptions<M extends RpcMethod> = Partial<
+  Pick<UseQueryOptions<RpcResults[M]>, "enabled" | "staleTime" | "gcTime" | "refetchInterval" | "refetchOnWindowFocus" | "placeholderData" | "retry">
+>;
 
 interface QueryState {
   readonly connection: CoreConnection;
@@ -138,10 +140,11 @@ export function createQueries(connection: CoreConnection, invalidationBatchMs: n
     /** A read as useRpc would hold it: from the cache when there, otherwise loaded into it. */
     ensureRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>) => q.client.ensureQueryData<RpcResults[M]>(rpcQuery(q, method, params, {})),
     /**
-     * A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is. `gcTime`
-     * keeps the answer for a screen that may open later than a read is otherwise kept.
+     * A read started ahead of the screen that will ask for it. One still fresh in the cache is left as it is, and
+     * `staleTime` says how long that is. `gcTime` keeps the answer for a screen that may open later than a read is
+     * otherwise kept.
      */
-    prefetchRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>, options: Pick<RpcQueryOptions<M>, "gcTime"> = {}) =>
+    prefetchRpc: <M extends RpcMethod>(method: M, params: RpcParams<M>, options: Pick<RpcQueryOptions<M>, "gcTime" | "staleTime"> = {}) =>
       q.client.prefetchQuery<RpcResults[M]>(rpcQuery(q, method, params, options)),
   };
 }

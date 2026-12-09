@@ -9,7 +9,8 @@ import path from "node:path";
 import { busyReason, fenceForSwitch, fenceForUpdate, type BusyReason } from "./activity.js";
 import { BenchGenerator } from "./bench.js";
 import { ComputerService } from "./computer/service.js";
-import { DeviceService } from "./devices/service.js";
+import { DeviceService, devicesRoot } from "./devices/service.js";
+import { nodeSystem } from "./devices/system.js";
 import { FrameCoalescer } from "./frames.js";
 import { createHostedHandlers } from "./handlers/hosted.js";
 import { TeamChatOrclingCalls } from "./services/team-chat-orclings.js";
@@ -115,6 +116,7 @@ import { TaskCheckoutService } from "./services/task-checkout.js";
 import { TaskCommentService } from "./services/task-comments.js";
 import { TaskRefineService } from "./services/task-refine.js";
 import { TextGenerationService } from "./services/text-generation.js";
+import { ThreadServers } from "./services/thread-servers.js";
 import { ThreadService } from "./services/threads.js";
 import { ToolImageStore } from "./services/tool-images.js";
 import { ensureWorkspaceHome } from "./services/workspace-home.js";
@@ -742,7 +744,7 @@ export class OpenOrc {
       createEventsHandlers({ frames: this.frames, ledger: this.ledger, db: this.db, runService: this.runs }),
       createMcpAppsHandlers({ runService: this.runs }),
       createReviewThreadHandlers({ review: this.review, db: this.db, invalidate }),
-      createThreadOverviewHandlers({ review: this.review, db: this.db, invalidate }),
+      createThreadOverviewHandlers({ review: this.review, db: this.db, invalidate, servers: new ThreadServers(nodeSystem, devicesRoot(this.options.dataDir)), agents: this.runs.threadProcesses }),
       createReviewCommentsHandlers({ review: this.review, invalidate }),
       createReviewWorkspaceHandlers({ review: this.review, db: this.db, taskCheckout: this.taskCheckout, invalidate }),
       createFilesHandlers({ db: this.db, files: this.files, folders: () => this.cloudFolders }),

@@ -11,6 +11,11 @@ import { frozenSpace, spaceParams } from "./space-queries";
  * last stood, while a fresh read runs behind it.
  */
 export const DASHBOARD_KEPT = { gcTime: 60 * 60_000 } as const;
+/**
+ * What the computer is doing is read again every time it is asked for: a reading a moment old is not how it stands
+ * now. The last one shows meanwhile.
+ */
+export const DASHBOARD_LIVE = { ...DASHBOARD_KEPT, staleTime: 0 } as const;
 /** How long after the app starts its first reads are left alone before the dashboard's begin. */
 const SETTLE_MS = 2_000;
 
@@ -43,7 +48,7 @@ export function readDashboardAhead(projectId: string | null, reached: boolean): 
   const scope = dashboardScope(projectId);
   // Nothing of an organization closed to the person is asked for, ahead of its screen as on it.
   if (!frozenSpace(current)) void prefetchRpc("threads.list", spaceParams("threads.list", dashboardThreads(projectId), current, ownership), DASHBOARD_KEPT);
-  void prefetchRpc("servers.list", scope, DASHBOARD_KEPT);
+  void prefetchRpc("computer.load", scope, DASHBOARD_LIVE);
   void prefetchRpc("suggestions.list", scope, DASHBOARD_KEPT);
   if (!reached) return;
   void prefetchRpc("pulls.open", scope, DASHBOARD_KEPT);
