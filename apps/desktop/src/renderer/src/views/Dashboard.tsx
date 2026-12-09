@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { useNow } from "../components/AccountUsage";
 import { NextSection, useWorkSuggestions } from "../components/dashboard/DashboardNext";
 import { DotMatrix } from "../components/dashboard/DashboardParts";
-import { PullsSection, ServersSection, UsageSection, usePullBrief } from "../components/dashboard/DashboardSide";
+import { PullsSection, ServersSection, ThreadsSection, UsageSection, usePullBrief } from "../components/dashboard/DashboardSide";
 import { WaitingSection, WorkingSection } from "../components/dashboard/DashboardWork";
 import { ScopedTitle } from "../components/ScopedTitle";
 import { TopBar } from "../components/TopBar";
@@ -101,6 +101,7 @@ export function Dashboard() {
             )}
             <div className="dash-stack">
               <ServersSection projectId={projectId} />
+              <ThreadsSection projectId={projectId} />
               <UsageSection />
             </div>
           </div>

@@ -138,11 +138,16 @@ export async function findProcesses(system: DeviceSystem, parts: string[]): Prom
 }
 
 /** SIGTERM, then SIGKILL if it is still alive after `graceMs`. */
-export async function terminate(system: DeviceSystem, pid: number, graceMs = 3000): Promise<void> {
-  system.signal(pid, "SIGTERM");
+export function terminate(system: DeviceSystem, pid: number, graceMs = 3000): Promise<void> {
+  return terminateAll(system, [pid], graceMs);
+}
+
+/** SIGTERM to each at once, as a terminal's Ctrl-C reaches all it runs, then SIGKILL to any still alive after `graceMs`. */
+export async function terminateAll(system: DeviceSystem, pids: number[], graceMs = 3000): Promise<void> {
+  for (const pid of pids) system.signal(pid, "SIGTERM");
   const deadline = system.now() + graceMs;
-  while (system.alive(pid) && system.now() < deadline) await system.delay(100);
-  if (system.alive(pid)) system.signal(pid, "SIGKILL");
+  while (pids.some((pid) => system.alive(pid)) && system.now() < deadline) await system.delay(100);
+  for (const pid of pids) if (system.alive(pid)) system.signal(pid, "SIGKILL");
 }
 
 /** Stops a child we spawned: SIGTERM, then SIGKILL after `graceMs`. Resolves once it has exited. */

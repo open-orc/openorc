@@ -1,17 +1,23 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { LocalServer, OpenPull, ProjectOpenPulls } from "@openorc/protocol";
-import { PullsSection, ServersSection, usePullBrief } from "./DashboardSide";
+import type { LocalServer, LocalThread, OpenPull, ProjectOpenPulls } from "@openorc/protocol";
+import { PullsSection, ServersSection, ThreadsSection, usePullBrief } from "./DashboardSide";
 
 const stop = vi.hoisted(() => vi.fn());
-const read = vi.hoisted(() => ({ servers: [] as unknown[], pulls: { data: undefined as unknown, error: null as Error | null } }));
+const read = vi.hoisted(() => ({ servers: [] as unknown[], threads: [] as unknown[], pulls: { data: undefined as unknown, error: null as Error | null } }));
 /** What each of the Dashboard's reads answers; any other read has nothing yet. */
-const answers = (): Record<string, object> => ({ "servers.list": { data: read.servers }, "pulls.open": read.pulls });
+const answers = (): Record<string, object> => ({ "computer.load": { data: { servers: read.servers, threads: read.threads } }, "pulls.open": read.pulls });
 vi.mock("../../lib/client", () => ({
   useRpc: (method: string) => answers()[method] ?? { data: undefined },
   useRpcMutation: () => ({ mutate: stop, isPending: false }),
 }));
-vi.mock("../../lib/space-queries", () => ({ useInSpace: () => () => true }));
+const openThread = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/router", async (original) => ({ ...(await original<typeof import("../../lib/router")>()), openThread }));
+vi.mock("../../lib/space-queries", () => ({
+  useInSpace: () => () => true,
+  useSpaceProjects: () => ({ data: [{ id: "project-1", name: "studio" }] }),
+  useSpaceThread: (id: string) => ({ data: id === "thread-1" ? { id, title: "Fix the nav" } : null, knownTitle: undefined }),
+}));
 
 const server = (pid: number, port: number, name: string): LocalServer => ({
   pid,
@@ -47,7 +53,59 @@ function Pulls() {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  Object.assign(read, { servers: [], pulls: { data: undefined, error: null } });
+  Object.assign(read, { servers: [], threads: [], pulls: { data: undefined, error: null } });
+});
+
+test("every project's list says whose each server is, and names the thread whose worktree holds one", () => {
+  read.servers = [server(4242, 3000, "Vite"), { ...server(5151, 4000, "Next.js"), threadId: "thread-1" }, { ...server(6161, 5173, "main"), threadId: "gone" }];
+  const { container } = render(<ServersSection projectId={null} />);
+  expect([...container.querySelectorAll(".dash-place")].map((place) => place.textContent)).toEqual(["studio", "studioFix the nav", "studio"]);
+  fireEvent.click(screen.getByRole("button", { name: "Fix the nav" }));
+  expect(openThread).toHaveBeenCalledWith("thread-1");
+});
+
+test("one project's list leaves the project out and keeps the thread", () => {
+  read.servers = [server(4242, 5173, "Vite"), { ...server(5151, 3000, "Next.js"), threadId: "thread-1" }];
+  const { container } = render(<ServersSection projectId="project-1" />);
+  expect([...container.querySelectorAll(".dash-place")].map((place) => place.textContent)).toEqual(["Fix the nav"]);
+});
+
+const load = (threadId: string, megabytes: number, cpuPercent: number, jobs: LocalThread["jobs"] = []): LocalThread => ({
+  threadId,
+  projectId: "project-1",
+  cpuPercent,
+  memoryBytes: megabytes * 1_048_576,
+  jobs,
+});
+
+test("each thread's row tells what it costs over the commands it runs, adds up in the list's name, and opens the thread", () => {
+  read.threads = [
+    load("thread-1", 1536, 18.4, [
+      { name: "tsc", runningSeconds: 38 },
+      { name: "Vitest", runningSeconds: 130 },
+    ]),
+    load("not-known-yet", 512, 0.4),
+  ];
+  const { container } = render(<ThreadsSection projectId="project-1" />);
+  expect(screen.getByRole("heading", { name: /Threads/ }).textContent).toBe("Threads2.0 GB · 19% CPU");
+  const rows = [...container.querySelectorAll(".dash-thread")];
+  expect(rows.map((row) => row.textContent)).toEqual(["Fix the nav1.5 GBtsc · 38s, Vitest · 2m"]);
+  fireEvent.click(rows[0]!);
+  expect(openThread).toHaveBeenCalledWith("thread-1");
+});
+
+test("every project's list says whose each thread is, and a thread at rest in one project's has its title alone", () => {
+  read.threads = [load("thread-1", 300, 0)];
+  const everywhere = render(<ThreadsSection projectId={null} />);
+  expect(everywhere.container.querySelector(".dash-place")?.textContent).toBe("studio");
+  everywhere.unmount();
+  const one = render(<ThreadsSection projectId="project-1" />);
+  expect(one.container.querySelector(".dash-place")).toBeNull();
+});
+
+test("no thread's agent running leaves the list out", () => {
+  const { container } = render(<ThreadsSection projectId={null} />);
+  expect(container.textContent).toBe("");
 });
 
 test("Stop on a server's row stops that server and no other", () => {

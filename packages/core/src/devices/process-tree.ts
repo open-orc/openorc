@@ -68,6 +68,20 @@ export function costsUnder(running: Map<number, RunningProcess>, roots: Set<numb
   return costs;
 }
 
+/**
+ * A share of one core, as ps tells it, as a share of the computer's whole processor. Shares of single cores add up to
+ * a share of them all; ps averages each over a moment of its own, so the sum is held to the whole.
+ */
+export function shareOfProcessor(ofOneCore: number, cores: number): number {
+  return Math.min(100, ofOneCore / cores);
+}
+
+/** Every process `pid` started, and every one those started. */
+export function startedBy(running: Map<number, RunningProcess>, pid: number): number[] {
+  const root = new Set([pid]);
+  return [...running.keys()].filter((each) => each !== pid && rootOver(each, running, root) === pid);
+}
+
 /** The root a process runs under: itself when it is one, else the nearest that started it. Null under none. */
 export function rootOver(pid: number, running: Map<number, RunningProcess>, roots: Set<number>): number | null {
   let at = pid;

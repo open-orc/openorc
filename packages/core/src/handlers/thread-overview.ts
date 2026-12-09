@@ -1,6 +1,8 @@
 import type { Db } from "@openorc/db";
-import type { LocalServerRpcResults, ThreadOverviewRpcResults } from "@openorc/protocol";
+import type { ComputerLoadRpcResults, ThreadOverviewRpcResults } from "@openorc/protocol";
+import { readComputerLoad } from "../services/computer-load.js";
 import { conversationFolder } from "../services/conversation-folder.js";
+import type { ThreadProcess } from "../services/machine-load.js";
 import type { ReviewService } from "../services/review.js";
 import { threadOutputs } from "../services/thread-outputs.js";
 import { serverFolders, ThreadServers } from "../services/thread-servers.js";
@@ -12,13 +14,21 @@ type Dependencies = {
   review: Pick<ReviewService, "threadPullRequest" | "markThreadPrReady" | "mergeThreadPr">;
   invalidate: (keys: string[]) => void;
   servers?: ThreadServers;
+  /** Each thread's agent process on this computer now. */
+  agents?: () => readonly ThreadProcess[];
 };
 
 /**
  * What a thread's Overview reads beside the thread itself: its pull request on GitHub, the files it made, what it serves.
- * What every project serves is found by the same read of the computer, so it is answered here too.
+ * What every project's servers and threads cost is found by the same read of the computer, so it is answered here too.
  */
-export function createThreadOverviewHandlers({ db, review, invalidate, servers = new ThreadServers() }: Dependencies): Pick<Handlers, keyof ThreadOverviewRpcResults | keyof LocalServerRpcResults> {
+export function createThreadOverviewHandlers({
+  db,
+  review,
+  invalidate,
+  servers = new ThreadServers(),
+  agents = () => [],
+}: Dependencies): Pick<Handlers, keyof ThreadOverviewRpcResults | keyof ComputerLoadRpcResults> {
   const folder = async (id: string) => (await conversationFolder(db, { kind: "thread", id })).root;
   return {
     "threads.pullRequest": async ({ id }) => {
@@ -46,10 +56,11 @@ export function createThreadOverviewHandlers({ db, review, invalidate, servers =
       invalidate([`servers:${id}`, "servers"]);
       return null;
     },
-    "servers.list": async ({ projectId }) => {
+    "computer.load": async ({ projectId }) => {
       // One project's are every project's narrowed, so a server reads under the same project and thread either way.
-      const listed = await servers.listAcross(serverFolders(db));
-      return projectId ? listed.filter((server) => server.projectId === projectId) : listed;
+      const load = await readComputerLoad(db, servers, agents());
+      const scoped = <T extends { projectId: string }>(rows: T[]) => (projectId ? rows.filter((row) => row.projectId === projectId) : rows);
+      return { servers: scoped(load.servers), threads: scoped(load.threads) };
     },
     "servers.stop": async ({ pid }) => {
       await servers.stopAcross(serverFolders(db), pid);

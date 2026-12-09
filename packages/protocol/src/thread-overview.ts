@@ -39,6 +39,7 @@ export interface ThreadServer {
   name: string;
   command: string;
   startedAt: number;
+  /** The memory it holds now, with that of every process it started. */
   memoryBytes: number;
 }
 

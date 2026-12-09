@@ -53,6 +53,9 @@ export interface DeviceServiceOptions {
   debug?: (line: string) => void;
 }
 
+/** Where this app keeps the device helpers it installs and runs, and their state, under its data folder. */
+export const devicesRoot = (dataDir: string) => path.join(dataDir, "devices");
+
 /**
  * iOS Simulators and Android Emulators: the supervised hub that boots and streams them, the agent-device daemon that
  * lets agents drive them, and the `device` tool. Turning support off stops both helpers; simulators and emulators
@@ -85,7 +88,7 @@ export class DeviceService {
   constructor(private readonly options: DeviceServiceOptions) {
     this.available = options.system !== null;
     this.system = options.system ?? nodeSystem;
-    const root = path.join(options.dataDir, "devices");
+    const root = devicesRoot(options.dataDir);
     const debug = options.debug ?? ((line: string) => console.debug(`[core:debug] device hub: ${line}`));
     this.toolchain = new DeviceToolchain(root, this.system);
     this.hub = new HubSupervisor({

@@ -20,7 +20,7 @@ describe("readDashboardAhead", () => {
   it("asks only this computer while the app merely started", async () => {
     readDashboardAhead(null, false);
     await Promise.resolve();
-    expect(asked().sort()).toEqual(["servers.list", "suggestions.list", "threads.list"]);
+    expect(asked().sort()).toEqual(["computer.load", "suggestions.list", "threads.list"]);
     expect(ensureRpc).not.toHaveBeenCalled();
   });
 

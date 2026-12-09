@@ -145,18 +145,20 @@
 
 /* A row's fill reaches past its mark and its end, as a sidebar row's does. */
 .dash-row,
-.dash-pull {
+.dash-pull,
+.dash-thread {
   margin-inline: -10px;
   padding-inline: 10px;
   border-radius: var(--radius-lg);
   transition: opacity var(--duration-arrive) var(--ease-out);
 }
-:is(.dash-row, .dash-pull):hover {
+:is(.dash-row, .dash-pull, .dash-thread):hover {
   background: var(--surface-2);
 }
 @starting-style {
   .dash-row,
   .dash-pull,
+  .dash-thread,
   .dash-server,
   .dash-usage {
     opacity: 0;
@@ -372,8 +374,9 @@ button.dash-evidence:hover {
   -webkit-line-clamp: 3;
 }
 
-/* A server and an account: a name, a quiet fact, ten dots, and an amount in one column down the list. */
+/* A server, a thread and an account: a name, a quiet fact, ten dots, and an amount in one column down the list. */
 .dash-server,
+.dash-thread,
 .dash-usage {
   display: grid;
   grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto 70px;
@@ -384,6 +387,50 @@ button.dash-evidence:hover {
 }
 .dash-usage {
   grid-template-columns: 15px minmax(0, 1fr) auto 70px;
+}
+/* A server says where it runs, and a thread what it runs, on a line of its own under the name and the row's whole width. */
+.dash-server,
+.dash-thread {
+  height: auto;
+  min-height: 36px;
+  padding-block: 4px;
+}
+/* A thread's row is a server's without a port, and opens its thread wherever it is pressed. */
+.dash-thread {
+  grid-template-columns: minmax(0, 1fr) auto 70px;
+  width: calc(100% + 20px);
+  color: inherit;
+  text-align: left;
+}
+.dash-place {
+  display: flex;
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: var(--leading-18);
+}
+.dash-place > * {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The project keeps its whole name; what follows it takes what is left and is cut first. */
+.dash-place > :first-child:not(:only-child) {
+  flex: none;
+  max-width: 100%;
+}
+/* The dot between them is spaced as one written in a line is, as a thread's commands are a few words on. */
+.dash-place > * + *::before {
+  content: "\a0·\a0";
+}
+.dash-server-thread {
+  color: inherit;
+  text-align: left;
+}
+.dash-server-thread:hover {
+  color: var(--ink);
 }
 .dash-side-name {
   overflow: hidden;
@@ -476,6 +523,7 @@ button.dash-evidence:hover {
 @media (prefers-reduced-motion: reduce) {
   .dash-row,
   .dash-pull,
+  .dash-thread,
   .dash-server,
   .dash-usage {
     transition: none;

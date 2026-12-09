@@ -98,7 +98,7 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   // Not "threads": sizing every worktree is slow, and threads change with every message.
   "worktrees.list": ["worktrees"],
   // Ports open and close outside the app, so only a stop made here says the list changed.
-  "servers.list": ["servers"],
+  "computer.load": ["servers"],
   // A look that keeps a new set says so itself, so asking for one names no tag.
   "suggestions.list": ["suggestions"],
   "remote.status": ["remote"],

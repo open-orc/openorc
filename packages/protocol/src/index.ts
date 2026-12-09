@@ -19,7 +19,7 @@ export * from "./usage-history.js";
 export * from "./project-activity.js";
 export * from "./pull-requests.js";
 export * from "./thread-overview.js";
-export * from "./local-servers.js";
+export * from "./computer-load.js";
 export * from "./work-suggestions.js";
 export * from "./review-comments.js";
 export * from "./rpc.js";
