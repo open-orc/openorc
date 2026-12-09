@@ -237,6 +237,43 @@ describe("Claude stream-json process", () => {
     }
   });
 
+  it("reports a message sent while Claude works as received, under OpenOrc's id, once Claude takes it in", async () => {
+    const proc = mockProcess();
+    const handle = new ClaudeAdapter().start({ runId: "fixture", agent: "claude", cwd: process.cwd(), prompt: "Count", promptMessageId: "user-count", permissionMode: "trusted" }, launch);
+    const events: AgentEvent[] = [];
+    handle.on("event", (event) => events.push(event));
+    const lifecycle = (messageId: string, state: string) =>
+      JSON.stringify({ type: "command_lifecycle", command_uuid: claudeMessageUuid(messageId), state, uuid: `${messageId}-${state}`, session_id: "s" });
+    const init = JSON.stringify({ type: "system", subtype: "init", session_id: "s", model: "m" });
+    const result = JSON.stringify({ type: "result", subtype: "success", result: "Done", num_turns: 1, duration_ms: 1 });
+    const received = () => events.filter((event) => event.type === "message.received");
+    try {
+      await tick();
+      // A message that starts a turn is taken in at once.
+      proc.stdout.write(`${lifecycle("user-count", "queued")}\n${lifecycle("user-count", "started")}\n${init}\n`);
+      await tick();
+      expect(received()).toEqual([]);
+
+      await handle.send("Reply with just OK.", undefined, "user-ok");
+      await handle.steer("From the coordinator");
+      proc.stdout.write(`${lifecycle("user-ok", "queued")}\n${lifecycle("unnamed", "started")}\n`);
+      await tick();
+      expect(received()).toEqual([]);
+
+      proc.stdout.write(`${result}\n${lifecycle("user-ok", "started")}\n${lifecycle("user-ok", "started")}\n${init}\n${result}\n`);
+      await tick();
+      expect(received()).toEqual([{ type: "message.received", runId: "fixture", ts: expect.any(Number), messageId: "user-ok" }]);
+
+      await handle.send("Next", undefined, "user-next");
+      proc.stdout.write(`${lifecycle("user-next", "queued")}\n${lifecycle("user-next", "started")}\n`);
+      await tick();
+      expect(received()).toHaveLength(1);
+    } finally {
+      handle.close();
+      await handle.wait();
+    }
+  });
+
   it("continues a fork of the session from the line a rewind cut at", async () => {
     mockProcess();
     const handle = new ClaudeAdapter().start(
