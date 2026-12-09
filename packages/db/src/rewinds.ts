@@ -84,10 +84,25 @@ export const rewoundSubagentIds = `WITH RECURSIVE rewound(id) AS (
 const BODY = "COALESCE(a.content, e.payload)";
 export const newestEvent = (db: Db): number => (db.stmt("SELECT COALESCE(MAX(id), 0) AS id FROM events").get() as { id: number }).id;
 
+/** Where the agent took in the message recorded as event `eventId`, when it was sent while the agent worked; null otherwise. */
+function takenInAt(db: Db, eventId: number, messageId: string): number | null {
+  const row = db
+    .stmt(
+      `SELECT e.id FROM events e LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+       WHERE e.run_id = (SELECT run_id FROM events WHERE id = ?) AND e.id > ? AND e.kind = 'message.received'
+         AND json_valid(${BODY}) AND json_extract(${BODY}, '$.messageId') = ?
+       ORDER BY e.id LIMIT 1`,
+    )
+    .get(eventId, eventId, messageId) as { id: number } | undefined;
+  return row?.id ?? null;
+}
+
 export const rewinds = {
   /**
    * The conversation goes back to the user message recorded as event `eventId`: that message and everything after it
-   * so far become the original branch, which stops showing. What comes next is the rewound branch.
+   * so far become the original branch, which stops showing. What comes next is the rewound branch. A message sent while
+   * the agent worked joined its conversation only where the agent took it in, so what the agent said until then still
+   * shows, as the agent remembers it.
    */
   rewind(db: Db, input: { threadId: string; messageId: string; eventId: number; originalSession: string | null; forkFromSession: string | null; forkAt: string | null }): ThreadRewind {
     return db.transaction(() => {
@@ -98,7 +113,15 @@ export const rewinds = {
         `INSERT INTO thread_rewinds (id, thread_id, message_id, created_at, branch, branch_from_event_id, branch_since, original_session, rewound_session, fork_from_session, fork_at)
          VALUES (?, ?, ?, ?, 'rewound', ?, ?, ?, NULL, ?, ?)`,
       ).run(id, input.threadId, input.messageId, now, newest + 1, now, input.originalSession, input.forkFromSession, input.forkAt);
-      db.stmt("INSERT INTO thread_rewind_ranges (rewind_id, branch, from_event_id, to_event_id) VALUES (?, 'original', ?, ?)").run(id, input.eventId, newest);
+      const takenIn = takenInAt(db, input.eventId, input.messageId);
+      const range = db.stmt("INSERT INTO thread_rewind_ranges (rewind_id, branch, from_event_id, to_event_id) VALUES (?, 'original', ?, ?)");
+      const original: [number, number][] = takenIn
+        ? [
+            [input.eventId, input.eventId],
+            [takenIn, newest],
+          ]
+        : [[input.eventId, newest]];
+      for (const [from, to] of original) range.run(id, from, to);
       return rewinds.get(db, id)!;
     });
   },
