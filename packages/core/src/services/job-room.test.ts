@@ -73,7 +73,8 @@ function computer(sizes = new Map<string, number>()) {
 const thread = (id: string, projectId = "studio") => ({ id, projectId });
 
 /** The shell an agent runs a command through, as Claude does, and as ps prints its command line: a line break reads `\012`. */
-const shell = (command: string) => `/bin/zsh -c source snapshot.sh && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`.replaceAll("\n", "\\012");
+const shell = (command: string) =>
+  `/bin/zsh -c source snapshot.sh && { unalias -- which; } 2>/dev/null || true && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`.replaceAll("\n", "\\012");
 
 /** What a question has been answered so far, if anything. */
 function watch(question: Promise<RoomAnswer>) {
@@ -97,6 +98,12 @@ describe("jobCommand", () => {
     expect(jobCommand('pnpm lint; echo "exit $?"')).toBe("pnpm lint");
     expect(jobCommand("echo done")).toBe("echo done");
     expect(jobCommand("cd apps/desktop\npnpm typecheck\npnpm lint")).toBe("pnpm typecheck && pnpm lint");
+  });
+
+  it("reads a command written as a script: a line goes on after a backslash, and a brace or a word of the shell is no step", () => {
+    expect(jobCommand("pnpm --filter desktop --filter core \\\n  --filter mcp test")).toBe("pnpm --filter desktop --filter core --filter mcp test");
+    expect(jobCommand("{ pnpm lint; }")).toBe("{ pnpm lint");
+    expect(jobCommand("for app in desktop website\ndo\n  pnpm --filter $app test\ndone")).toBe("for app in desktop website && pnpm --filter $app test");
   });
 });
 
@@ -266,6 +273,29 @@ describe("JobRoom", () => {
     end(test);
     await pass(3_000);
     expect(sizes.get("studio pnpm test")! / GB).toBeCloseTo(0.1);
+  });
+
+  it("knows a job written over two lines with a backslash, and takes no command for the brace that closes a script", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
+    for (const [id, command] of [
+      ["a", "pnpm --filter core \\\n  --filter mcp test"],
+      ["b", "{ pnpm lint; }"],
+    ] as const) {
+      await room.ask(thread(id, id), command);
+      await pass(1_500);
+      const helper = run(id, 0.03, { as: "git status" });
+      await pass(3_000);
+      end(helper);
+      const job = run(id, 0.1, { as: command });
+      await pass(3_000);
+      end(job);
+      await pass(3_000);
+    }
+    expect([...sizes].map(([job, bytes]) => [job, bytes / GB])).toEqual([
+      ["a pnpm --filter core --filter mcp test", expect.closeTo(0.1)],
+      ["b { pnpm lint", expect.closeTo(0.1)],
+    ]);
   });
 
   it("does not know a job by its words inside longer ones", async () => {

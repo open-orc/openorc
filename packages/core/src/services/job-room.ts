@@ -76,8 +76,8 @@ interface Waiter {
   fail(error: unknown): void;
 }
 
-/** Steps of a command that hold nothing themselves: a folder change, a setting, a word printed. */
-const LIGHT_STEP = /^(?:cd|pushd|popd|export|source|echo|true)\b|^\.\s|^\w+=\S*$/;
+/** Steps of a command that hold nothing themselves: a folder change, a setting, a word printed, a word of the shell on a line of its own. */
+const LIGHT_STEP = /^(?:cd|pushd|popd|export|source|echo|true)\b|^\.\s|^\w+=\S*$|^(?:do|done|then|else|fi|esac)$/;
 /** Settings before a command, quoted or not: `NODE_OPTIONS="--a --b" CI=1`. */
 const SETTINGS = /^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 
@@ -87,12 +87,16 @@ function jobStep(step: string): string {
   return (bare.split(/\s(?:[|>]|\d>|&>)/)[0] ?? "").trim().replace(/\s+/g, " ");
 }
 
-/** The steps of a command that do work, without the folder changes and settings around them or what their output goes into. */
+/**
+ * The steps of a command that do work, without the folder changes and settings around them or what their output goes into.
+ * A line that ends in a backslash goes on in the next, and a step without a word in it, as a closing brace is, names no command.
+ */
 function jobSteps(command: string): string[] {
   const steps = command
+    .replace(/\\\r?\n/g, " ")
     .split(/&&|\|\||;|\n/)
     .map(jobStep)
-    .filter((step) => step && !LIGHT_STEP.test(step));
+    .filter((step) => /\w/.test(step) && !LIGHT_STEP.test(step));
   return steps.length ? steps : [command.trim()];
 }
 
