@@ -89,14 +89,14 @@ function jobStep(step: string): string {
 
 /**
  * The steps of a command that do work, without the folder changes and settings around them or what their output goes into.
- * A line that ends in a backslash goes on in the next, and a step without a word in it, as a closing brace is, names no command.
+ * A line that ends in a backslash goes on in the next, and a step without a letter or a digit of any script in it, as a closing brace is, names no command.
  */
 function jobSteps(command: string): string[] {
   const steps = command
     .replace(/\\\r?\n/g, " ")
     .split(/&&|\|\||;|\n/)
     .map(jobStep)
-    .filter((step) => /\w/.test(step) && !LIGHT_STEP.test(step));
+    .filter((step) => /[\p{L}\p{N}_]/u.test(step) && !LIGHT_STEP.test(step));
   return steps.length ? steps : [command.trim()];
 }
 

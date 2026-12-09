@@ -98,6 +98,7 @@ describe("jobCommand", () => {
     expect(jobCommand('pnpm lint; echo "exit $?"')).toBe("pnpm lint");
     expect(jobCommand("echo done")).toBe("echo done");
     expect(jobCommand("cd apps/desktop\npnpm typecheck\npnpm lint")).toBe("pnpm typecheck && pnpm lint");
+    expect(jobCommand("cd проект && pnpm lint && ./сборка")).toBe("pnpm lint && ./сборка");
   });
 
   it("reads a command written as a script: a line goes on after a backslash, and a brace or a word of the shell is no step", () => {
