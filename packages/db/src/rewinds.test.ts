@@ -4,6 +4,7 @@ import { Db } from "./database.js";
 import { forkViews } from "./fork-views.js";
 import { lastThreadMessage } from "./last-message.js";
 import { LedgerWriter, listEvents } from "./ledger.js";
+import { plans } from "./plans.js";
 import { projects, runs, threads } from "./repos.js";
 import { rewinds } from "./rewinds.js";
 import { messages } from "./search.js";
@@ -74,7 +75,18 @@ function conversation() {
       .map((row) => row.nativeId)
       .sort(),
   });
-  return { db, threadId, otherThreadId, insertThread, run, said, page, found, rewindTo, helper, listed };
+  /** A turn in Plan mode on `word`: the user's message, then Claude's plan for it, finished as the turn ends. */
+  const planTurn = (runId: string, ts: number, word: string) => {
+    run(runId, []);
+    const events: AgentEvent[] = [
+      say(runId, ts, "user", `Remember ${word}`),
+      { type: "plan.updated", runId, ts: ts + 1, documentId: `plan-${word}`, text: `Plan ${word}`, complete: true },
+      turn(runId, ts + 1),
+    ];
+    for (const event of events) plans.capture(db, { ...runs.get(db, runId)!, mode: "plan" }, event);
+    run(runId, events);
+  };
+  return { db, threadId, otherThreadId, insertThread, run, said, page, found, rewindTo, helper, listed, planTurn };
 }
 
 describe("a rewind", () => {
@@ -136,6 +148,21 @@ describe("a rewind", () => {
     });
     expect(found("ZEBRAQUOKKA")).toHaveLength(4);
     expect(found("PELICAN")).toEqual([]);
+  });
+
+  it("takes the plans made in what it left out off the conversation's plans, and an undo swaps them back", () => {
+    const { db, threadId, rewindTo, planTurn } = conversation();
+    const shownPlans = () => plans.list(db, threadId).map((plan) => plan.text);
+    planTurn("first", 20, "BANANA");
+    // A message queued behind the plan goes out the moment the plan's turn ends.
+    planTurn("first", 21, "CHERRY");
+
+    const rewind = rewindTo("CHERRY");
+    planTurn("second", 40, "DATE");
+    expect(shownPlans()).toEqual(["Plan DATE", "Plan BANANA"]);
+
+    rewinds.switch(db, rewind.id, null);
+    expect(shownPlans()).toEqual(["Plan CHERRY", "Plan BANANA"]);
   });
 
   it("shows what was said after it, and nothing it left out", () => {
