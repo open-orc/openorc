@@ -15,13 +15,20 @@ export interface RunningProcess {
 export const readsProcesses = (system: Pick<DeviceSystem, "platform">): boolean => system.platform !== "win32";
 
 /**
+ * The locale ps is asked to print in, one that every such computer has. In UTF-8 a letter outside ASCII in a command
+ * line comes as it was written. The app's own locale will not do: opened from the Finder it has none, and ps then
+ * prints `ö` as `M-CM-6`.
+ */
+const printsIn = (system: Pick<DeviceSystem, "platform">): string => (system.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8");
+
+/**
  * Every process on this computer, by pid, in one read of ps. None where they cannot be read, as on Windows. A read
  * that fails where they can throws: an empty answer would pass for a computer at rest.
  */
 export async function runningProcesses(system: DeviceSystem): Promise<Map<number, RunningProcess>> {
   const running = new Map<number, RunningProcess>();
   if (!readsProcesses(system)) return running;
-  const printed = await system.run("ps", ["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="], { timeoutMs: 5000 });
+  const printed = await system.run("ps", ["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="], { env: { ...process.env, LC_ALL: printsIn(system) }, timeoutMs: 5000 });
   if (printed.code !== 0 || printed.timedOut) throw new Error("This computer's processes could not be read.");
   for (const line of printed.stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
