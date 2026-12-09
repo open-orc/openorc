@@ -92,6 +92,11 @@ function currentChain(lines: SessionLine[]): SessionLine[] {
 
 /** The session's conversation lines in file order, or null when no folder holds the session. */
 async function sessionLines(folder: string, sessionId: string): Promise<SessionLine[] | null> {
+  return (await sessionText(folder, sessionId))?.split("\n").flatMap(sessionLine) ?? null;
+}
+
+/** The session's file, kept under whichever folder it ran in, or null when no folder holds it. */
+export async function sessionText(folder: string, sessionId: string): Promise<string | null> {
   if (!SESSION_ID.test(sessionId)) return null;
   const projects = path.join(folder, "projects");
   for (const project of await readdir(projects).catch(() => [] as string[])) {
@@ -99,7 +104,7 @@ async function sessionLines(folder: string, sessionId: string): Promise<SessionL
       if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
       throw error;
     });
-    if (text !== null) return text.split("\n").flatMap(sessionLine);
+    if (text !== null) return text;
   }
   return null;
 }

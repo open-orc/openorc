@@ -19,6 +19,7 @@ import { definedEnv, launchPlace, type LaunchPlace } from "../agent-host.js";
 import { stripAnsi } from "../jsonrpc.js";
 import { connectorsOffSettings, sharedServersForRun } from "./shared-mcp.js";
 import { claudeCutPoint, claudeMessageUuid, type RewindCut, type RewindCutInput } from "./rewind.js";
+import { claudeFilesBefore, type FileBefore, type FilesBeforeInput } from "./file-history.js";
 
 export interface ClaudeAdapterOptions {
   /** Path or name of the Claude Code binary. Never modified, never bundled. */
@@ -163,6 +164,11 @@ export class ClaudeAdapter {
   /** Where the session is cut to take the conversation back to a message. */
   cutPoint(input: RewindCutInput): Promise<RewindCut> {
     return claudeCutPoint(input);
+  }
+
+  /** How the files Claude edited were before a message, from the backups it keeps of them. */
+  filesBefore(input: FilesBeforeInput): Promise<FileBefore[] | null> {
+    return claudeFilesBefore(input);
   }
 }
 
