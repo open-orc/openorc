@@ -1,6 +1,6 @@
 /* Tabs on the window's chrome line, the work column's threads and the panel's alike: plain words, the current one
-   underlined (below). A tab's close shows under the pointer and on keyboard focus; where there is no hover, the
-   current one shows it. */
+   underlined (below). The current tab always shows its close; any other shows it under the pointer and on keyboard
+   focus. */
 .work-tabs-row {
   display: flex;
   align-items: center;
@@ -132,15 +132,9 @@
 .thread-header .work-tab .work-tab-close {
   position: absolute;
 }
-.work-tab:is(:hover, :has(:focus-visible)) .work-tab-close {
+.work-tab:is(.work-tab-current, :hover, :has(:focus-visible)) .work-tab-close {
   opacity: 1;
   pointer-events: auto;
-}
-@media (hover: none) {
-  .work-tab-current .work-tab-close {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .work-tab-close:hover {
   background-color: var(--surface-2);

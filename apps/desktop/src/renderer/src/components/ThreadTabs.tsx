@@ -102,7 +102,7 @@ function useStripScroll(strip: RefObject<HTMLDivElement | null>, current: string
 /**
  * The work column's tabs in its title bar: each open thread or new thread as its mark and name, in the order it was
  * opened or dragged to. Choosing one only marks it current; the tabs never move for it. A close shows after the name of
- * any under the pointer or holding keyboard focus, and the plus opens a new thread in a tab of its own. The tabs
+ * the current one, and of any under the pointer or holding keyboard focus, and the plus opens a new thread in a tab of its own. The tabs
  * scroll sideways once they outgrow the bar, keeping the current one in view; arrow keys, Home and End move between
  * them, and dragging a tab along the strip reorders them.
  * `title` stands in for the current tab's name while it is renamed, and `onRename` starts that from a double-click.
