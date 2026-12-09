@@ -241,6 +241,32 @@ describe("JobRoom", () => {
     expect(sizes.get("studio pnpm lint")! / GB).toBeCloseTo(8);
   });
 
+  it("leaves a command worded as another job its thread was told to start to that job", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
+    // Two jobs of one thread, as two of its subagents ask: lint is never started, and the tests show their weight at once.
+    await room.ask(thread("a"), "pnpm lint");
+    await room.ask(thread("a"), "pnpm --filter @openorc/mcp test");
+    await pass(1_500);
+    const tests = run("a", 0.44, { as: "pnpm --filter @openorc/mcp test" });
+    await pass(3_000);
+    end(tests);
+    await pass(3_000);
+    expect([...sizes.keys()]).toEqual(["studio pnpm --filter @openorc/mcp test"]);
+  });
+
+  it("does not know a job by its words inside longer ones", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
+    await room.ask(thread("a"), "pnpm build");
+    await pass(1_500);
+    const icons = run("a", 0.1, { as: "pnpm build:icons" });
+    await pass(3_000);
+    end(icons);
+    await pass(20_000);
+    expect(sizes.size).toBe(0);
+  });
+
   it("frees the room of a thread that never started its job, without taking a helper it started for the job", async () => {
     const sizes = new Map<string, number>();
     const { pass, run, end, room } = computer(sizes);

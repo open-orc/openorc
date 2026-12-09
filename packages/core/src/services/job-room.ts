@@ -104,10 +104,16 @@ export function jobCommand(command: string): string {
 /** A command line as its words read, whatever quotes a shell needed around them. */
 const words = (line: string): string => line.replace(/['"\\]/g, "").replace(/\s+/g, " ");
 
-/** Whether a command an agent started runs one of `steps`: the shell it runs through holds the step as it was asked for. */
+/** A text as a pattern that finds it as it stands. */
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether a command an agent started runs one of `steps`: the shell it runs through holds the step as it was asked
+ * for, in whole words, so `pnpm build` is not found in `pnpm build:icons`.
+ */
 function runs(command: RunningCommand, steps: string[]): boolean {
   const line = words(command.line);
-  return steps.some((step) => line.includes(words(step)));
+  return steps.some((step) => new RegExp(`(?<![\\w-])${literal(words(step))}(?![\\w:-])`).test(line));
 }
 
 const heavy = (command: RunningCommand): boolean => command.memoryBytes >= JOB_MEMORY_BYTES;
@@ -192,15 +198,18 @@ export class JobRoom {
   /**
    * A turn's job is the command its thread started after it that runs what was asked for, however light it starts.
    * Where none says so, as when the thread words its command another way, it is the heaviest one, once that holds
-   * enough to tell it from the helpers an agent starts around its work. With none in time the turn ends and nothing is
-   * remembered: nothing seen is known to be the job.
+   * enough to tell it from the helpers an agent starts around its work, and unless it is worded as another job the
+   * thread was told to start. With none in time the turn ends and nothing is remembered: nothing seen is known to be
+   * the job.
    */
   private watch(turn: Turn, commands: RunningCommand[], now: number): void {
     const age = now - turn.at;
     const taken = new Set(this.turns.map((each) => each.pid));
     // ps tells a command's age in whole seconds, so one is only known to have started after the turn a second on.
     const started = commands.filter((command) => (command.runningSeconds + 1) * 1000 <= age && !taken.has(command.pid));
-    const job = started.find((command) => runs(command, turn.steps)) ?? heaviest(started.filter(heavy));
+    const others = this.turns.filter((each) => each !== turn && each.pid === null && each.threadId === turn.threadId);
+    const anothers = (command: RunningCommand) => others.some((each) => runs(command, each.steps));
+    const job = started.find((command) => runs(command, turn.steps)) ?? heaviest(started.filter((command) => heavy(command) && !anothers(command)));
     if (job) {
       turn.pid = job.pid;
       turn.peakBytes = job.memoryBytes;
