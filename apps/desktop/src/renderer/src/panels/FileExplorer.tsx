@@ -190,8 +190,7 @@ export function FileExplorer({ scope, directory, name, selected = "" }: Explorer
   };
   return (
     <section aria-label="File explorer" className="file-explorer">
-      <FileExplorerToolbar scope={scope} listed={Boolean(listing.data && !listing.data.unavailable)} />
-      <div className="file-explorer-body">
+      <FileExplorerToolbar scope={scope} listed={Boolean(listing.data && !listing.data.unavailable)}>
         <div className="file-explorer-filter">
           <Search size={16} />
           <Input
@@ -210,42 +209,42 @@ export function FileExplorer({ scope, directory, name, selected = "" }: Explorer
             }}
           />
         </div>
-        <div className="file-explorer-scroll">
-          {search.query.trim() ? (
-            <FileSearchResults ref={results} scope={scope} root={rootName} folders={expanded} tool={search} update={update} onBack={() => input.current?.focus()} />
-          ) : (
-            <div role="tree" aria-label="Project files" onKeyDown={(event) => treeKey(event, tree)}>
-              <div
-                role="treeitem"
-                aria-label={rootName}
-                aria-level={1}
-                aria-expanded={expanded.includes("")}
-                data-path=""
-                tabIndex={focused === "" ? 0 : -1}
-                onFocus={(event) => {
-                  event.stopPropagation();
-                  focus("");
-                }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  event.currentTarget.focus();
-                  tree.toggle("");
-                }}
-              >
-                <div className="file-tree-row file-tree-root" data-tip={listing.data?.name ? undefined : root}>
-                  <ChevronRight size={12} className={expanded.includes("") ? "rotate-90" : ""} />
-                  <Folder size={14} className="file-tree-folder" />
-                  <span className="truncate">{rootName}</span>
-                </div>
-                {expanded.includes("") ? (
-                  <div role="group">
-                    <DirectoryChildren path="" level={2} tree={tree} />
-                  </div>
-                ) : null}
+      </FileExplorerToolbar>
+      <div className="file-explorer-scroll">
+        {search.query.trim() ? (
+          <FileSearchResults ref={results} scope={scope} root={rootName} folders={expanded} tool={search} update={update} onBack={() => input.current?.focus()} />
+        ) : (
+          <div role="tree" aria-label="Project files" onKeyDown={(event) => treeKey(event, tree)}>
+            <div
+              role="treeitem"
+              aria-label={rootName}
+              aria-level={1}
+              aria-expanded={expanded.includes("")}
+              data-path=""
+              tabIndex={focused === "" ? 0 : -1}
+              onFocus={(event) => {
+                event.stopPropagation();
+                focus("");
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                event.currentTarget.focus();
+                tree.toggle("");
+              }}
+            >
+              <div className="file-tree-row file-tree-root" data-tip={listing.data?.name ? undefined : root}>
+                <ChevronRight size={12} className={expanded.includes("") ? "rotate-90" : ""} />
+                <Folder size={14} className="file-tree-folder" />
+                <span className="truncate">{rootName}</span>
               </div>
+              {expanded.includes("") ? (
+                <div role="group">
+                  <DirectoryChildren path="" level={2} tree={tree} />
+                </div>
+              ) : null}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </section>
   );

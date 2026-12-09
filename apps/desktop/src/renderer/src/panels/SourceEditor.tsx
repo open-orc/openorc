@@ -133,28 +133,35 @@ export function SourceEditor(props: Props) {
           Line {selection.line} is past the end of this file. Showing line {lines}.
         </p>
       ) : null}
-      <EditorContextMenu actions={features.actions} supported={Boolean(features.intelligence)} readOnly={buffer.readOnly !== null} format={buffer.format}>
-        <div className="h-full min-h-0" onBlur={() => void flushDrafts()}>
-          <Suspense fallback={<p className="p-4 text-sm text-ink-3">Loading editor…</p>}>
-            <CodeEditor
-              sessionKey={sessionKey}
-              path={path}
-              text={text}
-              readOnly={buffer.readOnly !== null}
-              lineWrapping={wordWrap.wrap}
-              onLineWrappingChange={wordWrap.setWrap}
-              reveal={revealOf(selection)}
-              focusRequest={buffer.focusRequest}
-              onChange={buffer.edit}
-              onSave={buffer.save}
-              onFormat={buffer.format}
-              onReady={ready}
-              intelligence={features.intelligence}
-              analysisKey={features.analysisKey}
-            />
-          </Suspense>
-        </div>
-      </EditorContextMenu>
+      <div className="file-code-area">
+        <EditorContextMenu actions={features.actions} supported={Boolean(features.intelligence)} readOnly={buffer.readOnly !== null} format={buffer.format}>
+          <div className="h-full min-h-0" onBlur={() => void flushDrafts()}>
+            <Suspense fallback={<p className="p-4 text-sm text-ink-3">Loading editor…</p>}>
+              <CodeEditor
+                sessionKey={sessionKey}
+                path={path}
+                text={text}
+                readOnly={buffer.readOnly !== null}
+                lineWrapping={wordWrap.wrap}
+                onLineWrappingChange={wordWrap.setWrap}
+                reveal={revealOf(selection)}
+                focusRequest={buffer.focusRequest}
+                onChange={buffer.edit}
+                onSave={buffer.save}
+                onFormat={buffer.format}
+                onReady={ready}
+                intelligence={features.intelligence}
+                analysisKey={features.analysisKey}
+              />
+            </Suspense>
+          </div>
+        </EditorContextMenu>
+        {features.intelligence ? (
+          <button className="file-problems-status" onClick={() => features.intelligence?.problems()} aria-label={`Problems, ${features.analysis?.diagnostics.length ?? 0}`}>
+            {features.analysis ? `${features.analysis.diagnostics.length} ${features.analysis.diagnostics.length === 1 ? "problem" : "problems"}` : "TypeScript / JavaScript"}
+          </button>
+        ) : null}
+      </div>
       {features.error ? (
         <p role="status" className="file-intelligence-note">
           {features.error}
@@ -162,11 +169,6 @@ export function SourceEditor(props: Props) {
             Retry
           </button>
         </p>
-      ) : null}
-      {features.intelligence ? (
-        <button className="file-problems-status" onClick={() => features.intelligence?.problems()} aria-label={`Problems, ${features.analysis?.diagnostics.length ?? 0}`}>
-          {features.analysis ? `${features.analysis.diagnostics.length} ${features.analysis.diagnostics.length === 1 ? "problem" : "problems"}` : "TypeScript / JavaScript"}
-        </button>
       ) : null}
       {features.insight ? (
         <CodeInsights

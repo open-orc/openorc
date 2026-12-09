@@ -74,7 +74,7 @@
   grid-template-rows: subgrid;
   min-width: 0;
   min-height: 0;
-  border-left: var(--hairline) solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-left: var(--hairline) solid var(--line);
 }
 .file-explorer {
   display: grid;
@@ -84,14 +84,7 @@
   min-height: 0;
   height: 100%;
 }
-/* Beside an open file the explorer sits one fill step down, with a faint seam. Its current row
-   and the filter's hover step back up to the card's surface, like a tile card inside a plane. */
-.file-explorer-sidebar > .file-explorer {
-  --current-row-fill: var(--surface);
-  --control-fill: var(--surface);
-  --filter-hover: var(--surface);
-  background: var(--surface-2);
-}
+/* Beside an open file the explorer shares the editor's ground, behind a seam. */
 .file-explorer-sidebar > .file-explorer {
   grid-row: 1 / 3;
   grid-template-rows: subgrid;
@@ -101,26 +94,20 @@
   align-items: center;
   gap: 2px;
   min-height: 44px;
-  padding: 4px 8px 4px 16px;
+  padding: 4px 8px;
   flex-shrink: 0;
 }
-.file-explorer-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
+/* The explorer's top row is its search, with its actions at the end. The search reads like the
+   sidebar's: no field, the glyph and its words in the rows' size, and a fill only under the pointer. */
 .file-explorer-filter {
   position: relative;
-  padding: 8px;
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
 }
-/* The filter reads like the sidebar's Search: no field, the glyph and its words in the toolbar's
-   ink, and a fill only under the pointer. The glyph lines up with the toolbar's title. */
 .file-explorer-filter > svg {
   position: absolute;
-  left: 16px;
-  top: 16px;
+  left: 8px;
+  top: 8px;
   color: var(--ink-3);
   pointer-events: none;
 }
@@ -129,19 +116,19 @@
   padding-left: 32px;
   border-radius: var(--radius-pill);
   background: transparent;
+  font-size: var(--text-sm);
   transition: background-color var(--duration-quick) var(--ease-out);
 }
 .file-explorer-filter input::placeholder {
   color: var(--ink-3);
 }
 .file-explorer-filter input:hover:not(:focus) {
-  background: var(--filter-hover, var(--surface-2));
+  background: var(--surface-2);
 }
 .file-explorer-scroll {
-  flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 5px 12px;
+  padding: 4px 5px 12px;
 }
 .file-tree-row {
   display: flex;
@@ -174,9 +161,6 @@
 }
 .file-tree-row:hover {
   background: var(--surface-2);
-}
-.file-explorer-sidebar .file-tree-row:hover {
-  background: var(--surface-3);
 }
 .file-explorer [role="treeitem"] {
   outline: none;

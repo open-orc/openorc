@@ -6,19 +6,7 @@ import { editorLanguage } from "@openorc/protocol";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState } from "@codemirror/state";
-import {
-  crosshairCursor,
-  drawSelection,
-  dropCursor,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  highlightSpecialChars,
-  keymap,
-  lineNumbers,
-  rectangularSelection,
-  type KeyBinding,
-} from "@codemirror/view";
+import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, type KeyBinding } from "@codemirror/view";
 import { lineSeparatorOf } from "./replacement";
 import { appearance } from "./theme";
 import type { CodeEditorProps } from "./types";
@@ -69,12 +57,22 @@ const prose = /\.(md|markdown|mdx|txt)$/i;
 const wrapped = (wrap: boolean) => (wrap ? EditorView.lineWrapping : []);
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
+/** A line's fold arrow, which the theme shows while the pointer is over the gutter and keeps on a folded line. */
+function foldMarker(open: boolean): HTMLElement {
+  const marker = document.createElement("span");
+  marker.className = open ? "cm-fold-marker" : "cm-fold-marker cm-fold-marker-folded";
+  marker.textContent = open ? "⌄" : "›";
+  return marker;
+}
+
 export function createState(text: string, path: string, readOnly: boolean, lineWrapping: boolean): EditorState {
   return EditorState.create({
     doc: text,
     extensions: [
       EditorState.lineSeparator.of(lineSeparatorOf(text)),
       EditorView.contentAttributes.of({ "aria-label": fileName(path) }),
+      // The gutter's slots, left to right: a problem's dot, the line number, the fold arrow.
+      editorLanguage(path) ? lintGutter() : [],
       lineNumbers(),
       highlightActiveLineGutter(),
       highlightSpecialChars(),
@@ -85,12 +83,11 @@ export function createState(text: string, path: string, readOnly: boolean, lineW
       indentOnInput(),
       bracketMatching(),
       codeFolding(),
-      prose.test(path) ? [] : foldGutter(),
-      editorLanguage(path) ? [lintGutter(), intelligenceExtensions] : [],
+      prose.test(path) ? [] : foldGutter({ markerDOM: foldMarker }),
+      editorLanguage(path) ? intelligenceExtensions : [],
       closeBrackets(),
       rectangularSelection(),
       crosshairCursor(),
-      highlightActiveLine(),
       highlightSelectionMatches(),
       search({ top: true }),
       wrapping.of(wrapped(lineWrapping)),

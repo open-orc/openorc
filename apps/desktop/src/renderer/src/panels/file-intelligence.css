@@ -5,6 +5,15 @@
   min-width: 0;
   min-height: 0;
 }
+/* The code and, over its last corner, the language's status: the editor and its gutter run to the bottom. */
+.file-code-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 .file-code-canvas {
   display: block;
   flex: 1;
@@ -12,7 +21,6 @@
   min-height: 0;
   overflow: hidden;
 }
-.file-problems-status,
 .file-intelligence-note {
   flex-shrink: 0;
   padding: 4px 12px;
@@ -20,14 +28,20 @@
   color: var(--ink-4);
   text-align: left;
 }
+/* Clear of a scrollbar on either edge, where the platform draws them in the page. */
 .file-problems-status {
-  align-self: flex-end;
-  border-radius: var(--radius-sm);
-  margin: 0 8px 4px;
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 .file-problems-status:hover {
   color: var(--ink);
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 .file-insights {
   display: flex;

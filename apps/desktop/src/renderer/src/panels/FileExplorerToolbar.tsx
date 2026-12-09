@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { FileScope } from "@openorc/protocol";
 import { HostedControlReason } from "../components/HostedControlReason";
 import { Plus, RefreshCw } from "../components/icons";
@@ -9,11 +9,11 @@ import { useHostedCapabilities } from "../hooks/useHostedCapabilities";
 import { CloudFilesRefresh } from "./CloudFilesRefresh";
 
 /**
- * The explorer's title and its actions. A cloud thread's files are a copy of its newest save, whose age is read once
- * they are `listed`, and a Refresh of them that couldn't be done says why below; New file makes one on its machine once
- * its server writes them.
+ * The explorer's top row: its search (`children`), then its actions. A cloud thread's files are a copy of its newest
+ * save, whose age is read once they are `listed`, and a Refresh of them that couldn't be done says why below; New file
+ * makes one on its machine once its server writes them.
  */
-export function FileExplorerToolbar({ scope, listed }: { scope: FileScope; listed: boolean }) {
+export function FileExplorerToolbar({ scope, listed, children }: { scope: FileScope; listed: boolean; children: ReactNode }) {
   const thread = useRpc("threads.get", { id: scope.id }, { enabled: scope.kind === "thread" }).data;
   const cloud = scope.kind === "thread" && thread?.owner?.brain === "hosted";
   const newFileReason = useHostedCapabilities(cloud ? thread : null).reason("fileWrite");
@@ -22,7 +22,7 @@ export function FileExplorerToolbar({ scope, listed }: { scope: FileScope; liste
   return (
     <>
       <header className="file-explorer-toolbar">
-        <span className="text-xs text-ink-3 flex-1">Explorer</span>
+        {children}
         {cloud ? (
           <CloudFilesRefresh threadId={scope.id} listed={listed} onFailed={setFailed} />
         ) : (
