@@ -337,7 +337,7 @@ function startClaudeSession(spec: RunSpec, prepared: ReturnType<typeof prepareCl
   try {
     proc = place.host
       ? place.host.spawn(binary, args, { runId: spec.runId, cwd: spec.cwd, env: definedEnv(env), files: place.files, dirs: place.dirs })
-      : spawnAgentProcess(binary, args, { cwd: spec.cwd, env, registry });
+      : spawnAgentProcess(binary, args, { cwd: spec.cwd, env, registry, runId: spec.runId });
   } catch (error) {
     if (connection) place.remove(connection.dir);
     throw error;

@@ -216,7 +216,7 @@ export class CodexAdapter {
     const startedAt = Date.now();
     const proc = host
       ? host.spawn(binary, args, { runId: spec.runId, cwd: spec.cwd, env: definedEnv(env), files: [], dirs: [] })
-      : spawnAgentProcess(binary, args, { cwd: spec.cwd, env, registry: launch.processRegistry });
+      : spawnAgentProcess(binary, args, { cwd: spec.cwd, env, registry: launch.processRegistry, runId: spec.runId });
     const rpc = new StdioJsonRpc(proc);
     const turnInput = turnInputReader(rpc, spec, host);
 

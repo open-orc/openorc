@@ -41,7 +41,7 @@ function startProcess(spec: RunSpec, launch: AgentLaunchEnvironment, nonce: stri
     if (spec.model) args.push("--model", spec.model);
     if (spec.effort) args.push("--thinking", spec.effort);
     if (spec.systemPromptAppendix) args.push("--append-system-prompt", spec.systemPromptAppendix);
-    return { rpc: new PiRpc(launch, spec.cwd, args), directory };
+    return { rpc: new PiRpc(launch, spec.cwd, args, spec.runId), directory };
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
     throw error;

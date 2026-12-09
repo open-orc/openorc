@@ -33,6 +33,8 @@ describe("OpenOrc's own tools", () => {
     expect(toolCallPresentation("openorc.pull_request_diff", {})).toMatchObject({ verb: "Read the pull request's changes", object: "" });
     expect(toolCallPresentation("openorc.thread_read", { id: "t1" })).toMatchObject({ verb: "Read thread" });
     expect(toolCallPresentation("openorc.thread_start", { prompt: "Draw the icons", title: "Icons" })).toMatchObject({ verb: "Started thread", object: "Icons" });
+    expect(toolCallPresentation("openorc.machine_load", { command: "pnpm lint" })).toMatchObject({ verb: "Asked for room to run", object: "pnpm lint" });
+    expect(toolCallPresentation("openorc.machine_load", {})).toMatchObject({ verb: "Checked the computer's load", object: "" });
     expect(toolCallPresentation("ExitPlanMode", {})).toMatchObject({ verb: "Proposed a plan" });
   });
 });

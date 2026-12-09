@@ -17,6 +17,26 @@ interface LaunchOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   registry?: string;
+  /** The run this process is the agent of. A helper process, such as one that lists models, serves none. */
+  runId?: string;
+}
+
+/** Each run's agent process on this computer while it lives. */
+const serving = new Map<string, number>();
+
+/** The process a run's agent lives in: what it and every command it started run under. None for a run whose agent is elsewhere or gone. */
+export function agentProcess(runId: string): number | undefined {
+  return serving.get(runId);
+}
+
+function serve(runId: string | undefined, proc: ChildProcessWithoutNullStreams): ChildProcessWithoutNullStreams {
+  const pid = proc.pid;
+  if (!runId || !pid) return proc;
+  serving.set(runId, pid);
+  proc.once("close", () => {
+    if (serving.get(runId) === pid) serving.delete(runId);
+  });
+  return proc;
 }
 
 function identity(pid: number): string | null {
@@ -46,11 +66,11 @@ function remove(file: string): void {
 
 /** The provider cannot execute until its process identity is durably retained. */
 export function spawnAgentProcess(binary: string, args: string[], options: LaunchOptions): ChildProcessWithoutNullStreams {
-  const { registry, ...rest } = options;
+  const { registry, runId, ...rest } = options;
   const launch = { ...rest, env: inFolder(rest.env, rest.cwd) };
   if (!registry || process.platform === "win32") {
     const command = launchCommand(binary, args);
-    return spawn(command.file, command.args, { ...launch, ...command.options, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+    return serve(runId, spawn(command.file, command.args, { ...launch, ...command.options, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" }));
   }
   mkdirSync(registry, { recursive: true, mode: 0o700 });
   const proc = spawn("/bin/sh", ["-c", 'IFS= read -r ready <&3 || exit 125; [ "$ready" = start ] || exit 125; exec 3<&-; exec "$@"', "openorc-agent", binary, ...args], {
@@ -96,7 +116,7 @@ export function spawnAgentProcess(binary: string, args: string[], options: Launc
       }
     });
     gate.end("start\n");
-    return proc;
+    return serve(runId, proc);
   } catch (error) {
     gate.destroy();
     stopProcess(proc);

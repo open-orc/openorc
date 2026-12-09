@@ -1,0 +1,67 @@
+import type { DeviceSystem } from "./system.js";
+
+/** A process as ps tells it: what started it, its share of a core and its memory now, how long it has run, and its command line. */
+export interface RunningProcess {
+  parent: number;
+  /** Share of one core, as ps reports it: 0 to 100 and above on several cores. */
+  cpuPercent: number;
+  memoryBytes: number;
+  /** How long it has run, as ps writes it: `[[dd-]hh:]mm:ss`. */
+  elapsed: string;
+  command: string;
+}
+
+/** Every process on this computer, by pid, in one read of ps. None where ps cannot be run, as on Windows. */
+export async function runningProcesses(system: DeviceSystem): Promise<Map<number, RunningProcess>> {
+  const printed = await system.run("ps", ["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="], { timeoutMs: 5000 });
+  const running = new Map<number, RunningProcess>();
+  for (const line of printed.stdout.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    // ps writes the share with a comma where the computer's language does.
+    running.set(Number(match[1]), { parent: Number(match[2]), cpuPercent: Number(match[3]!.replace(",", ".")), memoryBytes: Number(match[4]) * 1024, elapsed: match[5]!, command: match[6]!.trim() });
+  }
+  return running;
+}
+
+/** `[[dd-]hh:]mm:ss`, as ps says how long a process has run, in seconds. */
+export function elapsedSeconds(etime: string): number {
+  const [clock = "", days] = etime.split("-").reverse();
+  const [seconds = 0, minutes = 0, hours = 0] = clock.split(":").reverse().map(Number);
+  return Number(days ?? 0) * 86_400 + hours * 3600 + minutes * 60 + seconds;
+}
+
+/** What a process costs the computer now: its share of a core, and its memory. */
+export interface ProcessCost {
+  cpuPercent: number;
+  memoryBytes: number;
+}
+
+/**
+ * What each of `roots` costs: its own share and memory with those of every process it started, as a dev server or an
+ * agent does its work in. A process under two roots counts toward the nearer one, so no cost is told twice. A root
+ * that no longer runs has no cost.
+ */
+export function costsUnder(running: Map<number, RunningProcess>, roots: Set<number>): Map<number, ProcessCost> {
+  const costs = new Map<number, ProcessCost>();
+  for (const [pid, { cpuPercent, memoryBytes }] of running) {
+    const root = rootOver(pid, running, roots);
+    if (root === null) continue;
+    const cost = costs.get(root) ?? { cpuPercent: 0, memoryBytes: 0 };
+    costs.set(root, { cpuPercent: cost.cpuPercent + cpuPercent, memoryBytes: cost.memoryBytes + memoryBytes });
+  }
+  return costs;
+}
+
+/** The root a process runs under: itself when it is one, else the nearest that started it. Null under none. */
+export function rootOver(pid: number, running: Map<number, RunningProcess>, roots: Set<number>): number | null {
+  let at = pid;
+  // No line of processes is longer than their count, so one that loops, as the kernel's does, ends.
+  for (let steps = 0; steps < running.size; steps++) {
+    if (roots.has(at)) return at;
+    const parent = running.get(at)?.parent;
+    if (parent === undefined) return null;
+    at = parent;
+  }
+  return null;
+}

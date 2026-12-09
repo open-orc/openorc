@@ -42,6 +42,7 @@ const namedTools: [RegExp, (str: (key: string) => string, input: unknown) => Too
   [/pull_request_summary$/, () => ({ icon: "WorkMessage", verb: "Wrote the review's summary", object: "", tone: "neutral" })],
   [/thread_list$/, () => ({ icon: "WorkMessage", verb: "Listed threads", object: "", tone: "neutral" })],
   [/thread_read$/, () => ({ icon: "WorkMessage", verb: "Read thread", object: "", tone: "neutral" })],
+  [/machine_load$/, (str) => ({ icon: "WorkRead", verb: str("command") ? "Asked for room to run" : "Checked the computer's load", object: firstLine(str("command")), tone: "read" })],
   [/thread_start$/, (str) => ({ icon: "WorkDelegate", verb: "Started thread", object: str("title") || firstLine(str("prompt")), tone: "task" })],
   [/^browser$/, (str) => browsed(str("action"), str("url"))],
   [/^device$/, (str) => ({ icon: "Hammer", verb: DEVICE[str("action")] ?? "Used a device", object: "", tone: "neutral" })],
@@ -109,9 +110,12 @@ export function toolCallPresentation(name: string, input: unknown): ToolPresenta
   const mcp = mcpCall(name);
   const n = mcp?.tool ?? name;
   const command = str("cmd") || str("command") || (Array.isArray(i["command"]) ? (i["command"] as string[]).join(" ") : "");
-  if (/^(shell|bash|exec|exec_command|run_command|execute)$/i.test(n) || command) return { icon: "WorkCommand", verb: "Ran", object: unwrapped(command), tone: "run" };
+  const ran = (): ToolPresentation => ({ icon: "WorkCommand", verb: "Ran", object: unwrapped(command), tone: "run" });
+  if (/^(shell|bash|exec|exec_command|run_command|execute)$/i.test(n)) return ran();
+  // A tool known by name says what it did with a command it was given; only an unknown one is taken to have run it.
   const named = namedTools.find(([pattern]) => pattern.test(n));
   if (named) return named[1](str, input);
+  if (command) return ran();
   const object = str("description") || str("query") || str("path");
   if (mcp) {
     const { label, source } = mcpNames(mcp);

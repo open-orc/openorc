@@ -34,7 +34,7 @@ When OpenOrc asks, the request waits at the top of the message box, as every app
 
 Everything else is allowed in every mode, because it changes nothing outside OpenOrc's own records:
 
-- Reading: `task_list`, `task_get`, `thread_list`, `thread_read`, `memory_search`, `task_context`, `execution_context`, the Orcling reads `orcling_recall`, `orcling_history`, `orcling_projects`, `orcling_project` and `orcling_thread_read`, browser `open`, `snapshot`, `screenshot` and `scroll`, `device` `list` and `screenshot`, and `computer` `apps`, `look` and `screenshot`.
+- Reading: `task_list`, `task_get`, `thread_list`, `thread_read`, `machine_load`, `memory_search`, `task_context`, `execution_context`, the Orcling reads `orcling_recall`, `orcling_history`, `orcling_projects`, `orcling_project` and `orcling_thread_read`, browser `open`, `snapshot`, `screenshot` and `scroll`, `device` `list` and `screenshot`, and `computer` `apps`, `look` and `screenshot`.
 - Asking you: `ask_user`.
 - Documents: `task_create` in the backlog, `orcling_task_create`, `task_update`, `plan_write`, and `visualize`, which adds a view to the conversation.
 - Pull request reviews: `pull_request_diff` and `pull_request_draft`, which read, and `pull_request_comment`, `pull_request_edit_comment`, `pull_request_delete_comment` and `pull_request_summary`, which write, change and remove the review's drafts, your own comments included, for you to post.

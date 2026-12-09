@@ -40,7 +40,7 @@ export { RunHandle, LiveInputUnavailable, type RunControls, type LiveSettings } 
 export { captureLaunchEnvironment, captureProcessEnvironment, type AgentLaunchEnvironment, type ResolvedHarnessEnvironment } from "./launch-environment.js";
 export { stopProcess, stopProcessFromCallback, waitForProcessGroup } from "./process-lifetime.js";
 export type { AgentHost, AgentHostFile } from "./agent-host.js";
-export { recoverAgentProcesses } from "./process-recovery.js";
+export { agentProcess, recoverAgentProcesses } from "./process-recovery.js";
 export { agentBinary } from "./bin.js";
 export { launchCommand, type CommandLaunch } from "./command-launch.js";
 export { isImageAttachment, partitionAttachments, withAttachedFiles } from "./attachments.js";

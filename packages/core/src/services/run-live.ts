@@ -1,3 +1,4 @@
+import { agentProcess } from "@openorc/agents";
 import { projects, tasks, threads, type Db } from "@openorc/db";
 import type { AgentEvent, Project } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
@@ -51,6 +52,14 @@ export class RunLive {
   capture(runId: string): () => boolean {
     const process = this.live.get(runId);
     return () => process !== undefined && this.live.get(runId) === process;
+  }
+
+  /** Each thread's agent process on this computer now. An agent that runs elsewhere, as in a cloud workspace, has none. */
+  threadProcesses(): { threadId: string; pid: number }[] {
+    return [...this.live.values()].flatMap(({ run }) => {
+      const pid = agentProcess(run.id);
+      return run.threadId && pid ? [{ threadId: run.threadId, pid }] : [];
+    });
   }
 
   get compactions(): ReadonlyMap<string, Promise<void>> {
