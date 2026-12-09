@@ -27,8 +27,9 @@ function messageQuery(text: string): string {
   return words.map((w) => `"${w}"*`).join(" ");
 }
 
-/** The event a search row was indexed from: its run's message at the same moment. */
-const INDEXED_EVENT = "(SELECT d.id FROM events d WHERE d.run_id = f.run_id AND d.kind = 'message.completed' AND d.ts = f.ts ORDER BY d.seq LIMIT 1)";
+/** The event a search row was indexed from: its run's message at the same moment, by its id, as another can share the moment. */
+const INDEXED_EVENT = `(SELECT d.id FROM events d LEFT JOIN artifacts da ON da.event_id = d.id AND da.kind = 'payload'
+  WHERE d.run_id = f.run_id AND d.kind = 'message.completed' AND d.ts = f.ts AND json_extract(COALESCE(da.content, d.payload), '$.messageId') = f.message_id ORDER BY d.seq LIMIT 1)`;
 
 /** Full-text search over what the user and the agents said, joined back to their threads. What a rewind took out stays indexed but isn't found. */
 export const messages = {
