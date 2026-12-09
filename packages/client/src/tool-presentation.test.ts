@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toolCallPresentation } from "./tool-presentation.js";
+import { liveVerb, toolCallPresentation } from "./tool-presentation.js";
+import { liveSectionLabel } from "./work-steps.js";
 
 const server = "openorc_0123456789abcdef0123456789abcdef";
 
@@ -35,6 +36,9 @@ describe("OpenOrc's own tools", () => {
     expect(toolCallPresentation("openorc.thread_start", { prompt: "Draw the icons", title: "Icons" })).toMatchObject({ verb: "Started thread", object: "Icons" });
     expect(toolCallPresentation("openorc.machine_load", { command: "pnpm lint" })).toMatchObject({ verb: "Asked for room to run", object: "pnpm lint" });
     expect(toolCallPresentation("openorc.machine_load", {})).toMatchObject({ verb: "Checked the computer's load", object: "" });
+    // The call is held until there is room: while it is open the thread is waiting, not done asking.
+    expect(liveVerb("Asked for room to run")).toBe("Waiting for room to run");
+    expect(liveSectionLabel("Asked for room to run")).toBe("Waiting for room to run");
     expect(toolCallPresentation("ExitPlanMode", {})).toMatchObject({ verb: "Proposed a plan" });
   });
 });

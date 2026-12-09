@@ -1,5 +1,5 @@
 import os from "node:os";
-import { costsUnder, elapsedSeconds, rootOver, runningProcesses, type RunningProcess } from "../devices/process-tree.js";
+import { costsUnder, elapsedSeconds, readsProcesses, rootOver, runningProcesses, type RunningProcess } from "../devices/process-tree.js";
 import { nodeSystem, type DeviceSystem } from "../devices/system.js";
 import { serverName } from "./thread-servers.js";
 
@@ -13,8 +13,10 @@ export interface ComputerMemory {
   state: MemoryState;
 }
 
-/** A command an agent started that weighs on the computer now, counted with every process under it. */
-export interface RunningJob {
+/** A command an agent started, counted with every process under it. */
+export interface RunningCommand {
+  /** The process the agent started it as. */
+  pid: number;
   /** The program doing the work, such as eslint or Vitest. */
   name: string;
   memoryBytes: number;
@@ -27,11 +29,13 @@ export interface RunningJob {
 export interface ThreadCost {
   memoryBytes: number;
   cpuPercent: number;
-  /** Its commands worth another thread's wait, heaviest first. */
-  jobs: RunningJob[];
+  /** Every command its agent started that still runs. */
+  commands: RunningCommand[];
+  /** Those worth another thread's wait, heaviest first. */
+  jobs: RunningCommand[];
 }
 
-/** A thread's agent process on this computer. */
+/** An agent's process on this computer, and the thread it works for. A task no thread owns is told by its run. */
 export interface ThreadProcess {
   threadId: string;
   pid: number;
@@ -39,8 +43,8 @@ export interface ThreadProcess {
 
 export interface MachineLoadReading {
   memory: ComputerMemory;
-  /** By thread id: each thread whose agent runs on this computer now. */
-  threads: Map<string, ThreadCost>;
+  /** By thread id: each thread whose agent runs on this computer now. Null where its processes cannot be read, or could not be this time. */
+  threads: Map<string, ThreadCost> | null;
 }
 
 /** With less than this share of its memory left a computer is tight, and with less than the second nearly out. */
@@ -48,8 +52,9 @@ const TIGHT_SHARE = 0.15;
 const CRITICAL_SHARE = 0.05;
 
 /** A command under both of these is not worth a wait: a shell, a tool server, a watcher at rest. */
-const JOB_MEMORY_BYTES = 256 * 1024 * 1024;
-const JOB_CPU_PERCENT = 50;
+export const JOB_MEMORY_BYTES = 256 * 1024 * 1024;
+/** Share of one core. Under it a command is at rest. */
+export const JOB_CPU_PERCENT = 50;
 const JOBS_TOLD = 6;
 
 function byShare(availableBytes: number, totalBytes: number): MemoryState {
@@ -102,10 +107,16 @@ export async function computerMemory(system: DeviceSystem, node = { totalBytes: 
 }
 
 /**
- * The commands worth a wait among those each of `agents` started itself, by agent. A command counts with every process
- * under it, and is named by the heaviest program there, since the shell an agent runs it through says nothing.
+ * A folder above a package may hold a space, as the app's own worktrees do under Application Support. A command line
+ * cut into words there names nothing, so the package's own path stands for the program whatever lies above it.
  */
-function heavyJobs(running: Map<number, RunningProcess>, agents: Set<number>): Map<number, RunningJob[]> {
+const ABOVE_PACKAGES = /(?<=^|\s)\/.*?\/(?=node_modules\/)/;
+
+/**
+ * The commands each of `agents` started itself, by agent. A command counts with every process under it, and is named
+ * by the heaviest program there, since the shell an agent runs it through says nothing.
+ */
+function startedCommands(running: Map<number, RunningProcess>, agents: Set<number>): Map<number, RunningCommand[]> {
   const started = new Set([...running].flatMap(([pid, process]) => (agents.has(process.parent) && !agents.has(pid) ? [pid] : [])));
   const costs = costsUnder(running, started);
   const heaviest = new Map<number, RunningProcess>();
@@ -113,38 +124,45 @@ function heavyJobs(running: Map<number, RunningProcess>, agents: Set<number>): M
     const root = rootOver(pid, running, started);
     if (root !== null && process.memoryBytes > (heaviest.get(root)?.memoryBytes ?? -1)) heaviest.set(root, process);
   }
-  const jobs = new Map<number, RunningJob[]>();
-  for (const [root, cost] of costs) {
-    if (cost.memoryBytes < JOB_MEMORY_BYTES && cost.cpuPercent < JOB_CPU_PERCENT) continue;
-    const command = running.get(root)!;
-    const job = { name: serverName(heaviest.get(root)!.command), memoryBytes: cost.memoryBytes, cpuPercent: cost.cpuPercent, runningSeconds: elapsedSeconds(command.elapsed) };
-    jobs.set(command.parent, [...(jobs.get(command.parent) ?? []), job]);
+  const commands = new Map<number, RunningCommand[]>();
+  for (const [pid, cost] of costs) {
+    const { parent, elapsed } = running.get(pid)!;
+    const name = serverName(heaviest.get(pid)!.command.replace(ABOVE_PACKAGES, ""));
+    commands.set(parent, [...(commands.get(parent) ?? []), { pid, name, memoryBytes: cost.memoryBytes, cpuPercent: cost.cpuPercent, runningSeconds: elapsedSeconds(elapsed) }]);
   }
-  return jobs;
+  return commands;
 }
 
+const worthAWait = (command: RunningCommand) => command.memoryBytes >= JOB_MEMORY_BYTES || command.cpuPercent >= JOB_CPU_PERCENT;
+
 /**
- * What each thread costs: its agent's process with everything under it, and its heavy commands, the heaviest first. A
- * process two threads share, as one server for several sessions is, counts once.
+ * What each thread costs: its agent's process with everything under it, and the commands it started, the heaviest
+ * first. A process two threads share, as one server for several sessions is, counts once.
  */
 export function threadCosts(running: Map<number, RunningProcess>, agents: readonly ThreadProcess[]): Map<string, ThreadCost> {
   const threadOf = new Map<number, string>();
   for (const { threadId, pid } of agents) if (running.has(pid) && !threadOf.has(pid)) threadOf.set(pid, threadId);
   const agentPids = new Set(threadOf.keys());
   const totals = costsUnder(running, agentPids);
-  const jobs = heavyJobs(running, agentPids);
+  const started = startedCommands(running, agentPids);
   const costs = new Map<string, ThreadCost>();
   for (const [pid, threadId] of threadOf) {
     const total = totals.get(pid) ?? { memoryBytes: 0, cpuPercent: 0 };
-    const cost = costs.get(threadId) ?? { memoryBytes: 0, cpuPercent: 0, jobs: [] };
-    costs.set(threadId, { memoryBytes: cost.memoryBytes + total.memoryBytes, cpuPercent: cost.cpuPercent + total.cpuPercent, jobs: [...cost.jobs, ...(jobs.get(pid) ?? [])] });
+    const cost = costs.get(threadId) ?? { memoryBytes: 0, cpuPercent: 0, commands: [], jobs: [] };
+    costs.set(threadId, { ...cost, memoryBytes: cost.memoryBytes + total.memoryBytes, cpuPercent: cost.cpuPercent + total.cpuPercent, commands: [...cost.commands, ...(started.get(pid) ?? [])] });
   }
-  for (const cost of costs.values()) cost.jobs = cost.jobs.sort((a, b) => b.memoryBytes - a.memoryBytes).slice(0, JOBS_TOLD);
+  for (const cost of costs.values()) {
+    cost.commands.sort((a, b) => b.memoryBytes - a.memoryBytes);
+    cost.jobs = cost.commands.filter(worthAWait).slice(0, JOBS_TOLD);
+  }
   return costs;
 }
 
-/** One read of the computer: its memory, and what each of `agents` holds with the commands it started. */
+/**
+ * One read of the computer: its memory, and what each of `agents` holds with the commands it started. Where processes
+ * cannot be read, or the read fails, no thread's cost is told: none at all would pass for a computer at rest.
+ */
 export async function readMachineLoad(agents: readonly ThreadProcess[], system: DeviceSystem = nodeSystem): Promise<MachineLoadReading> {
-  const [memory, running] = await Promise.all([computerMemory(system), runningProcesses(system)]);
-  return { memory, threads: threadCosts(running, agents) };
+  const [memory, running] = await Promise.all([computerMemory(system), readsProcesses(system) ? runningProcesses(system).catch(() => null) : null]);
+  return { memory, threads: running && threadCosts(running, agents) };
 }

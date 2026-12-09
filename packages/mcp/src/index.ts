@@ -89,8 +89,8 @@ export interface McpHost {
   tasks: TaskTools;
   threads: ThreadTools;
   /** What the computer has left and what each thread's agent holds, for an agent about to start a heavy job. */
-  /** With the command the agent is about to start, it answers when there is room for it. */
-  machineLoad?(runId: string, command?: string): Promise<MachineLoad>;
+  /** With the command the agent is about to start, it answers when there is room for it, unless the call is given up first. */
+  machineLoad?(runId: string, command?: string, left?: AbortSignal): Promise<MachineLoad>;
   /** Execution choices scoped to the authenticated, active Slack run. */
   execution?: ExecutionTools;
   pullReview?: PullReviewTools;
@@ -501,11 +501,11 @@ function buildServer(host: McpHost, runId: string, scopes: readonly OnlineTaskSc
       {
         description:
           "Ask before you start a heavy job (a full test suite, lint, a type check or a build): pass the command, and it answers when this computer has room for it, holding your call for up to 45 seconds while other threads' jobs finish. start: true means go now. start: false means there is no room yet: call it again, or ask the thread that holds the memory with thread_send. Without a command it only tells how much memory is left and what each thread's agent and the commands it started hold right now.",
-        inputSchema: { command: z.string().min(1).max(4000).optional().describe("The heavy command you are about to start, as you will run it") },
+        inputSchema: { command: z.string().trim().min(1).max(4000).optional().describe("The heavy command you are about to start, as you will run it") },
         // Asked before every heavy job: found through tool search it would cost a model request more each time.
         _meta: { "anthropic/alwaysLoad": true },
       },
-      async ({ command }) => ({ content: [{ type: "text", text: JSON.stringify(await host.machineLoad!(runId, command)) }] }),
+      async ({ command }, extra) => ({ content: [{ type: "text", text: JSON.stringify(await host.machineLoad!(runId, command, extra.signal)) }] }),
     );
 
   return mcp;

@@ -173,6 +173,7 @@ export function liveVerb(verb: string): string {
     Fetched: "Fetching",
     Delegated: "Delegating",
     "Sent message": "Sending message",
+    "Asked for room to run": "Waiting for room to run",
   };
   return live[verb] ?? verb;
 }

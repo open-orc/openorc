@@ -66,7 +66,7 @@ export function startCoreMcp(core: CoreServices, own: CoreOwn): Promise<OpenOrcM
       switch: (runId, input) => (input.orclingId ? core.slack.switchToOrcling(runId, input.orclingId, input.instructions) : core.slack.switchExecution(runId, input)),
     },
     ...threadsHost,
-    ...createMachineLoadHost({ db: core.db, runService: core.runs, threadService: core.threads, assertRunAvailable }),
+    ...createMachineLoadHost({ db: core.db, runService: core.runs, threadService: core.threads, assertRunAvailable, projectFor }),
     ...createOrclingHost({
       db: core.db,
       orclings: core.orclings,

@@ -21,7 +21,7 @@ const PROCESSES = [
   "",
 ].join("\n");
 
-function system(platform: NodeJS.Platform, answers: Record<string, { code?: number; stdout: string }>): DeviceSystem {
+function system(platform: NodeJS.Platform, answers: Record<string, { code?: number; stdout: string; timedOut?: boolean }>): DeviceSystem {
   const run: DeviceSystem["run"] = async (command) => {
     const answer = answers[command];
     return answer ? { code: 0, stderr: "", timedOut: false, ...answer } : { code: null, stdout: "", stderr: "", timedOut: false };
@@ -47,7 +47,7 @@ const pages = (spare: number) => ({
   ].join("\n"),
 });
 /** A Mac at pressure `level` (1 normal, 2 warning, 4 critical) with `spare` GB to hand out. */
-const mac = (level: number, spare: number, more: Record<string, { stdout: string }> = {}) => system("darwin", { sysctl: { stdout: `${level}\n` }, vm_stat: pages(spare), ...more });
+const mac = (level: number, spare: number, more: Parameters<typeof system>[1] = {}) => system("darwin", { sysctl: { stdout: `${level}\n` }, vm_stat: pages(spare), ...more });
 
 describe("computerMemory", () => {
   it("takes macOS's own word for how pressed it is, and counts what it can hand out without compressing", async () => {
@@ -79,18 +79,37 @@ const agents = [
 describe("readMachineLoad", () => {
   it("counts a thread's agent with everything it started, and names its heavy command by the program doing the work", async () => {
     const { threads: costs } = await readMachineLoad(agents, mac(1, 6, { ps: { stdout: PROCESSES } }));
+    if (!costs) throw new Error("The processes were not read.");
     expect([...costs.keys()]).toEqual(["a", "b"]);
     const lint = (kb(8) + kb(0.1) + 3072) * 1024;
+    const eslint = { pid: 110, name: "eslint", memoryBytes: lint, cpuPercent: 99.5, runningSeconds: 80 };
     expect(costs.get("a")).toEqual({
       memoryBytes: lint + (kb(0.2) + kb(0.05)) * 1024,
       cpuPercent: 101.5,
-      jobs: [{ name: "eslint", memoryBytes: lint, cpuPercent: 99.5, runningSeconds: 80 }],
+      // Its tool server is a command it started too, though not one worth another thread's wait.
+      commands: [eslint, { pid: 120, name: "codegraph.js", memoryBytes: kb(0.05) * 1024, cpuPercent: 0, runningSeconds: 2400 }],
+      jobs: [eslint],
     });
-    expect(costs.get("b")).toEqual({ memoryBytes: kb(0.3) * 1024, cpuPercent: 0, jobs: [] });
+    expect(costs.get("b")).toEqual({ memoryBytes: kb(0.3) * 1024, cpuPercent: 0, commands: [], jobs: [] });
   });
 
-  it("tells no thread's cost where processes cannot be read", async () => {
-    expect((await readMachineLoad(agents, system("win32", {}))).threads.size).toBe(0);
+  it("names a program by its package where a folder above it has a space in its name, as the app's own worktrees do", async () => {
+    const worktree = "/Users/me/Library/Application Support/OpenOrc/worktrees/studio/fix-nav";
+    const processes = [
+      `  100     1   2.0 ${kb(0.2)}    40:00 /bin/claude -p`,
+      `  110   100   0.0 3072    00:20 /bin/zsh -c eval 'pnpm typecheck'`,
+      `  111   110  99.0 ${kb(1.5)}    00:19 node ${worktree}/node_modules/typescript/bin/tsc -p ${worktree}/tsconfig.json --noEmit`,
+      "",
+    ].join("\n");
+    const { threads: costs } = await readMachineLoad(agents, mac(1, 6, { ps: { stdout: processes } }));
+    expect(costs?.get("a")?.jobs.map((job) => job.name)).toEqual(["tsc"]);
+  });
+
+  it("tells no thread's cost where processes cannot be read, or could not be this time", async () => {
+    expect((await readMachineLoad(agents, system("win32", {}))).threads).toBeNull();
+    expect((await readMachineLoad(agents, mac(1, 6, { ps: { code: 1, stdout: "" } }))).threads).toBeNull();
+    // Cut off by its time limit, the list is not the whole computer: half of it is not taken for all of it.
+    expect((await readMachineLoad(agents, mac(1, 6, { ps: { stdout: PROCESSES, timedOut: true } }))).threads).toBeNull();
   });
 });
 
@@ -108,14 +127,15 @@ describe("the machine_load tool", () => {
       { threadId: beside.id, pid: 100 },
       { threadId: elsewhere.id, pid: 900 },
     ];
-    const reading: typeof readMachineLoad = (processes) => readMachineLoad(processes, mac(2, 6, { ps: { stdout: PROCESSES } }));
+    const pressed = mac(2, 6, { ps: { stdout: PROCESSES } });
     const host = createMachineLoadHost({
       db,
-      runService: { threadProcesses: () => live },
+      runService: { threadProcesses: () => live, atWork: () => true },
       threadService: { sourceThreadFor: () => mine },
       assertRunAvailable: () => undefined,
+      projectFor: () => studio.id,
       cores: 4,
-      read: reading,
+      system: pressed,
     });
 
     expect(await host.machineLoad!("run")).toEqual({
@@ -131,12 +151,69 @@ describe("the machine_load tool", () => {
     const clock = { now: () => (time += 5_000), sleep: async () => undefined };
     const asking = createMachineLoadHost({
       db,
-      runService: { threadProcesses: () => live },
+      runService: { threadProcesses: () => live, atWork: () => true },
       threadService: { sourceThreadFor: () => mine },
       assertRunAvailable: () => undefined,
-      read: reading,
+      projectFor: () => studio.id,
+      system: pressed,
       clock,
     });
     expect(await asking.machineLoad!("run", "pnpm test")).toMatchObject({ start: false, waited: expect.stringMatching(/^\d+s$/), memory: { state: "tight" } });
+  });
+
+  it("answers a command with whether its job may start and how long the question waited, and lets a call that is given up go", async () => {
+    const db = Db.memory();
+    const studio = projects.insert(db, { name: "studio", rootPath: "/work/studio", gitRemote: null, defaultBranch: "main", settings: {} });
+    const mine = threads.insert(db, { projectId: studio.id, title: "Fix the nav", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+    const beside = threads.insert(db, { projectId: studio.id, title: "Lint cleanup", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+    let working = true;
+    const host = (asker: typeof mine) =>
+      createMachineLoadHost({
+        db,
+        runService: {
+          threadProcesses: () => [
+            { threadId: mine.id, pid: 200 },
+            { threadId: beside.id, pid: 100 },
+          ],
+          atWork: () => working,
+        },
+        threadService: { sourceThreadFor: () => asker },
+        assertRunAvailable: () => undefined,
+        projectFor: () => studio.id,
+        system: mac(2, 6, { ps: { stdout: PROCESSES } }),
+      });
+    // The thread that lints has nothing beside it: its next job starts at once. The other waits for the lint.
+    expect(await host(beside).machineLoad!("run", "pnpm test")).toMatchObject({ start: true, waited: "0s", threads: [{ current: true }, { current: false }] });
+    const closed = new AbortController();
+    const held = host(mine).machineLoad!("run", "pnpm test", closed.signal);
+    closed.abort();
+    await expect(held).rejects.toThrow("The call was given up before there was room.");
+    // Stopped by its person, its agent is no longer at work under the call, though the call itself stays open.
+    working = false;
+    await expect(host(mine).machineLoad!("run", "pnpm test")).rejects.toThrow("The call was given up before there was room.");
+  });
+
+  it("counts the agent of a task no thread owns, and has it ask under its run", async () => {
+    const db = Db.memory();
+    const studio = projects.insert(db, { name: "studio", rootPath: "/work/studio", gitRemote: null, defaultBranch: "main", settings: {} });
+    const mine = threads.insert(db, { projectId: studio.id, title: "Fix the nav", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
+    const live = [
+      { threadId: mine.id, pid: 200 },
+      { threadId: "task-run", pid: 100 },
+    ];
+    const host = (source: typeof mine | null) =>
+      createMachineLoadHost({
+        db,
+        runService: { threadProcesses: () => live, atWork: () => true },
+        threadService: { sourceThreadFor: () => source },
+        assertRunAvailable: () => undefined,
+        projectFor: () => studio.id,
+        cores: 4,
+        system: mac(1, 6, { ps: { stdout: PROCESSES } }),
+      });
+    // The thread is told of the task's lint as it is of a thread's it cannot message.
+    expect(await host(mine).machineLoad!("run")).toMatchObject({ otherThreads: { count: 1, memoryGb: 8.4, jobs: [{ name: "eslint", memoryGb: 8.1 }] } });
+    // The task's own lint is its own to weigh: asked from its run, the next job has nothing beside it.
+    expect(await host(null).machineLoad!("task-run", "pnpm test")).toMatchObject({ start: true, waited: "0s" });
   });
 });

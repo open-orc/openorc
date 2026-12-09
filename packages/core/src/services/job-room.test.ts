@@ -1,23 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { JobRoom, jobCommand, type RoomAnswer, type RoomClock } from "./job-room.js";
-import type { MachineLoadReading, MemoryState } from "./machine-load.js";
+import type { MachineLoadReading, MemoryState, RunningCommand, ThreadCost } from "./machine-load.js";
 
 const GB = 1024 ** 3;
 
-/** A 36 GB computer, whose threads' heavy jobs may hold 12 GB together, and the jobs its threads run right now. */
+interface Running {
+  threadId: string;
+  gb: number;
+  startedAt: number;
+  /** Share of one core: a job at work holds one, a server at rest next to none. */
+  cpu: number;
+}
+
+/** A 36 GB computer, whose threads' heavy jobs may hold 12 GB together, and the commands its threads run right now. */
 function computer(sizes = new Map<string, number>()) {
-  const world = { time: 0, state: "normal" as MemoryState, jobs: new Map<string, { gb: number; seconds: number }>() };
+  const world = { time: 0, state: "normal" as MemoryState, readable: true, commands: new Map<number, Running>() };
   const sleepers: { until: number; wake(): void }[] = [];
   const clock: RoomClock = { now: () => world.time, sleep: (ms) => new Promise((wake) => sleepers.push({ until: world.time + ms, wake })) };
-  const read = async (): Promise<MachineLoadReading> => ({
-    memory: { totalBytes: 36 * GB, availableBytes: 8 * GB, state: world.state },
-    threads: new Map(
-      [...world.jobs].map(([threadId, job]) => [
-        threadId,
-        { memoryBytes: job.gb * GB, cpuPercent: 100, jobs: [{ name: "job", memoryBytes: job.gb * GB, cpuPercent: 100, runningSeconds: job.seconds }] },
-      ]),
-    ),
-  });
+  const costs = (): Map<string, ThreadCost> => {
+    const threads = new Map<string, ThreadCost>();
+    for (const [pid, { threadId, gb, startedAt, cpu }] of world.commands) {
+      const cost = threads.get(threadId) ?? { memoryBytes: 0, cpuPercent: 0, commands: [], jobs: [] };
+      const command: RunningCommand = { pid, name: "job", memoryBytes: gb * GB, cpuPercent: cpu, runningSeconds: Math.floor((world.time - startedAt) / 1000) };
+      cost.commands.push(command);
+      if (gb >= 0.25 || cpu >= 50) cost.jobs.push(command);
+      threads.set(threadId, { ...cost, memoryBytes: cost.memoryBytes + command.memoryBytes, cpuPercent: cost.cpuPercent + cpu });
+    }
+    return threads;
+  };
+  const read = async (): Promise<MachineLoadReading> => ({ memory: { totalBytes: 36 * GB, availableBytes: 8 * GB, state: world.state }, threads: world.readable ? costs() : null });
   /** Lets `ms` pass in steps of half a second, waking whoever is due. */
   const pass = async (ms: number) => {
     for (let step = 0; step < ms / 500; step++) {
@@ -26,7 +37,35 @@ function computer(sizes = new Map<string, number>()) {
       await new Promise((settled) => setImmediate(settled));
     }
   };
-  return { world, pass, room: new JobRoom(read, sizes, clock) };
+  let pids = 100;
+  /** A thread's agent starts a command, now or `ago` seconds back. */
+  const run = (threadId: string, gb: number, { ago = 0, cpu = 100 } = {}) => {
+    world.commands.set(++pids, { threadId, gb, startedAt: world.time - ago * 1000, cpu });
+    return pids;
+  };
+  const room = new JobRoom(read, sizes, clock);
+  /** A thread is told to start, and a moment later starts its job at `gb`. */
+  const start = async (threadId: string, command: string, gb: number) => {
+    expect(await room.ask(thread(threadId), command)).toMatchObject({ start: true });
+    await pass(1_500);
+    return run(threadId, gb);
+  };
+  /** An agent that asks again four seconds after each "no room yet", as the tool tells it to. */
+  const keepAsking = (threadId: string, command: string) => {
+    const asking = { startedAt: null as number | null, refused: 0 };
+    const ask = (): void =>
+      void room.ask(thread(threadId), command).then(async (answer) => {
+        if (answer.start) asking.startedAt = world.time;
+        else {
+          asking.refused += 1;
+          await clock.sleep(4_000);
+          ask();
+        }
+      });
+    ask();
+    return asking;
+  };
+  return { world, pass, run, start, keepAsking, room, end: (pid: number) => world.commands.delete(pid) };
 }
 
 const thread = (id: string, projectId = "studio") => ({ id, projectId });
@@ -43,6 +82,14 @@ describe("jobCommand", () => {
     expect(jobCommand("export PATH=/opt/node/bin:$PATH && NODE_OPTIONS=--max-old-space-size=8192 pnpm lint")).toBe("pnpm lint");
     expect(jobCommand("cd apps/desktop && npx vitest run   --maxWorkers=3 2>&1 | tail -20")).toBe("npx vitest run --maxWorkers=3");
     expect(jobCommand("pnpm typecheck > /tmp/out.txt")).toBe("pnpm typecheck");
+    expect(jobCommand('NODE_OPTIONS="--max-old-space-size=8192 --trace-gc" pnpm lint')).toBe("pnpm lint");
+    expect(jobCommand("(cd apps/desktop && pnpm test)")).toBe("pnpm test");
+  });
+
+  it("keeps every step that does work, so a chain is one job and a word printed after it is none", () => {
+    expect(jobCommand("pnpm typecheck && pnpm lint && pnpm test")).toBe("pnpm typecheck && pnpm lint && pnpm test");
+    expect(jobCommand('pnpm lint; echo "exit $?"')).toBe("pnpm lint");
+    expect(jobCommand("echo done")).toBe("echo done");
   });
 });
 
@@ -62,52 +109,130 @@ describe("JobRoom", () => {
   });
 
   it("runs a job nobody has measured one at a time, and the rest of its kind together once it is", async () => {
-    const { world, pass, room } = computer();
+    const { pass, run, end, room } = computer();
     const answers = ["a", "b", "c"].map((id) => watch(room.ask(thread(id), "pnpm typecheck")));
-    await pass(500);
+    await pass(1_500);
     expect(answers.map((seen) => seen.answer?.start)).toEqual([true, undefined, undefined]);
-    world.jobs.set("a", { gb: 3, seconds: 5 });
+    const job = run("a", 3);
     await pass(3_000);
     expect(answers.map((seen) => seen.answer?.start)).toEqual([true, undefined, undefined]);
-    world.jobs.delete("a");
-    await pass(9_000);
+    end(job);
+    await pass(3_000);
     expect(answers.map((seen) => seen.answer?.start)).toEqual([true, true, true]);
   });
 
-  it("keeps the room of a job that is out of sight for a moment, between two of its steps", async () => {
-    const { world, pass, room } = computer(new Map([["studio pnpm lint", 8 * GB]]));
-    await room.ask(thread("a"), "pnpm lint");
-    world.jobs.set("a", { gb: 1, seconds: 2 });
-    await pass(4_000);
-    world.jobs.delete("a");
+  it("follows a job by the command its thread started, so a light moment between two of its steps does not end its turn", async () => {
+    const { world, pass, start, end, room } = computer(new Map([["studio pnpm lint", 8 * GB]]));
+    const lint = await start("a", "pnpm lint", 1);
+    await pass(3_000);
+    world.commands.get(lint)!.gb = 0.1;
     const waiting = watch(room.ask(thread("b"), "pnpm lint"));
-    await pass(2_000);
+    await pass(8_000);
     // The room is still a's: lint is remembered at 8 GB, and a second one would pass the 12 GB.
     expect(waiting.answer).toBeNull();
-    world.jobs.set("a", { gb: 8, seconds: 8 });
+    world.commands.get(lint)!.gb = 8;
     await pass(10_000);
     expect(waiting.answer).toBeNull();
-    world.jobs.delete("a");
-    await pass(9_000);
+    end(lint);
+    await pass(3_000);
     expect(waiting.answer).toMatchObject({ start: true });
   });
 
-  it("stops taking turns for a job whose first run never showed, too short or too light to measure", async () => {
-    const { pass, room } = computer();
+  it("leaves what a thread already ran out of its turn, so a server beside the job does not keep the job's room", async () => {
+    const sizes = new Map([["studio pnpm lint", 8 * GB]]);
+    const { pass, run, start, end, room } = computer(sizes);
+    run("a", 0.3, { ago: 30, cpu: 2 });
+    const lint = await start("a", "pnpm lint", 8);
+    const waiting = watch(room.ask(thread("b"), "pnpm lint"));
+    await pass(6_000);
+    expect(waiting.answer).toBeNull();
+    end(lint);
+    await pass(3_000);
+    // a's server still runs; its lint has ended, and the size kept is the lint's alone.
+    expect(waiting.answer).toMatchObject({ start: true });
+    expect(sizes.get("studio pnpm lint")! / GB).toBeCloseTo(8);
+  });
+
+  it("remembers each job of a thread that asks for its next one right after", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, start, end } = computer(sizes);
+    const typecheck = await start("a", "pnpm typecheck", 7.6);
+    await pass(3_000);
+    end(typecheck);
+    await pass(2_000);
+    const lint = await start("a", "pnpm lint", 8.4);
+    await pass(3_000);
+    end(lint);
+    await pass(2_000);
+    await start("a", "pnpm test", 2);
+    expect([...sizes].map(([job, bytes]) => [job, Math.round((bytes / GB) * 10) / 10])).toEqual([
+      ["studio pnpm typecheck", 7.6],
+      ["studio pnpm lint", 8.4],
+    ]);
+  });
+
+  it("makes two jobs of one thread wait for each other, as its subagents' jobs do", async () => {
+    const { pass, run, room } = computer(new Map([["studio pnpm lint", 8.4 * GB]]));
+    const answers = [watch(room.ask(thread("a"), "pnpm lint"))];
+    await pass(1_500);
+    run("a", 8.4);
+    await pass(1_500);
+    answers.push(watch(room.ask(thread("a"), "pnpm lint")));
+    await pass(3_000);
+    answers.push(watch(room.ask(thread("a"), "pnpm lint")));
+    await pass(3_000);
+    expect(answers.map((seen) => seen.answer?.start)).toEqual([true, undefined, undefined]);
+  });
+
+  it("remembers a job that stays light as light, so the next of its kind do not take turns", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
     await room.ask(thread("a"), "pnpm test");
     const second = watch(room.ask(thread("b"), "pnpm test"));
-    await pass(19_000);
+    await pass(2_000);
+    const test = run("a", 0.05);
+    await pass(2_000);
+    end(test);
+    await pass(15_000);
     expect(second.answer).toBeNull();
     await pass(3_000);
     expect(second.answer).toMatchObject({ start: true });
-    // b's job shows as little as a's did, and c does not wait for it.
+    expect(sizes.get("studio pnpm test")! / GB).toBeCloseTo(0.05);
     expect(await room.ask(thread("c"), "pnpm test")).toMatchObject({ start: true, waitedMs: 0 });
   });
 
-  it("gives the room on as a job ends, and tells a thread that waited a whole hold that there is none yet", async () => {
-    const { world, pass, room } = computer();
+  it("frees the room of a thread that never started its job, without taking the job for a light one", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, room } = computer(sizes);
+    for (const command of ["pnpm test", "pnpm lint", "pnpm typecheck"]) await room.ask(thread(command), command);
+    const waiting = watch(room.ask(thread("d"), "pnpm build"));
+    await pass(19_000);
+    expect(waiting.answer).toBeNull();
+    await pass(4_000);
+    expect(waiting.answer).toMatchObject({ start: true });
+    expect(sizes.size).toBe(0);
+    // Lint is still unmeasured: the next two to ask for it take turns.
+    const lints = ["e", "f"].map((id) => watch(room.ask(thread(id), "pnpm lint")));
+    await pass(1_000);
+    expect(lints.map((seen) => seen.answer?.start)).toEqual([true, undefined]);
+  });
+
+  it("gives a job started late the time to show its weight", async () => {
+    const { world, pass, run, room } = computer();
     await room.ask(thread("a"), "pnpm lint");
-    world.jobs.set("a", { gb: 10, seconds: 5 });
+    const waiting = watch(room.ask(thread("b"), "pnpm lint"));
+    await pass(18_000);
+    const lint = run("a", 0.1);
+    await pass(6_000);
+    world.commands.get(lint)!.gb = 8;
+    await pass(20_000);
+    // Past the 20 s a thread has to start in, a's lint is its job all the same, and b waits for it.
+    expect(waiting.answer).toBeNull();
+  });
+
+  it("gives the room on as a job ends, and tells a thread that waited a whole hold that there is none yet", async () => {
+    const { pass, start, end, room } = computer();
+    const lint = await start("a", "pnpm lint", 10);
     const waiting = watch(room.ask(thread("b"), "pnpm test"));
     await pass(44_000);
     expect(waiting.answer).toBeNull();
@@ -118,22 +243,20 @@ describe("JobRoom", () => {
     const again = watch(room.ask(thread("b"), "pnpm test"));
     await pass(3_000);
     expect(again.answer).toBeNull();
-    world.jobs.delete("a");
+    end(lint);
     await pass(3_000);
     expect(again.answer).toMatchObject({ start: true });
   });
 
   it("counts a command at what its job held the last time it ran", async () => {
-    const { world, pass, room } = computer();
-    await room.ask(thread("a"), "pnpm lint");
-    world.jobs.set("a", { gb: 8, seconds: 5 });
-    await pass(6_000);
-    world.jobs.delete("a");
-    await pass(9_000);
+    const { pass, start, end, room } = computer();
+    const first = await start("a", "pnpm lint", 8);
+    await pass(3_000);
+    end(first);
+    await pass(3_000);
 
     // Lint is now known to hold 8 GB: one runs, a second would pass the 12 GB, a 4 GB job of another command fits.
-    await room.ask(thread("b"), "pnpm lint");
-    world.jobs.set("b", { gb: 8, seconds: 5 });
+    await start("b", "pnpm lint", 8);
     const [lint, other] = [watch(room.ask(thread("c"), "NODE_OPTIONS=--max-old-space-size=8192 pnpm lint")), watch(room.ask(thread("d"), "pnpm typecheck"))];
     await pass(3_000);
     expect(lint.answer).toBeNull();
@@ -142,49 +265,84 @@ describe("JobRoom", () => {
 
   it("remembers a job's size for its own project, and lowers it a step at a time when a run comes out smaller", async () => {
     const sizes = new Map([["studio pnpm lint", 10 * GB]]);
-    const { world, pass, room } = computer(sizes);
+    const { pass, run, end, room } = computer(sizes);
     // Kept from an earlier start: this project's lint is known to hold 10 GB, another project's is not known at all.
-    world.jobs.set("a", { gb: 3, seconds: 5 });
+    const other = run("a", 3, { ago: 5 });
     const [known, elsewhere] = [watch(room.ask(thread("b"), "pnpm lint")), watch(room.ask(thread("c", "website"), "pnpm lint"))];
-    await pass(3_000);
+    await pass(1_500);
     expect(known.answer).toBeNull();
     expect(elsewhere.answer).toMatchObject({ start: true });
 
     // Its own run ends at 2 GB, cut short or truly lighter: the size goes down to 8 GB, not to 2.
-    world.jobs.delete("a");
-    world.jobs.set("c", { gb: 1, seconds: 5 });
+    end(other);
+    const theirs = run("c", 1);
     await pass(3_000);
-    world.jobs.delete("c");
-    await pass(9_000);
+    end(theirs);
+    await pass(3_000);
     expect(known.answer).toMatchObject({ start: true });
-    world.jobs.set("b", { gb: 2, seconds: 5 });
-    await pass(6_000);
-    world.jobs.delete("b");
-    await pass(9_000);
+    const mine = run("b", 2);
+    await pass(3_000);
+    end(mine);
+    await pass(3_000);
     expect(sizes.get("studio pnpm lint")! / GB).toBeCloseTo(8);
     expect(sizes.get("website pnpm lint")! / GB).toBeCloseTo(1);
   });
 
-  it("serves the thread that asked first, also after its hold ran out", async () => {
-    const { world, pass, room } = computer();
-    await room.ask(thread("a"), "pnpm lint");
-    world.jobs.set("a", { gb: 10, seconds: 5 });
-    const first = watch(room.ask(thread("b"), "pnpm typecheck"));
-    await pass(46_000);
-    expect(first.answer).toMatchObject({ start: false });
-    const second = watch(room.ask(thread("c"), "pnpm test"));
-    await pass(1_000);
-    const firstAgain = watch(room.ask(thread("b"), "pnpm typecheck"));
-    world.jobs.set("a", { gb: 6, seconds: 60 });
+  it("serves the thread that asked first, also when it has been asking for longer than a place is kept", async () => {
+    const { world, pass, start, keepAsking } = computer();
+    const lint = await start("a", "pnpm lint", 10);
+    const first = keepAsking("b", "pnpm typecheck");
+    await pass(30_000);
+    const second = keepAsking("c", "pnpm test");
+    await pass(120_000);
+    expect([first.refused, second.refused]).toEqual([3, 2]);
+    // 6 GB held: one more unmeasured job fits the 12 GB, and it goes to the thread that asked first.
+    world.commands.get(lint)!.gb = 6;
     await pass(3_000);
-    // 6 GB held: one more unseen job fits the 12 GB, and it goes to the thread that asked first.
-    expect(firstAgain.answer).toMatchObject({ start: true });
-    expect(second.answer).toBeNull();
+    expect(first.startedAt).not.toBeNull();
+    expect(second.startedAt).toBeNull();
   });
 
-  it("halves the jobs' share on a pressed computer, and does not wait out a command that has run for long", async () => {
-    const { world, pass, room } = computer();
-    world.jobs.set("a", { gb: 5, seconds: 60 });
+  it("does not let a job already told to wait be passed by smaller ones for as long as they keep coming", async () => {
+    const sizes = new Map([
+      ["studio pnpm build", 10 * GB],
+      ["studio pnpm test", 3.5 * GB],
+    ]);
+    const { pass, start, end, keepAsking, room } = computer(sizes);
+    const tests = [await start("a", "pnpm test", 3.5)];
+    const build = keepAsking("big", "pnpm build");
+    await pass(28_000);
+    // Until the build has waited a whole hold, a job that fits beside what runs still starts.
+    tests.push(await start("c", "pnpm test", 3.5));
+    await pass(20_000);
+    expect(build.refused).toBe(1);
+    const behind = watch(room.ask(thread("d"), "pnpm test"));
+    await pass(3_000);
+    expect(behind.answer).toBeNull();
+    for (const test of tests) end(test);
+    await pass(3_000);
+    expect(build.startedAt).not.toBeNull();
+    expect(behind.answer).toBeNull();
+  });
+
+  it("takes a thread that leaves while it waits out of the line", async () => {
+    const { pass, start, end, room } = computer(new Map([["studio pnpm lint", 8 * GB]]));
+    const lint = await start("a", "pnpm lint", 8);
+    let stopped = false;
+    const gone = room.ask(thread("b"), "pnpm lint", () => !stopped).catch((reason: Error) => reason.message);
+    const behind = watch(room.ask(thread("c"), "pnpm lint"));
+    await pass(3_000);
+    stopped = true;
+    end(lint);
+    await pass(3_000);
+    expect(await gone).toBe("The call was given up before there was room.");
+    // The room goes straight to c: nothing is kept for a thread that is no longer there.
+    expect(behind.answer).toMatchObject({ start: true });
+  });
+
+  it("halves the jobs' share on a pressed computer, and does not wait out a command nobody asked for that has run for long", async () => {
+    const { world, pass, run, room } = computer();
+    const other = run("a", 5, { ago: 60 });
     world.state = "tight";
     const pressed = watch(room.ask(thread("b"), "pnpm test"));
     await pass(3_000);
@@ -193,17 +351,44 @@ describe("JobRoom", () => {
     await pass(3_000);
     expect(pressed.answer).toMatchObject({ start: true });
 
-    world.jobs.set("a", { gb: 11, seconds: 3600 });
+    world.commands.set(other, { threadId: "a", gb: 11, startedAt: world.time - 3_600_000, cpu: 100 });
     expect(await room.ask(thread("c"), "pnpm build")).toMatchObject({ start: true });
   });
 
-  it("frees the room of a thread that was told to start and never showed a job", async () => {
-    const { pass, room } = computer();
-    for (const command of ["pnpm test", "pnpm lint", "pnpm typecheck"]) await room.ask(thread(command), command);
-    const waiting = watch(room.ask(thread("d"), "pnpm build"));
-    await pass(19_000);
+  it("keeps counting a job that was asked for past ten minutes while it works, and lets it go once it rests as a server does", async () => {
+    const sizes = new Map([["studio pnpm e2e", 8 * GB]]);
+    const { world, pass, start, room } = computer(sizes);
+    const e2e = await start("a", "pnpm e2e", 8);
+    await pass(601_000);
+    const waiting = watch(room.ask(thread("b"), "pnpm e2e"));
+    await pass(3_000);
     expect(waiting.answer).toBeNull();
-    await pass(4_000);
+    world.commands.get(e2e)!.cpu = 3;
+    await pass(3_000);
     expect(waiting.answer).toMatchObject({ start: true });
+  });
+
+  it("gives no room and ends no turn on a read that could not see the processes", async () => {
+    const { world, pass, start, end, room } = computer(new Map([["studio pnpm lint", 8 * GB]]));
+    const lint = await start("a", "pnpm lint", 8);
+    const waiting = watch(room.ask(thread("b"), "pnpm lint"));
+    await pass(3_000);
+    world.readable = false;
+    await pass(10_000);
+    expect(waiting.answer).toBeNull();
+    world.readable = true;
+    await pass(3_000);
+    // a's lint ran through the failed reads, and its turn with it.
+    expect(waiting.answer).toBeNull();
+    end(lint);
+    await pass(3_000);
+    expect(waiting.answer).toMatchObject({ start: true });
+  });
+
+  it("starts every job at once where the processes were never read, as on Windows: there is nothing to take turns on", async () => {
+    const { world, room } = computer();
+    world.readable = false;
+    const answers = await Promise.all(["a", "b", "c", "d"].map((id) => room.ask(thread(id), "pnpm lint")));
+    expect(answers.map((answer) => [answer.start, answer.waitedMs])).toEqual(Array(4).fill([true, 0]));
   });
 });
