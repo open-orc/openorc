@@ -184,7 +184,7 @@ export class ThreadAgentTools {
 
   /** What the previous agent and the user said, clipped, for an agent that joins the thread cold. */
   handoffBrief(thread: Thread, own: Run[]): string {
-    return briefOf(thread, this.shownConversation(thread, own));
+    return briefOf(thread, this.shownConversation(thread, [...forkedRuns(this.db, thread), ...own]));
   }
 
   private shownConversation(thread: Thread, own: Run[]): ThreadMessage[] {
