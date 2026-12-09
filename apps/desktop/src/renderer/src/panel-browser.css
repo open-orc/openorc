@@ -185,3 +185,145 @@
     display: inline-flex;
   }
 }
+
+/* The panel stacks its groups from top to bottom: each its own strip of tabs and the page its tab shows, sharing the
+   panel's height in the shares the seams between them set. The top group's strip is the chrome line's. */
+.panel-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.panel-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 140px;
+}
+.panel-group:only-child {
+  min-height: 0;
+}
+/* A lower group's strip: the chrome line's tabs and plus, standing between a line at its top and one at its foot. */
+.panel-group-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--height-chrome);
+  min-width: 0;
+  padding: 0 10px;
+  flex-shrink: 0;
+  box-shadow:
+    inset 0 var(--seam) 0 var(--line),
+    inset 0 calc(-1 * var(--seam)) 0 var(--line);
+}
+/* The seam between two groups takes no height: its hit area straddles the line, and its grip shows near the pointer. */
+.panel-group-divider {
+  position: relative;
+  height: 0;
+  flex: 0 0 0;
+  cursor: row-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.panel-group-divider::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.panel-group-divider:focus-visible {
+  outline: none;
+}
+.panel-group-divider .resize-grip {
+  width: 44px;
+  height: 4px;
+  transition:
+    width 120ms var(--ease-out),
+    background-color 120ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+.panel-group-divider:is(:hover, :focus-visible, [data-dragging="true"]) .resize-grip {
+  width: 56px;
+  opacity: 1;
+  background: var(--ink-3);
+}
+/* Where a carried tab would land: the whole group it would join, or the half of one it would split off. Ringed in the
+   accent like a board column taking a card, over a step of fill that sets the page under it back. */
+.panel-drop {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  left: 4px;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  transition:
+    top var(--duration-quick) var(--ease-out),
+    bottom var(--duration-quick) var(--ease-out),
+    opacity var(--duration-quick) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.panel-drop[data-zone="above"] {
+  bottom: 50%;
+}
+.panel-drop[data-zone="below"] {
+  top: 50%;
+}
+/* In a strip, the gap the tab would go into. */
+.panel-drop-caret {
+  position: absolute;
+  z-index: 31;
+  width: 2px;
+  height: 20px;
+  margin-left: -1px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  pointer-events: none;
+}
+/* The carried tab stays in its strip, faded, until it lands. */
+.panel-tabs .work-tab[data-lifted] {
+  opacity: 0.4;
+}
+/* While a tab is carried, a layer over the window keeps the pointer from what lies beneath, the window's drag areas
+   included, and the tab rides just below and right of the pointer, clear of the gap it points at. */
+.tab-carry {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: grabbing;
+  -webkit-app-region: no-drag;
+}
+.tab-carry-chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  height: var(--control-sm);
+  padding: 0 12px 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 var(--hairline) var(--line-strong),
+    var(--shadow-overlay);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  transform: translate(12px, 12px);
+  pointer-events: none;
+}
+.tab-carry-chip svg {
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+.tab-carry-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

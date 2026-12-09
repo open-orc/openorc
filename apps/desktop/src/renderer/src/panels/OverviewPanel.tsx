@@ -12,7 +12,7 @@ import { useNamedCommands } from "../components/useThreadControls";
 import { useRpc, useRpcMutation } from "../lib/client";
 import { cn } from "../lib/cn";
 import { formatBytes } from "../lib/file-imports";
-import { currentPage, usePanelSessions } from "../lib/panel-tabs";
+import { currentPage, sessionTabs, usePanelSessions } from "../lib/panel-tabs";
 import { revealLabel, ThisComputer } from "../lib/this-computer";
 import { useThreadAccounts } from "../lib/use-thread-accounts";
 import { OverviewChanges, useLatestFailure, usePullRequestMoves, useThreadPull } from "./overview/OverviewChanges";
@@ -126,7 +126,8 @@ function OutputRow({ output, directory }: { output: ThreadOutput; directory: str
 function openServer(scope: string, port: number): void {
   const host = `localhost:${port}`;
   const sessions = usePanelSessions.getState();
-  const showing = sessions.sessions[scope]?.tabs.find((tab) => {
+  const saved = sessions.sessions[scope];
+  const showing = (saved ? sessionTabs(saved) : []).find((tab) => {
     const page = currentPage(tab);
     return page.kind === "browser" && pageHost(page.url) === host;
   });

@@ -875,6 +875,9 @@ body[data-resizing] {
 body[data-resizing] iframe {
   pointer-events: none;
 }
+body[data-resizing="split"] {
+  cursor: row-resize;
+}
 
 /* Every file in a patch folds to its own row: a 36px head that replaces the diff renderer's own, so the path, the
    change letter and the two counts read in the app's ink ramp. The diff fills its panel edge to edge: no inset, no

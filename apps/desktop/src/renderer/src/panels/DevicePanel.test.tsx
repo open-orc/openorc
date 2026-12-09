@@ -81,7 +81,7 @@ afterEach(() => {
 
 function mount(page: DevicePage = picker) {
   usePanelSessions.getState().navigate(scope, page);
-  const tabId = usePanelSessions.getState().sessions[scope]!.activeId;
+  const tabId = activeTab(usePanelSessions.getState().sessions[scope]!).id;
   return render(
     <QueryClientProvider client={queryClient}>
       <DevicePanel scope={scope} tabId={tabId} page={page} />

@@ -1,18 +1,24 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ResizeHandle } from "./ResizeHandle";
 import { PANE_MS } from "../lib/motion";
 import { requestFilesFocus, useFilesHost } from "../lib/files-tool";
 import { useLayout } from "../lib/layout";
 import { useWindowCorner } from "../lib/navigation-column";
-import { newPanelSession, usePanelSessions } from "../lib/panel-tabs";
-import { toolPage, usePanelWorkspace } from "../lib/panel-workspace";
+import { activeTab, currentPage, newPanelSession, sessionTabs, shownTab, usePanelSessions, type PanelPage, type PanelSession, type TabGroup, type WorkTab } from "../lib/panel-tabs";
+import { navigateTab, toolPage, usePanelWorkspace } from "../lib/panel-workspace";
+import type { LiftTab } from "../lib/use-tab-reorder";
 import { useWindowsControls } from "../lib/window";
+import { Plus } from "./icons";
 import { panelFileScope, terminalId, type PanelContext } from "./panel-tools";
 import { PanelContent } from "./PanelContent";
+import { PanelGroupDivider } from "./PanelGroupDivider";
 import { PanelNavigation } from "./PanelNavigation";
 import { PanelNewTab } from "./PanelNewTab";
 import { PanelHeader } from "./PanelHeader";
+import { CarriedTab, TabLanding, useTabLift } from "./PanelTabDrag";
+import { PanelTabs } from "./PanelTabs";
+import { IconButton, Tooltip } from "./ui";
 import { useFileTabClosing } from "./UnsavedFileDialog";
 
 export { tabsFor, type PanelContext } from "./panel-tools";
@@ -32,20 +38,20 @@ function useMountedThroughClose(open: boolean) {
   return [open || mounted, setMounted] as const;
 }
 
-type Workspace = ReturnType<typeof usePanelWorkspace>;
-
 /** A panel page's name in the renderer log: its tool's, or its kind. */
-const panelPageName = (page: Workspace["page"]) => (page.kind === "tool" ? page.tool : page.kind);
+const panelPageName = (page: PanelPage) => (page.kind === "tool" ? page.tool : page.kind);
 
-function PanelBody({ context, workspace, open }: { context: PanelContext; workspace: Workspace; open: boolean }) {
-  const { page, tab, scope, navigate } = workspace;
+/** The page a group's tab shows. `layout` names the stack's groups and sizes, which move a group without resizing it. */
+function PanelBody({ context, scope, tab, open, layout }: { context: PanelContext; scope: string; tab: WorkTab; open: boolean; layout: string }) {
+  const page = currentPage(tab);
   const previewUrls = useLayout((s) => s.previewUrls);
   // Docked on the left, the panel rides the sidebar's edge: it moves without resizing when either changes.
-  const placement = useLayout((s) => `${s.panelSide}:${s.sidebarOpen}`);
+  const placement = useLayout((s) => `${s.panelSide}:${s.sidebarOpen}:${layout}`);
+  const navigate = (next: PanelPage) => navigateTab(scope, tab, next);
   const move = (delta: number) => {
     const next = tab.entries[tab.index + delta];
     if (next?.kind === "browser" && next.url && next.url !== previewUrls[tab.id]) window.openorc.browser.navigate(tab.id, next.url);
-    usePanelSessions.getState().move(scope, delta);
+    usePanelSessions.getState().move(scope, delta, tab.id);
   };
   const navigation = {
     canGoBack: tab.index > 0,
@@ -95,20 +101,88 @@ function PanelBody({ context, workspace, open }: { context: PanelContext; worksp
   );
 }
 
-export function Panel({ context }: { context: PanelContext }) {
-  const panel = useRef<HTMLElement>(null);
-  const open = useLayout((s) => s.panelOpen);
-  const expanded = useLayout((s) => s.panelExpanded) && open;
-  const sidebarOpen = useLayout((s) => s.sidebarOpen);
-  const side = useLayout((s) => s.panelSide);
-  const [mounted, setMounted] = useMountedThroughClose(open);
-  const workspace = usePanelWorkspace(context);
-  useFilesHost(panelFileScope(context));
-  const windowsControls = useWindowsControls();
-  const { scope, session, tab } = workspace;
-  const closeTab = (id: string) => {
+interface GroupProps {
+  context: PanelContext;
+  scope: string;
+  group: TabGroup;
+  /** The stack's top group, whose strip sits on the chrome line in `header`. */
+  first: boolean;
+  open: boolean;
+  mounted: boolean;
+  layout: string;
+  onClose: (id: string) => void;
+  onLift: LiftTab | undefined;
+  header: (strip: ReactNode) => ReactNode;
+}
+
+/** One group of the panel's stack: its tabs and plus, on the chrome line for the top one, then the page its tab shows. */
+function PanelGroup({ context, scope, group, first, open, mounted, layout, onClose, onLift, header }: GroupProps) {
+  const sessions = usePanelSessions.getState;
+  const tab = shownTab(group);
+  const page = currentPage(tab);
+  const panel = `panel-group-${group.id}`;
+  const focus = () => sessions().focus(scope, group.id);
+  const strip = (
+    <>
+      <PanelTabs group={group} panel={panel} onSelect={(id) => sessions().select(scope, id)} onClose={onClose} onReorder={(id, beforeId) => sessions().reorder(scope, id, beforeId)} onLift={onLift} />
+      <Tooltip label="New tab">
+        <IconButton aria-label="New tab" className="no-drag" onClick={() => sessions().add(scope, group.id)}>
+          <Plus size={15} />
+        </IconButton>
+      </Tooltip>
+    </>
+  );
+  return (
+    <section className="panel-group" data-panel-group={group.id} style={{ flexGrow: group.size }} onPointerDownCapture={focus} onFocusCapture={focus}>
+      {first ? (
+        header(strip)
+      ) : (
+        <div className="panel-group-header" data-panel-group-header="">
+          {strip}
+        </div>
+      )}
+      <div id={panel} role="tabpanel" aria-labelledby={`panel-tab-${tab.id}`} data-file-workspace={page.kind === "file" || undefined} className="panel-content flex-1 min-h-0">
+        {/* A tool that fails, or whose code fails to load, takes only its tab's page; another tab or page draws afresh. */}
+        {mounted ? (
+          <ErrorBoundary where={`panel:${panelPageName(page)}`} title="Could not show this panel" resetKeys={[scope, tab.id, tab.index, page.kind]}>
+            <Suspense fallback={null}>
+              <PanelBody context={context} scope={scope} tab={tab} open={open} layout={layout} />
+            </Suspense>
+          </ErrorBoundary>
+        ) : null}
+      </div>
+      <TabLanding group={group.id} />
+    </section>
+  );
+}
+
+/**
+ * The panel's groups, stacked from top to bottom with a seam between each two that resizes them. A tab pulled out of
+ * its strip can join another group or split one; a tab can only leave a strip when there is somewhere else for it.
+ */
+function PanelStack({ session, ...props }: Omit<GroupProps, "group" | "first" | "layout" | "onLift"> & { session: PanelSession }) {
+  const stack = useRef<HTMLDivElement>(null);
+  const lift = useTabLift(props.scope, stack);
+  const layout = session.groups.map((group) => `${group.id}=${group.size}`).join(" ");
+  const resize = (sizes: Record<string, number>) => usePanelSessions.getState().resize(props.scope, sizes);
+  return (
+    <div ref={stack} className="panel-stack">
+      {session.groups.map((group, index) => (
+        <Fragment key={group.id}>
+          {index > 0 ? <PanelGroupDivider above={session.groups[index - 1]!} below={group} stack={stack} onResize={resize} /> : null}
+          <PanelGroup {...props} group={group} first={index === 0} layout={layout} onLift={session.groups.length > 1 || group.tabs.length > 1 ? lift : undefined} />
+        </Fragment>
+      ))}
+      <CarriedTab scope={props.scope} />
+    </div>
+  );
+}
+
+/** Closing a tab ends its preview and its own shell. The panel's last tab hides the panel; otherwise focus goes to the tab that takes over. */
+function tabCloser(context: PanelContext, scope: string, panel: RefObject<HTMLElement | null>, setMounted: (mounted: boolean) => void) {
+  return (id: string) => {
     const sessions = usePanelSessions.getState();
-    const { tabs } = sessions.sessions[scope] ?? newPanelSession(scope);
+    const tabs = sessionTabs(sessions.sessions[scope] ?? newPanelSession(scope));
     const closed = tabs.find((entry) => entry.id === id);
     if (!closed) return;
     window.openorc.browser?.close?.(id);
@@ -130,12 +204,30 @@ export function Panel({ context }: { context: PanelContext }) {
     }
     requestAnimationFrame(() => {
       if (!ownsPanel() || !useLayout.getState().panelOpen) return;
-      const active = usePanelSessions.getState().sessions[scope]?.activeId;
-      if (active) document.getElementById(`panel-tab-${active}`)?.focus();
+      const now = usePanelSessions.getState().sessions[scope];
+      if (now) document.getElementById(`panel-tab-${activeTab(now).id}`)?.focus();
     });
   };
+}
+
+export function Panel({ context }: { context: PanelContext }) {
+  const panel = useRef<HTMLElement>(null);
+  const open = useLayout((s) => s.panelOpen);
+  const expanded = useLayout((s) => s.panelExpanded) && open;
+  const sidebarOpen = useLayout((s) => s.sidebarOpen);
+  const side = useLayout((s) => s.panelSide);
+  const [mounted, setMounted] = useMountedThroughClose(open);
+  const { scope, session } = usePanelWorkspace(context);
+  useFilesHost(panelFileScope(context));
+  const windowsControls = useWindowsControls();
+  const closeTab = tabCloser(context, scope, panel, setMounted);
   const closing = useFileTabClosing(session, { close: closeTab, show: (id) => usePanelSessions.getState().select(scope, id) });
   const corner = useWindowCorner();
+  const header = (strip: ReactNode) => (
+    <PanelHeader side={side} expanded={expanded} sidebarOpen={sidebarOpen} corner={corner} windowsControls={windowsControls}>
+      {strip}
+    </PanelHeader>
+  );
   return (
     <>
       {open && !expanded ? <ResizeHandle edge="panel" /> : null}
@@ -156,23 +248,7 @@ export function Panel({ context }: { context: PanelContext }) {
         }}
       >
         <div className="panel-pane h-full flex flex-col" data-plane="tile">
-          <PanelHeader scope={scope} session={session} side={side} expanded={expanded} sidebarOpen={sidebarOpen} corner={corner} windowsControls={windowsControls} onClose={closing.requestClose} />
-          <div
-            id="panel-tab-content"
-            role="tabpanel"
-            aria-labelledby={`panel-tab-${tab.id}`}
-            data-file-workspace={workspace.page.kind === "file" || undefined}
-            className="panel-content flex-1 min-h-0"
-          >
-            {/* A tool that fails, or whose code fails to load, takes only its tab's page; another tab or page draws afresh. */}
-            {mounted ? (
-              <ErrorBoundary where={`panel:${panelPageName(workspace.page)}`} title="Could not show this panel" resetKeys={[scope, tab.id, tab.index, workspace.page.kind]}>
-                <Suspense fallback={null}>
-                  <PanelBody context={context} workspace={workspace} open={open} />
-                </Suspense>
-              </ErrorBoundary>
-            ) : null}
-          </div>
+          <PanelStack context={context} scope={scope} session={session} open={open} mounted={mounted} onClose={closing.requestClose} header={header} />
         </div>
       </aside>
       {closing.dialog}

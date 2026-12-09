@@ -1,41 +1,36 @@
-import { Expand, PanelIcon, Plus, Shrink } from "./icons";
+import type { ReactNode } from "react";
+import { Expand, PanelIcon, Shrink } from "./icons";
 import { IconButton, Tooltip } from "./ui";
 import { cn } from "../lib/cn";
 import { useLayout, type PanelSide } from "../lib/layout";
-import { usePanelSessions, type PanelSession } from "../lib/panel-tabs";
 import { PanelSideSwitch } from "./PanelSideSwitch";
-import { PanelTabs } from "./PanelTabs";
 import { WindowCorner } from "./WindowCorner";
 import { cornerInset, type HeaderCorner } from "../lib/navigation-column";
 
 /**
- * The panel's row on the window's chrome line, at the top of its plane: the tabs, the plus that
- * adds a New tab page, then the side switch while docked on the left, where the panel is the middle column, then
- * expand and hide. It lines up with the thread header beside it and pads
+ * The panel's row on the window's chrome line, at the top of its plane: the first group's tabs and the plus that
+ * adds a New tab page (`children`), then the side switch while docked on the left, where the panel is the middle column,
+ * then expand and hide. It lines up with the thread header beside it and pads
  * past whichever native window controls it shares the line with. Hide shows only while the panel
  * covers the thread header and its panel toggle: expanded, or floating over a narrow work row.
  * Docked on the left it is the window's first header, so the window corner moves here while the
  * sidebar is hidden.
  */
 export function PanelHeader({
-  scope,
-  session,
   side,
   expanded,
   sidebarOpen,
   corner,
   windowsControls,
-  onClose,
+  children,
 }: {
-  scope: string;
-  session: PanelSession;
   side: PanelSide;
   expanded: boolean;
   sidebarOpen: boolean;
   /** What holds the window's corner beside the panel's header when it comes first: see useWindowCorner. */
   corner: HeaderCorner;
   windowsControls: boolean;
-  onClose: (id: string) => void;
+  children: ReactNode;
 }) {
   const left = side === "left";
   const outerLeft = left || expanded;
@@ -43,22 +38,12 @@ export function PanelHeader({
   return (
     <header
       data-traffic-clearance={corner === "lights" || undefined}
+      data-panel-group-header=""
       // The tabs line up with the page under them, and step past the traffic lights or the Windows controls at the window's edges.
       className={cn("panel-header drag-region px-2.5", outerLeft && corner && cornerInset[corner], outerRight && windowsControls && "pr-controls")}
     >
       {left ? <WindowCorner sidebarOpen={sidebarOpen} /> : null}
-      <PanelTabs
-        key={scope}
-        session={session}
-        onSelect={(id) => usePanelSessions.getState().select(scope, id)}
-        onClose={onClose}
-        onReorder={(id, beforeId) => usePanelSessions.getState().reorder(scope, id, beforeId)}
-      />
-      <Tooltip label="New tab">
-        <IconButton aria-label="New tab" className="no-drag" onClick={() => usePanelSessions.getState().add(scope)}>
-          <Plus size={15} />
-        </IconButton>
-      </Tooltip>
+      {children}
       <span className="flex-1" />
       {expanded ? null : <PanelSideSwitch docked="left" />}
       <Tooltip label={expanded ? "Collapse panel" : "Expand panel"}>

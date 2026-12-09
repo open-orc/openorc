@@ -19,24 +19,38 @@ export type DevicePage = { kind: "device"; deviceId: string | null; name: string
 export type TerminalShell = { id: string; number: number };
 
 export type WorkTab = { id: string; entries: [PanelPage, ...PanelPage[]]; index: number };
-export type PanelSession = { tabs: [WorkTab, ...WorkTab[]]; activeId: string };
+
+/** One part of the panel's stack: its own tabs, the one it shows, and its share of the panel's height. */
+export type TabGroup = { id: string; tabs: [WorkTab, ...WorkTab[]]; activeId: string; size: number };
+
+/** A conversation's panel: its groups from top to bottom, and the one last worked in, where pages asked for from elsewhere open. */
+export type PanelSession = { groups: [TabGroup, ...TabGroup[]]; focusedId: string };
+
+/** Where a tab carried out of its strip lands: in a group's strip, ahead of a tab or last, or in a new group above or below one. */
+export type TabDrop = { group: string; beforeId: string | null } | { beside: string; side: "above" | "below" };
 
 export const currentPage = (tab: WorkTab): PanelPage => tab.entries[tab.index] ?? tab.entries[0];
 export const pageType = (page: PanelPage): PanelTab => (page.kind === "tool" ? page.tool : page.kind);
-export const activeTab = (session: PanelSession): WorkTab => session.tabs.find((tab) => tab.id === session.activeId) ?? session.tabs[0];
+export const shownTab = (group: TabGroup): WorkTab => group.tabs.find((tab) => tab.id === group.activeId) ?? group.tabs[0];
+export const focusedGroup = (session: PanelSession): TabGroup => session.groups.find((group) => group.id === session.focusedId) ?? session.groups[0];
+/** The tab shown in the group last worked in. */
+export const activeTab = (session: PanelSession): WorkTab => shownTab(focusedGroup(session));
+export const sessionTabs = (session: PanelSession): WorkTab[] => session.groups.flatMap((group) => group.tabs);
+export const groupOf = (session: PanelSession, tabId: string): TabGroup | undefined => session.groups.find((group) => group.tabs.some((tab) => tab.id === tabId));
 
 const newTab = (id: string = crypto.randomUUID()): WorkTab => ({ id, entries: [{ kind: "newtab" }], index: 0 });
-export const newPanelSession = (scope: string): PanelSession => ({ tabs: [newTab(scope)], activeId: scope });
+const newGroup = (id: string, tab: WorkTab, size = 1): TabGroup => ({ id, tabs: [tab], activeId: tab.id, size });
+const firstGroup = (scope: string) => `${scope}:group`;
+export const newPanelSession = (scope: string): PanelSession => ({ groups: [newGroup(firstGroup(scope), newTab(scope))], focusedId: firstGroup(scope) });
+
+function nonEmpty<T>(list: readonly T[]): [T, ...T[]] | null {
+  const [first, ...rest] = list;
+  return first === undefined ? null : [first, ...rest];
+}
 
 function navigateTab(tab: WorkTab, page: PanelPage): WorkTab {
   const entries: [PanelPage, ...PanelPage[]] = [tab.entries[0], ...tab.entries.slice(1, tab.index + 1), page];
   return { ...tab, entries, index: entries.length - 1 };
-}
-
-function updateTab(session: PanelSession, id: string, update: (tab: WorkTab) => WorkTab): PanelSession {
-  const [first, ...rest] = session.tabs;
-  const change = (tab: WorkTab) => (tab.id === id ? update(tab) : tab);
-  return { ...session, tabs: [change(first), ...rest.map(change)] };
 }
 
 function replacePage(tab: WorkTab, page: PanelPage): WorkTab {
@@ -44,10 +58,41 @@ function replacePage(tab: WorkTab, page: PanelPage): WorkTab {
   return { ...tab, entries: [replace(tab.entries[0], 0), ...tab.entries.slice(1).map((entry, index) => replace(entry, index + 1))] };
 }
 
-/** Moves one tab to the front of the track, keeping the others in order. */
+function updateGroup(session: PanelSession, id: string, update: (group: TabGroup) => TabGroup): PanelSession {
+  const [first, ...rest] = session.groups;
+  const change = (group: TabGroup) => (group.id === id ? update(group) : group);
+  return { ...session, groups: [change(first), ...rest.map(change)] };
+}
+
+const withTabs = (group: TabGroup, tabs: readonly WorkTab[]): TabGroup => ({ ...group, tabs: nonEmpty(tabs) ?? group.tabs });
+
+/** The session with one tab changed, in whichever group holds it. */
+function updateTab(session: PanelSession, id: string, update: (tab: WorkTab) => WorkTab): PanelSession {
+  const group = groupOf(session, id);
+  if (!group) return session;
+  return updateGroup(session, group.id, (each) =>
+    withTabs(
+      each,
+      each.tabs.map((tab) => (tab.id === id ? update(tab) : tab)),
+    ),
+  );
+}
+
+/** One tab shown in its group, and its group the one worked in. */
+function selected(session: PanelSession, id: string): PanelSession {
+  const group = groupOf(session, id);
+  return group ? { ...updateGroup(session, group.id, (each) => ({ ...each, activeId: id })), focusedId: group.id } : session;
+}
+
+/** Moves one tab to the front of its group's track, keeping the others in order. */
 function toFront(session: PanelSession, id: string): PanelSession {
-  const tab = session.tabs.find((entry) => entry.id === id);
-  return tab ? { ...session, tabs: [tab, ...session.tabs.filter((entry) => entry.id !== id)] } : session;
+  const group = groupOf(session, id);
+  return group ? updateGroup(session, group.id, (each) => withTabs(each, movedBefore(each.tabs, id, each.tabs[0].id))) : session;
+}
+
+function reordered(session: PanelSession, id: string, beforeId: string | null): PanelSession {
+  const group = groupOf(session, id);
+  return group ? updateGroup(session, group.id, (each) => withTabs(each, movedBefore(each.tabs, id, beforeId))) : session;
 }
 
 function samePage(left: PanelPage, right: PanelPage): boolean {
@@ -57,13 +102,93 @@ function samePage(left: PanelPage, right: PanelPage): boolean {
   return pageType(left) === pageType(right);
 }
 
-/** The session without one tab: the tab before it takes over when it was active, and closing the last leaves a new tab. */
+/** The stack without one group, its height going to the group above it, or below when it was the first. Null for the panel's last group. */
+function withoutGroup(session: PanelSession, id: string): PanelSession | null {
+  const index = session.groups.findIndex((group) => group.id === id);
+  const groups = nonEmpty(session.groups.filter((group) => group.id !== id));
+  const gone = session.groups[index];
+  if (!gone || !groups) return null;
+  const heir = groups[Math.max(0, index - 1)] ?? groups[0];
+  const next = { groups, focusedId: session.focusedId === id ? heir.id : session.focusedId };
+  return updateGroup(next, heir.id, (group) => ({ ...group, size: group.size + gone.size }));
+}
+
+/**
+ * The session without one tab: the tab before it in its group takes over when it was shown there. A group left empty
+ * leaves the stack, and closing the panel's last tab leaves a new tab.
+ */
 function withoutTab(session: PanelSession, id: string, scope: string): PanelSession {
-  const index = session.tabs.findIndex((tab) => tab.id === id);
-  const [first, ...rest] = session.tabs.filter((tab) => tab.id !== id);
-  if (!first) return newPanelSession(scope);
-  const tabs: PanelSession["tabs"] = [first, ...rest];
-  return { tabs, activeId: session.activeId === id ? (tabs[Math.max(0, index - 1)] ?? first).id : session.activeId };
+  const group = groupOf(session, id);
+  if (!group) return session;
+  const index = group.tabs.findIndex((tab) => tab.id === id);
+  const tabs = nonEmpty(group.tabs.filter((tab) => tab.id !== id));
+  if (!tabs) return withoutGroup(session, group.id) ?? newPanelSession(scope);
+  const activeId = group.activeId === id ? (tabs[Math.max(0, index - 1)] ?? tabs[0]).id : group.activeId;
+  return updateGroup(session, group.id, (each) => ({ ...each, tabs, activeId }));
+}
+
+/** A new group holding one tab, put above or below another, which gives it half its height. */
+function split(session: PanelSession, scope: string, tab: WorkTab, beside: string, side: "above" | "below"): PanelSession {
+  const index = session.groups.findIndex((group) => group.id === beside);
+  const target = session.groups[index];
+  if (!target) return session;
+  const group = newGroup(`${scope}:group:${crypto.randomUUID()}`, tab, target.size / 2);
+  const groups = session.groups.map((each) => (each.id === beside ? { ...each, size: target.size / 2 } : each));
+  groups.splice(side === "above" ? index : index + 1, 0, group);
+  return { groups: nonEmpty(groups) ?? session.groups, focusedId: group.id };
+}
+
+/** A tab carried out of its strip lands in another group, or a new one. It keeps its pages, and with them its shell and preview. */
+function dropped(session: PanelSession, scope: string, id: string, drop: TabDrop): PanelSession {
+  const source = groupOf(session, id);
+  const tab = source?.tabs.find((each) => each.id === id);
+  if (!source || !tab) return session;
+  if ("group" in drop) {
+    if (drop.group === source.id) return selected(reordered(session, id, drop.beforeId), id);
+    const rest = withoutTab(session, id, scope);
+    if (!rest.groups.some((group) => group.id === drop.group)) return session;
+    return selected(
+      updateGroup(rest, drop.group, (group) => withTabs(group, movedBefore([...group.tabs, tab], id, drop.beforeId))),
+      id,
+    );
+  }
+  // Alone in its group, the tab already stands where a split beside that group would put it.
+  if (drop.beside === source.id && source.tabs.length === 1) return session;
+  return split(withoutTab(session, id, scope), scope, tab, drop.beside, drop.side);
+}
+
+function opened(session: PanelSession, scope: string, page: PanelPage, id?: string): PanelSession {
+  const tabs = sessionTabs(session);
+  const existing = id ? tabs.find((tab) => tab.id === id) : tabs.find((tab) => samePage(currentPage(tab), page));
+  const shown = activeTab(session);
+  const blank = currentPage(shown).kind === "newtab" ? shown : null;
+  const target = existing ?? (id ? null : blank);
+  if (target) {
+    const next = selected(
+      updateTab(session, target.id, (tab) => (samePage(currentPage(tab), page) ? replacePage(tab, page) : navigateTab(tab, page))),
+      target.id,
+    );
+    return target === blank && page.kind === "changes" ? toFront(next, target.id) : next;
+  }
+  const tab = navigateTab(newTab(id ?? `${scope}:tab:${crypto.randomUUID()}`), page);
+  // Changes is the panel's first tab: it opens at the front of its group's track, and closes like any other.
+  const into = (group: TabGroup): TabGroup => ({ ...group, tabs: page.kind === "changes" ? [tab, ...group.tabs] : [...group.tabs, tab] });
+  return selected(updateGroup(session, focusedGroup(session).id, into), tab.id);
+}
+
+function added(session: PanelSession, scope: string, groupId: string): PanelSession {
+  const tab = newTab(`${scope}:tab:${crypto.randomUUID()}`);
+  const group = session.groups.find((each) => each.id === groupId) ?? focusedGroup(session);
+  return selected(
+    updateGroup(session, group.id, (each) => ({ ...each, tabs: [...each.tabs, tab] })),
+    tab.id,
+  );
+}
+
+function resized(session: PanelSession, sizes: Record<string, number>): PanelSession {
+  const [first, ...rest] = session.groups;
+  const size = (group: TabGroup): TabGroup => (sizes[group.id] === undefined ? group : { ...group, size: sizes[group.id]! });
+  return { ...session, groups: [size(first), ...rest.map(size)] };
 }
 
 const showsDevice = (tab: WorkTab, deviceId: string) => {
@@ -79,22 +204,61 @@ const terminalShells = (tab: WorkTab) => tab.entries.flatMap((page) => (page.kin
  */
 function withOwnShell(session: PanelSession, tabId: string, page: PanelPage): PanelPage {
   if (page.kind !== "tool" || page.tool !== "terminal" || page.shell) return page;
-  const others = session.tabs.filter((tab) => tab.id !== tabId).flatMap(terminalShells);
+  const others = sessionTabs(session)
+    .filter((tab) => tab.id !== tabId)
+    .flatMap(terminalShells);
   if (!others.includes(null)) return page;
   const number = Math.max(1, ...others.map((shell) => shell?.number ?? 1)) + 1;
   return { ...page, shell: { id: crypto.randomUUID(), number } };
 }
 
+function navigated(session: PanelSession, page: PanelPage, tabId: string): PanelSession {
+  return selected(
+    updateTab(session, tabId, (tab) => navigateTab(tab, withOwnShell(session, tab.id, page))),
+    tabId,
+  );
+}
+
+function pickedDevice(session: PanelSession, tabId: string, page: DevicePage): PanelSession {
+  const existing = sessionTabs(session).find((tab) => tab.id !== tabId && samePage(currentPage(tab), page));
+  if (existing) return selected(session, existing.id);
+  return selected(
+    updateTab(session, tabId, (tab) => navigateTab(tab, page)),
+    tabId,
+  );
+}
+
+/** A session saved before the panel split into groups: its tabs become the stack's one group. */
+function migrated(persisted: unknown, version: number): { sessions: Record<string, PanelSession> } {
+  const state = persisted as { sessions?: Record<string, unknown> } | null;
+  if (version >= 2) return state as { sessions: Record<string, PanelSession> };
+  const sessions = Object.entries(state?.sessions ?? {}).flatMap(([scope, saved]) => {
+    const old = saved as { tabs?: WorkTab[]; activeId?: string } | null;
+    const tabs = nonEmpty(old?.tabs ?? []);
+    const group: TabGroup | null = tabs ? { id: firstGroup(scope), tabs, activeId: old?.activeId ?? tabs[0].id, size: 1 } : null;
+    return group ? [[scope, { groups: [group], focusedId: group.id } satisfies PanelSession] as const] : [];
+  });
+  return { sessions: Object.fromEntries(sessions) };
+}
+
 interface PanelSessions {
   sessions: Record<string, PanelSession>;
-  add: (scope: string) => void;
+  /** A new tab in a group, by default the one worked in last. */
+  add: (scope: string, groupId?: string) => void;
   select: (scope: string, id: string) => void;
+  /** Marks the group worked in, where pages asked for from elsewhere open. */
+  focus: (scope: string, groupId: string) => void;
   close: (scope: string, id: string) => void;
-  /** Puts a tab ahead of another, or last. */
+  /** Puts a tab ahead of another in its group, or last. */
   reorder: (scope: string, id: string, beforeId: string | null) => void;
-  navigate: (scope: string, page: PanelPage) => void;
+  /** Carries a tab into another group's strip, or into a new group above or below one. */
+  moveTab: (scope: string, id: string, drop: TabDrop) => void;
+  /** Each named group's share of the panel's height. */
+  resize: (scope: string, sizes: Record<string, number>) => void;
+  /** Shows a page in a tab, by default the one in front where the conversation last worked. */
+  navigate: (scope: string, page: PanelPage, tabId?: string) => void;
   open: (scope: string, page: PanelPage, id?: string) => void;
-  move: (scope: string, delta: number) => void;
+  move: (scope: string, delta: number, tabId?: string) => void;
   reportBrowser: (scope: string, id: string, url: string, title: string) => void;
   /** A device chosen in a tab's picker: that tab shows it, unless another tab already does. */
   pickDevice: (scope: string, tabId: string, page: DevicePage) => void;
@@ -106,62 +270,38 @@ interface PanelSessions {
 export const usePanelSessions = create<PanelSessions>()(
   persist(
     (set, get) => {
+      const session = (scope: string) => get().sessions[scope] ?? newPanelSession(scope);
       const change = (scope: string, update: (session: PanelSession) => PanelSession) => {
         const sessions = get().sessions;
-        const next = update(sessions[scope] ?? newPanelSession(scope));
+        const next = update(session(scope));
         const kept = Object.entries(sessions)
           .filter(([key]) => key !== scope)
           .slice(-99);
         set({ sessions: Object.fromEntries([...kept, [scope, next]]) });
       };
+      const shift = (tab: WorkTab, delta: number): WorkTab => ({ ...tab, index: Math.max(0, Math.min(tab.entries.length - 1, tab.index + delta)) });
       return {
         sessions: {},
-        add: (scope) =>
-          change(scope, (session) => {
-            const tab = newTab(`${scope}:tab:${crypto.randomUUID()}`);
-            return { tabs: [...session.tabs, tab], activeId: tab.id };
-          }),
-        select: (scope, id) => change(scope, (session) => ({ ...session, activeId: id })),
-        close: (scope, id) => change(scope, (session) => withoutTab(session, id, scope)),
-        reorder: (scope, id, beforeId) =>
-          change(scope, (session) => {
-            const [first, ...rest] = movedBefore(session.tabs, id, beforeId);
-            return first ? { ...session, tabs: [first, ...rest] } : session;
-          }),
-        navigate: (scope, page) => change(scope, (session) => updateTab(session, session.activeId, (tab) => navigateTab(tab, withOwnShell(session, tab.id, page)))),
-        open: (scope, page, id) =>
-          change(scope, (session) => {
-            const existing = id ? session.tabs.find((tab) => tab.id === id) : session.tabs.find((tab) => samePage(currentPage(tab), page));
-            const blank = currentPage(activeTab(session)).kind === "newtab" ? activeTab(session) : null;
-            const target = existing ?? (id ? null : blank);
-            if (target) {
-              const next = { ...updateTab(session, target.id, (tab) => (samePage(currentPage(tab), page) ? replacePage(tab, page) : navigateTab(tab, page))), activeId: target.id };
-              return target === blank && page.kind === "changes" ? toFront(next, target.id) : next;
-            }
-            const tab = navigateTab(newTab(id ?? `${scope}:tab:${crypto.randomUUID()}`), page);
-            // Changes is the panel's first tab: it opens at the front of the track, and closes like any other.
-            return { tabs: page.kind === "changes" ? [tab, ...session.tabs] : [...session.tabs, tab], activeId: tab.id };
-          }),
-        move: (scope, delta) => change(scope, (session) => updateTab(session, session.activeId, (tab) => ({ ...tab, index: Math.max(0, Math.min(tab.entries.length - 1, tab.index + delta)) }))),
-        reportBrowser: (scope, id, url, title) =>
-          change(scope, (session) =>
-            updateTab(session, id, (tab) => {
-              if (currentPage(tab).kind !== "browser") return tab;
-              return replacePage(tab, { kind: "browser", url, title });
-            }),
-          ),
-        pickDevice: (scope, tabId, page) =>
-          change(scope, (session) => {
-            const existing = session.tabs.find((tab) => tab.id !== tabId && samePage(currentPage(tab), page));
-            if (existing) return { ...session, activeId: existing.id };
-            return { ...updateTab(session, tabId, (tab) => navigateTab(tab, page)), activeId: tabId };
-          }),
+        add: (scope, groupId) => change(scope, (now) => added(now, scope, groupId ?? now.focusedId)),
+        select: (scope, id) => change(scope, (now) => selected(now, id)),
+        focus: (scope, groupId) => {
+          if (focusedGroup(session(scope)).id !== groupId) change(scope, (now) => (now.groups.some((group) => group.id === groupId) ? { ...now, focusedId: groupId } : now));
+        },
+        close: (scope, id) => change(scope, (now) => withoutTab(now, id, scope)),
+        reorder: (scope, id, beforeId) => change(scope, (now) => reordered(now, id, beforeId)),
+        moveTab: (scope, id, drop) => change(scope, (now) => dropped(now, scope, id, drop)),
+        resize: (scope, sizes) => change(scope, (now) => resized(now, sizes)),
+        navigate: (scope, page, tabId) => change(scope, (now) => navigated(now, page, tabId ?? activeTab(now).id)),
+        open: (scope, page, id) => change(scope, (now) => opened(now, scope, page, id)),
+        move: (scope, delta, tabId) => change(scope, (now) => updateTab(now, tabId ?? activeTab(now).id, (tab) => shift(tab, delta))),
+        reportBrowser: (scope, id, url, title) => change(scope, (now) => updateTab(now, id, (tab) => (currentPage(tab).kind === "browser" ? replacePage(tab, { kind: "browser", url, title }) : tab))),
+        pickDevice: (scope, tabId, page) => change(scope, (now) => pickedDevice(now, tabId, page)),
         dropDevice: (scope, deviceId) => {
-          const showing = get().sessions[scope]?.tabs.filter((tab) => showsDevice(tab, deviceId)) ?? [];
-          if (showing.length > 0) change(scope, (session) => showing.reduce((next, tab) => withoutTab(next, tab.id, scope), session));
+          const showing = sessionTabs(session(scope)).filter((tab) => showsDevice(tab, deviceId));
+          if (showing.length > 0) change(scope, (now) => showing.reduce((next, tab) => withoutTab(next, tab.id, scope), now));
         },
       };
     },
-    { name: "openorc.panel-sessions", version: 1, partialize: (state) => ({ sessions: state.sessions }) },
+    { name: "openorc.panel-sessions", version: 2, partialize: (state) => ({ sessions: state.sessions }), migrate: migrated },
   ),
 );

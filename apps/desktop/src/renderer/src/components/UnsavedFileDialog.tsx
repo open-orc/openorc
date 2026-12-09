@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FileKey } from "../lib/file-drafts";
 import type { FileSelection } from "../lib/layout";
-import { currentPage, type PanelSession } from "../lib/panel-tabs";
+import { currentPage, sessionTabs, type PanelSession } from "../lib/panel-tabs";
 import { discardFile, saveFile, unsavedFileOf } from "../lib/use-file-buffer";
 import { Button, Dialog } from "./ui";
 
@@ -20,7 +20,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export function useFileTabClosing(session: PanelSession, actions: { close: (id: string) => void; show: (id: string) => void }) {
   const [closing, setClosing] = useState<Closing | null>(null);
   const requestClose = (id: string) => {
-    const tab = session.tabs.find((candidate) => candidate.id === id);
+    const tab = sessionTabs(session).find((candidate) => candidate.id === id);
     const page = tab ? currentPage(tab) : null;
     const selection = page?.kind === "file" ? page.selection : null;
     const key = selection ? unsavedFileOf(selection) : null;

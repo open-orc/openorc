@@ -1,25 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FileSelection } from "../lib/layout";
-import { currentPage, type PanelPage, type PanelSession, type WorkTab } from "../lib/panel-tabs";
+import { currentPage, type PanelPage, type TabGroup, type WorkTab } from "../lib/panel-tabs";
 import { useUnsavedFile } from "../lib/use-file-buffer";
 import { pageIcon, tabLabel } from "./panel-tools";
 import { X } from "./icons";
 import { cn } from "../lib/cn";
 import { PANE_MS, prefersReducedMotion } from "../lib/motion";
 import { useStripHandoff } from "../lib/strip-handoff";
-import { useTabReorder, type ReorderTab } from "../lib/use-tab-reorder";
+import { useTabReorder, type LiftTab, type ReorderTab } from "../lib/use-tab-reorder";
 
-function nextTab(session: PanelSession, index: number, key: string): WorkTab | undefined {
-  if (key === "Home") return session.tabs[0];
-  if (key === "End") return session.tabs.at(-1);
-  if (key === "ArrowRight") return session.tabs[(index + 1) % session.tabs.length];
-  if (key === "ArrowLeft") return session.tabs[(index - 1 + session.tabs.length) % session.tabs.length];
+function nextTab(group: TabGroup, index: number, key: string): WorkTab | undefined {
+  if (key === "Home") return group.tabs[0];
+  if (key === "End") return group.tabs.at(-1);
+  if (key === "ArrowRight") return group.tabs[(index + 1) % group.tabs.length];
+  if (key === "ArrowLeft") return group.tabs[(index - 1 + group.tabs.length) % group.tabs.length];
   return undefined;
 }
 
 interface TabProps {
   tab: WorkTab;
   page: PanelPage;
+  /** The id of the tab panel the tab shows its page in. */
+  panel: string;
   active: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
@@ -27,7 +29,7 @@ interface TabProps {
 }
 
 /** One tab, drawn like the work column's: the tool's glyph, or a dot while a file has unsaved edits, then its name and close. */
-function PanelTab({ tab, page, active, unsaved, onSelect, onClose, onKeyDown }: TabProps & { unsaved: boolean }) {
+function PanelTab({ tab, page, panel, active, unsaved, onSelect, onClose, onKeyDown }: TabProps & { unsaved: boolean }) {
   const label = tabLabel(page);
   const Icon = pageIcon(page);
   return (
@@ -36,7 +38,7 @@ function PanelTab({ tab, page, active, unsaved, onSelect, onClose, onKeyDown }: 
         role="tab"
         className="work-tab-face"
         id={`panel-tab-${tab.id}`}
-        aria-controls="panel-tab-content"
+        aria-controls={panel}
         aria-label={unsaved ? `${label}, unsaved changes` : label}
         aria-selected={active}
         tabIndex={active ? 0 : -1}
@@ -107,21 +109,28 @@ function withFolding<T>(tabs: readonly T[], folding: { tab: T; index: number }[]
 }
 
 interface PanelTabsProps {
-  session: PanelSession;
+  group: TabGroup;
+  /** The id of the tab panel the group shows its pages in. */
+  panel: string;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onReorder: ReorderTab;
+  /** Takes a tab pulled up or down out of the strip, toward another group of the panel. */
+  onLift?: LiftTab;
 }
 
-/** The panel's tabs. The strip scrolls sideways when they outgrow it, keeping the open tab in view; dragging a tab along it reorders them. */
-export function PanelTabs({ session, onSelect, onClose, onReorder }: PanelTabsProps) {
+/**
+ * One group's tabs. The strip scrolls sideways when they outgrow it, keeping the open tab in view; dragging a tab along it
+ * reorders them, and pulling one out of it hands it to `onLift`.
+ */
+export function PanelTabs({ group, panel, onSelect, onClose, onReorder, onLift }: PanelTabsProps) {
   const strip = useRef<HTMLDivElement>(null);
   // Tabs there when the strip first draws appear in place; later ones grow in.
-  const known = useRef(new Set(session.tabs.map((tab) => tab.id)));
-  const folding = useFoldingTabs(session.tabs);
+  const known = useRef(new Set(group.tabs.map((tab) => tab.id)));
+  const folding = useFoldingTabs(group.tabs);
   useStripHandoff(strip, (id) => !known.current.has(id));
   useEffect(() => {
-    for (const tab of session.tabs) known.current.add(tab.id);
+    for (const tab of group.tabs) known.current.add(tab.id);
   });
   // Instant as the strip first draws, a glide after.
   const revealed = useRef(false);
@@ -129,13 +138,13 @@ export function PanelTabs({ session, onSelect, onClose, onReorder }: PanelTabsPr
     const behavior = revealed.current ? "smooth" : "instant";
     revealed.current = true;
     strip.current?.querySelector('[aria-selected="true"]')?.closest(".work-tab")?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior });
-  }, [session.activeId]);
-  const onPointerDown = useTabReorder(strip, onReorder);
+  }, [group.activeId]);
+  const onPointerDown = useTabReorder(strip, onReorder, onLift);
   return (
     <div ref={strip} role="tablist" aria-label="Panel tabs" className="panel-tabs work-tabs no-drag" onPointerDown={onPointerDown}>
-      {withFolding(session.tabs, folding).map(({ tab, leaving }) => {
+      {withFolding(group.tabs, folding).map(({ tab, leaving }) => {
         if (leaving) return <FoldingTab key={tab.id} tab={tab} />;
-        const index = session.tabs.indexOf(tab);
+        const index = group.tabs.indexOf(tab);
         const page = currentPage(tab);
         const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
           if (event.key === "Delete") {
@@ -143,13 +152,13 @@ export function PanelTabs({ session, onSelect, onClose, onReorder }: PanelTabsPr
             onClose(tab.id);
             return;
           }
-          const next = nextTab(session, index, event.key);
+          const next = nextTab(group, index, event.key);
           if (!next) return;
           event.preventDefault();
           onSelect(next.id);
           document.getElementById(`panel-tab-${next.id}`)?.focus();
         };
-        const props = { tab, page, active: tab.id === session.activeId, onSelect, onClose, onKeyDown };
+        const props = { tab, page, panel, active: tab.id === group.activeId, onSelect, onClose, onKeyDown };
         return page.kind === "file" && page.selection ? <FileTab key={tab.id} {...props} selection={page.selection} /> : <PanelTab key={tab.id} {...props} unsaved={false} />;
       })}
     </div>

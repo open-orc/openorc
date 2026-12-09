@@ -2,7 +2,7 @@ import { canStopCommands, personFirst, queuedBy, startBlock, threadTogether, tog
 import { defaultHarnessId, harnessShortName, type BackgroundCommand, type QueuedMessage, type ThreadSummary } from "@openorc/protocol";
 import { useRef, type RefObject } from "react";
 import { useRpcMutation } from "../lib/client";
-import { currentPage, usePanelSessions } from "../lib/panel-tabs";
+import { currentPage, sessionTabs, usePanelSessions } from "../lib/panel-tabs";
 import { terminalName, terminalNumbers } from "../panels/cloud-terminal-claims";
 import { BackgroundCommands } from "./BackgroundCommands";
 import type { ComposerHandle } from "./Composer";
@@ -68,7 +68,7 @@ export function useNamedCommands(thread: ThreadSummary | null): BackgroundComman
   const commands = thread?.backgroundCommands ?? [];
   const terminals = commands.flatMap((command) => (command.id.startsWith("terminal-") ? [command.id] : []));
   if (!thread || terminals.length === 0) return commands;
-  const shells = (session?.tabs ?? []).flatMap((tab) => {
+  const shells = (session ? sessionTabs(session) : []).flatMap((tab) => {
     const page = currentPage(tab);
     return page.kind === "tool" && page.tool === "terminal" ? [page.shell ?? null] : [];
   });

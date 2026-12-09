@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { CorePush } from "@openorc/protocol";
 import { tabLabel } from "../components/panel-tools";
-import { activeTab, currentPage, newPanelSession, usePanelSessions, type DevicePage, type PanelPage } from "./panel-tabs";
+import { activeTab, currentPage, newPanelSession, sessionTabs, usePanelSessions, type DevicePage, type PanelPage } from "./panel-tabs";
 import { toolPage } from "./panel-workspace";
 import { core } from "./rpc";
 
@@ -11,7 +11,7 @@ const iphone: DevicePage = { kind: "device", deviceId: "UDID-1", name: "iPhone 1
 const pixel: DevicePage = { kind: "device", deviceId: "Pixel_9", name: "Pixel 9" };
 const session = (key = scope) => usePanelSessions.getState().sessions[key] ?? newPanelSession(key);
 const actions = () => usePanelSessions.getState();
-const pages = (key = scope) => session(key).tabs.map((tab) => currentPage(tab));
+const pages = (key = scope) => sessionTabs(session(key)).map((tab) => currentPage(tab));
 
 const corePort = { onmessage: null as ((event: MessageEvent) => void) | null, start: vi.fn(), postMessage: vi.fn() };
 const push = (data: Extract<CorePush, { type: "device.panel" }>) => corePort.onmessage?.(new MessageEvent("message", { data }));
@@ -30,18 +30,18 @@ beforeEach(() => {
 it("opens Device as a picker tab and turns that tab into the device chosen there", () => {
   actions().navigate(scope, toolPage("device"));
   expect(tabLabel(currentPage(activeTab(session())))).toBe("Device");
-  actions().pickDevice(scope, session().activeId, iphone);
+  actions().pickDevice(scope, activeTab(session()).id, iphone);
   expect(pages()).toEqual([iphone]);
   expect(tabLabel(currentPage(activeTab(session())))).toBe("iPhone 17");
 });
 
 it("selects the tab already showing a device instead of showing it twice", () => {
   actions().open(scope, iphone);
-  const first = session().activeId;
+  const first = activeTab(session()).id;
   actions().add(scope);
   actions().navigate(scope, toolPage("device"));
-  actions().pickDevice(scope, session().activeId, iphone);
-  expect(session().activeId).toBe(first);
+  actions().pickDevice(scope, activeTab(session()).id, iphone);
+  expect(activeTab(session()).id).toBe(first);
   expect(pages()).toEqual([iphone, toolPage("device")]);
 });
 
@@ -60,7 +60,7 @@ it("drops only the closed device's tabs, and creates nothing for a conversation 
   actions().open(scope, terminal);
   actions().open(scope, iphone);
   actions().open(scope, pixel);
-  actions().select(scope, session().tabs[1]!.id);
+  actions().select(scope, sessionTabs(session())[1]!.id);
   push({ type: "device.panel", surface: scope, deviceId: "UDID-1", name: "iPhone 17", action: "close" });
   expect(pages()).toEqual([terminal, pixel]);
   expect(currentPage(activeTab(session()))).toEqual(terminal);
@@ -71,7 +71,7 @@ it("drops only the closed device's tabs, and creates nothing for a conversation 
 it("keeps a closed device tab closed after the window reloads", async () => {
   actions().open(scope, terminal);
   actions().open(scope, iphone);
-  actions().close(scope, session().activeId);
+  actions().close(scope, activeTab(session()).id);
   const saved = localStorage.getItem("openorc.panel-sessions") ?? "";
   usePanelSessions.setState({ sessions: {} });
   localStorage.setItem("openorc.panel-sessions", saved);

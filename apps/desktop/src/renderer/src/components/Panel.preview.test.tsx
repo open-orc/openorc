@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Project, RpcMethod, RpcResults, ThreadSummary } from "@openorc/protocol";
-import { usePanelSessions } from "../lib/panel-tabs";
+import { sessionTabs, usePanelSessions } from "../lib/panel-tabs";
 import { useLayout } from "../lib/layout";
 import { queryClient } from "../lib/client";
 import { core } from "../lib/rpc";
@@ -64,5 +64,5 @@ it.each(["changes", "browser"] as const)("reveals the linked page when the close
   });
   expect((await screen.findByRole("tab", { name: "Preview" })).getAttribute("aria-selected")).toBe("true");
   expect(await screen.findByRole("region", { name: "Web preview" })).toBeTruthy();
-  expect(usePanelSessions.getState().sessions["thread:thread"]?.tabs).toHaveLength(1);
+  expect(sessionTabs(usePanelSessions.getState().sessions["thread:thread"]!)).toHaveLength(1);
 });

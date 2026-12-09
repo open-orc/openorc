@@ -5,8 +5,15 @@ import { prefersReducedMotion } from "./motion";
 /** Puts a tab ahead of another in its strip, or last when there is none to put it ahead of. */
 export type ReorderTab = (id: string, beforeId: string | null) => void;
 
+/** Takes over a press whose tab the pointer has pulled out of its strip, from the move that left it on. */
+export type LiftTab = (tab: HTMLElement, event: PointerEvent) => void;
+
+const TABS = "[data-tab]:not([data-leaving])";
+
 /** How far the pointer travels before a press on a tab becomes a drag, so a click stays a click. */
 const SLOP = 4;
+/** How far past its strip's top or foot the pointer pulls a tab before the tab leaves the strip. */
+const LIFT = 12;
 /** A tab held this close to an end of a strip that has outgrown its bar scrolls it, this far each frame. */
 const EDGE = 32;
 const SCROLL_STEP = 8;
@@ -37,7 +44,7 @@ function landing(slots: readonly Slot[], from: number, left: number, right: numb
  */
 function carry(strip: HTMLElement, tab: HTMLElement, grabbedAt: number) {
   const along = (clientX: number) => clientX - strip.getBoundingClientRect().left + strip.scrollLeft;
-  const slots = [...strip.querySelectorAll<HTMLElement>("[data-tab]:not([data-leaving])")].map((node): Slot => {
+  const slots = [...strip.querySelectorAll<HTMLElement>(TABS)].map((node): Slot => {
     const box = node.getBoundingClientRect();
     return { id: node.dataset.tab ?? "", node, left: along(box.left), right: along(box.right) };
   });
@@ -86,11 +93,20 @@ function carry(strip: HTMLElement, tab: HTMLElement, grabbedAt: number) {
   };
 }
 
-/** Follows one press on a tab until it ends, as a click or as a drag that reorders. Returns how to abandon it. */
-function press(strip: HTMLElement, tab: HTMLElement, down: PointerEvent, reorder: ReorderTab): () => void {
+const outside = (strip: HTMLElement, y: number) => {
+  const box = strip.getBoundingClientRect();
+  return y < box.top - LIFT || y > box.bottom + LIFT;
+};
+
+/**
+ * Follows one press on a tab until it ends, as a click or as a drag that reorders, or until the pointer pulls the tab
+ * out of its strip and `lift` takes it from there. Returns how to abandon it.
+ */
+function press(strip: HTMLElement, tab: HTMLElement, down: PointerEvent, reorder: ReorderTab, lift?: LiftTab): () => void {
   let carried: ReturnType<typeof carry> | null = null;
   let pointerX = down.clientX;
   let frame = 0;
+  const reorders = strip.querySelectorAll(TABS).length > 1;
   const scrollAtEdges = () => {
     const box = strip.getBoundingClientRect();
     const before = strip.scrollLeft;
@@ -102,8 +118,13 @@ function press(strip: HTMLElement, tab: HTMLElement, down: PointerEvent, reorder
   const move = (event: PointerEvent) => {
     if (event.pointerId !== down.pointerId) return;
     pointerX = event.clientX;
+    if (lift && outside(strip, event.clientY)) {
+      end(false);
+      lift(tab, event);
+      return;
+    }
     if (!carried) {
-      if (Math.abs(pointerX - down.clientX) < SLOP) return;
+      if (!reorders || Math.abs(pointerX - down.clientX) < SLOP) return;
       carried = carry(strip, tab, down.clientX);
       frame = requestAnimationFrame(scrollAtEdges);
     }
@@ -137,18 +158,19 @@ function press(strip: HTMLElement, tab: HTMLElement, down: PointerEvent, reorder
 /**
  * Lets a tab strip's tabs be dragged into a new order. The strip's tabs are its `[data-tab]` elements, named by that
  * value. Returns the strip's pointer-down handler: a press on a tab that travels becomes a drag, the tab follows the
- * pointer while the others make room, and the drop calls `reorder`. A strip of one tab has nothing to reorder, and a
- * press on a tab's close or on a name being edited is left alone.
+ * pointer while the others make room, and the drop calls `reorder`. With `lift`, a tab pulled up or down out of the
+ * strip goes to `lift` instead, even from a strip of one. Without it a strip of one tab has nothing to do, and a press on
+ * a tab's close or on a name being edited is always left alone.
  */
-export function useTabReorder(strip: RefObject<HTMLElement | null>, reorder: ReorderTab): (event: ReactPointerEvent<HTMLElement>) => void {
+export function useTabReorder(strip: RefObject<HTMLElement | null>, reorder: ReorderTab, lift?: LiftTab): (event: ReactPointerEvent<HTMLElement>) => void {
   const abandon = useRef<(() => void) | null>(null);
   useEffect(() => () => abandon.current?.(), []);
   return (event) => {
     const target = event.target as HTMLElement;
-    const tab = target.closest<HTMLElement>("[data-tab]:not([data-leaving])");
+    const tab = target.closest<HTMLElement>(TABS);
     if (event.button !== 0 || !tab || !strip.current || target.closest("input, .work-tab-close")) return;
-    if (strip.current.querySelectorAll("[data-tab]:not([data-leaving])").length < 2) return;
+    if (strip.current.querySelectorAll(TABS).length < 2 && !lift) return;
     abandon.current?.();
-    abandon.current = press(strip.current, tab, event.nativeEvent, reorder);
+    abandon.current = press(strip.current, tab, event.nativeEvent, reorder, lift);
   };
 }

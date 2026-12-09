@@ -6,7 +6,7 @@ import type { Project, RpcMethod, RpcParams, RpcResults, ThreadSummary } from "@
 import { fakeFileDisk, nthVersion } from "../fixtures/file-disk";
 import { useDrafts } from "../lib/file-drafts";
 import { useLayout, type FileSelection } from "../lib/layout";
-import { usePanelSessions } from "../lib/panel-tabs";
+import { sessionTabs, usePanelSessions } from "../lib/panel-tabs";
 import { invalidateTags, queryClient } from "../lib/client";
 import { core } from "../lib/rpc";
 import type { CodeEditorProps } from "./code-editor";
@@ -282,7 +282,7 @@ it("finishes a pending save in its original thread without hiding or focusing th
   await act(async () => write.resolve());
   await new Promise(requestAnimationFrame);
   expect(disk.files.get("src/cart.ts")?.text).toBe("mine\n");
-  expect(usePanelSessions.getState().sessions[`thread:${thread.id}`]?.tabs[0].entries).toEqual([{ kind: "newtab" }]);
+  expect(sessionTabs(usePanelSessions.getState().sessions[`thread:${thread.id}`]!)[0]!.entries).toEqual([{ kind: "newtab" }]);
   expect(screen.getByRole("tab", { name: "Memory", selected: true })).toBe(memory);
   expect(document.activeElement).toBe(memory);
 });
