@@ -1,4 +1,4 @@
-import type { MachineLoadReading, MemoryState, ThreadCost } from "./machine-load.js";
+import { JOB_CPU_PERCENT, JOB_MEMORY_BYTES, type MachineLoadReading, type MemoryState, type RunningCommand, type ThreadCost } from "./machine-load.js";
 
 /** The share of the computer's memory its threads' heavy jobs may hold together. Past it the rest of the computer pays in swap. */
 const JOBS_SHARE = 1 / 3;
@@ -10,15 +10,16 @@ const UNSEEN_BYTES = 4 * 1024 ** 3;
 const HOLD_MS = 45_000;
 /** How often the computer is read while a thread waits or a started job is followed. */
 const LOOK_MS = 2_500;
-/** And while a job told to start has yet to show, so that a job of a second or two is still caught and measured. */
+/** And while a thread told to start has yet to start its job, so that a job of a second or two is still caught and measured. */
 const WATCH_MS = 1_000;
-/** A thread told to start has this long to show its job before its room goes to another. */
+/** A thread told to start has this long to start its job, and a command it starts this long to show its weight, before the room goes to another. */
 const SHOW_MS = 20_000;
-/** A job out of sight for less than this is between two of its steps, not over. */
-const GONE_MS = 5_000;
 /** A thread told there is no room yet keeps its place this long without asking again. */
 const PLACE_MS = 120_000;
-/** A command running this long is a server or a watcher: part of the computer's state, nothing to wait out. */
+/**
+ * A command running this long is a server or a watcher: part of the computer's state, nothing to wait out. One that
+ * was asked room for is a long job while it works, and counts until it ends or comes to rest.
+ */
 const LASTING_SECONDS = 600;
 /** A job that ran smaller than remembered lowers its size by this much at most, so one run cut short does not pass for the job. */
 const SHRINK = 0.8;
@@ -44,48 +45,72 @@ export interface RoomAnswer {
   reading: MachineLoadReading;
 }
 
-/** A job a thread was told to start: its room is kept until the job has shown and ended. */
+/** A job a thread was told to start: its room is kept until the job ends, or until it is clear none was started. */
 interface Turn {
+  threadId: string;
   job: string;
   needBytes: number;
   at: number;
-  /** The most its job has held, and when it was last in sight, once it has shown. */
-  shown: { peakBytes: number; at: number } | null;
+  /** The command taken for its job: the first its thread starts after it that holds enough to tell from a helper. */
+  pid: number | null;
+  /** The most its job has held. Until one is taken, the most any command started after it has. */
+  peakBytes: number;
+}
+
+/** A thread's place in the line: when it first asked for the room it still waits for, and when it was last told there is none. */
+interface Place {
+  since: number;
+  refusedAt: number | null;
 }
 
 interface Waiter {
   threadId: string;
   job: string;
   asked: number;
+  /** Whether its thread still waits for the answer. */
+  waits(): boolean;
   answer(answer: RoomAnswer): void;
   fail(error: unknown): void;
 }
 
-/** A command as its job is remembered: without the settings and folder changes before it, or what its output goes into. */
-export function jobCommand(command: string): string {
-  const last = command.split(/&&|;/).at(-1) ?? command;
-  return (last.split(/\s[|>]|\s\d>/)[0] ?? last)
-    .trim()
-    .replace(/^(?:\w+=\S+\s+)+/, "")
-    .replace(/\s+/g, " ");
+/** Steps of a command that hold nothing themselves: a folder change, a setting, a word printed. */
+const LIGHT_STEP = /^(?:cd|pushd|popd|export|source|echo|true)\b|^\.\s|^\w+=\S*$/;
+/** Settings before a command, quoted or not: `NODE_OPTIONS="--a --b" CI=1`. */
+const SETTINGS = /^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
+
+/** One step of a command as it is remembered: without the brackets and settings around it, or what its output goes into. */
+function jobStep(step: string): string {
+  const bare = step.replace(/^[\s(]+|[\s)]+$/g, "").replace(SETTINGS, "");
+  return (bare.split(/\s[|>]|\s\d>/)[0] ?? "").trim().replace(/\s+/g, " ");
 }
 
-/** What a thread's heavy commands hold, leaving out the ones that have run so long they are servers or watchers. */
-const jobBytes = (cost: ThreadCost | undefined): number => (cost?.jobs ?? []).reduce((sum, job) => sum + (job.runningSeconds < LASTING_SECONDS ? job.memoryBytes : 0), 0);
+/**
+ * A command as its job is remembered: every step that does work, without the folder changes and settings around it or
+ * what its output goes into. A chain is one job, since its steps are started as one.
+ */
+export function jobCommand(command: string): string {
+  const steps = command
+    .split(/&&|\|\||;/)
+    .map(jobStep)
+    .filter((step) => step && !LIGHT_STEP.test(step));
+  return steps.join(" && ") || command.trim();
+}
+
+const heaviest = (commands: RunningCommand[]): RunningCommand | undefined =>
+  commands.reduce<RunningCommand | undefined>((most, command) => (most && most.memoryBytes >= command.memoryBytes ? most : command), undefined);
 
 /**
  * Says when a thread's heavy job may start, so the threads of one computer do not fill its memory together. Each job is
  * counted at what its command held the last time it ran in its project, and the jobs running and about to start may hold
- * a share of the computer's memory between them. A thread nobody else stands before starts at once, whatever the memory:
+ * a share of the computer's memory between them. A job nothing else stands before starts at once, whatever the memory:
  * waiting would bring it no room.
  */
 export class JobRoom {
-  private readonly turns = new Map<string, Turn>();
-  /** By thread: when it first asked for the room it still waits for. */
-  private readonly places = new Map<string, number>();
-  /** Jobs whose first run never showed: too short or too light to measure, so not worth taking turns for. */
-  private readonly unseen = new Set<string>();
+  private turns: Turn[] = [];
+  private readonly places = new Map<string, Place>();
   private waiters: Waiter[] = [];
+  /** Whether this computer's processes have ever been read. Where they never were there is nothing to take turns on. */
+  private sees = false;
   private looking = false;
   private nudge: () => void = () => undefined;
 
@@ -95,12 +120,15 @@ export class JobRoom {
     private readonly clock: RoomClock = wallClock,
   ) {}
 
-  /** Answers when the thread may start `command`: at once with room, else when room comes or the hold runs out. */
-  ask({ id: threadId, projectId }: { id: string; projectId: string }, command: string): Promise<RoomAnswer> {
+  /**
+   * Answers when the thread may start `command`: at once with room, else when room comes or the hold runs out. A
+   * thread that no longer `waits`, as one stopped by its person, is given none: its question fails.
+   */
+  ask({ id: threadId, projectId }: { id: string; projectId: string }, command: string, waits: () => boolean = () => true): Promise<RoomAnswer> {
     const asked = this.clock.now();
-    if (!this.places.has(threadId)) this.places.set(threadId, asked);
+    if (!this.places.has(threadId)) this.places.set(threadId, { since: asked, refusedAt: null });
     const job = `${projectId} ${jobCommand(command)}`;
-    const answer = new Promise<RoomAnswer>((resolve, reject) => this.waiters.push({ threadId, job, asked, answer: resolve, fail: reject }));
+    const answer = new Promise<RoomAnswer>((resolve, reject) => this.waiters.push({ threadId, job, asked, waits, answer: resolve, fail: reject }));
     if (this.looking) this.nudge();
     else void this.look();
     return answer;
@@ -110,11 +138,13 @@ export class JobRoom {
   private async look(): Promise<void> {
     this.looking = true;
     try {
-      while (this.waiters.length || this.turns.size) {
+      while (this.waiters.length || this.turns.length) {
         const reading = await this.read();
-        this.follow(reading);
+        // A read that could not see the processes ends no turn and gives no room: nothing is known to have changed.
+        if (reading.threads) this.follow(reading.threads);
+        this.sees ||= reading.threads !== null;
         this.answer(reading);
-        if (this.waiters.length || this.turns.size) await this.rest();
+        if (this.waiters.length || this.turns.length) await this.rest();
       }
     } catch (error) {
       for (const waiter of this.waiters.splice(0)) waiter.fail(error);
@@ -126,54 +156,110 @@ export class JobRoom {
   /** Until the next look is due, or a new question arrives. */
   private rest(): Promise<void> {
     const asked = new Promise<void>((resolve) => (this.nudge = resolve));
-    const unshown = [...this.turns.values()].some((turn) => !turn.shown);
-    return Promise.race([this.clock.sleep(unshown ? WATCH_MS : LOOK_MS), asked]);
+    const unstarted = this.turns.some((turn) => turn.pid === null);
+    return Promise.race([this.clock.sleep(unstarted ? WATCH_MS : LOOK_MS), asked]);
   }
 
-  /** A turn ends with its job, whose size is then remembered, or unused when no job shows in time. */
-  private follow({ threads }: MachineLoadReading): void {
+  /** Each turn takes its job and ends with it, and a place nobody came back for is given up. */
+  private follow(threads: Map<string, ThreadCost>): void {
     const now = this.clock.now();
-    for (const [threadId, turn] of this.turns) {
-      const bytes = jobBytes(threads.get(threadId));
-      if (bytes > 0) turn.shown = { peakBytes: Math.max(turn.shown?.peakBytes ?? 0, bytes), at: now };
-      else if (turn.shown && now - turn.shown.at >= GONE_MS) {
-        this.sizes.set(turn.job, Math.max(turn.shown.peakBytes, (this.sizes.get(turn.job) ?? 0) * SHRINK));
-        this.turns.delete(threadId);
-      } else if (!turn.shown && now - turn.at > SHOW_MS) {
-        this.unseen.add(turn.job);
-        this.turns.delete(threadId);
-      }
+    for (const turn of [...this.turns]) {
+      const commands = threads.get(turn.threadId)?.commands ?? [];
+      if (turn.pid === null) this.watch(turn, commands, now);
+      else this.measure(turn, commands);
     }
     const waiting = new Set(this.waiters.map((waiter) => waiter.threadId));
-    for (const [threadId, since] of this.places) if (!waiting.has(threadId) && now - since > PLACE_MS) this.places.delete(threadId);
+    for (const [threadId, { since, refusedAt }] of this.places) if (!waiting.has(threadId) && now - (refusedAt ?? since) > PLACE_MS) this.places.delete(threadId);
   }
 
-  /** Gives room in the order threads first asked, and tells whoever has waited a whole hold that there is none yet. */
+  /**
+   * A turn's job is the heaviest command its thread started after it, once that holds enough to tell it from the
+   * helpers an agent starts around its work. With none in time the turn ends: a job that stayed light is remembered
+   * as light, and one that was never started is not remembered at all.
+   */
+  private watch(turn: Turn, commands: RunningCommand[], now: number): void {
+    const age = now - turn.at;
+    const taken = new Set(this.turns.map((each) => each.pid));
+    // ps tells a command's age in whole seconds, so one is only known to have started after the turn a second on.
+    const started = commands.filter((command) => (command.runningSeconds + 1) * 1000 <= age && !taken.has(command.pid));
+    const job = heaviest(started);
+    turn.peakBytes = Math.max(turn.peakBytes, job?.memoryBytes ?? 0);
+    if (job && job.memoryBytes >= JOB_MEMORY_BYTES) turn.pid = job.pid;
+    else if (age > SHOW_MS && started.every((command) => command.runningSeconds * 1000 >= SHOW_MS)) {
+      if (turn.peakBytes > 0 && this.sizes.get(turn.job) === undefined) this.sizes.set(turn.job, turn.peakBytes);
+      this.end(turn);
+    }
+  }
+
+  /** A turn ends with its job, whose size is then remembered. A job at rest after running long is a server: its turn ends as if it had. */
+  private measure(turn: Turn, commands: RunningCommand[]): void {
+    const job = commands.find(({ pid }) => pid === turn.pid);
+    const server = job !== undefined && job.runningSeconds >= LASTING_SECONDS && job.cpuPercent < JOB_CPU_PERCENT;
+    if (job && !server) turn.peakBytes = Math.max(turn.peakBytes, job.memoryBytes);
+    else {
+      this.sizes.set(turn.job, Math.max(turn.peakBytes, (this.sizes.get(turn.job) ?? 0) * SHRINK));
+      this.end(turn);
+    }
+  }
+
+  private end(turn: Turn): void {
+    this.turns = this.turns.filter((each) => each !== turn);
+  }
+
+  /**
+   * Gives room in the order threads first asked, and tells whoever has waited a whole hold that there is none yet. A
+   * job already told so once is not passed again: those behind it wait until it has started. On a computer whose
+   * processes were never read every job starts: nothing can be told against it.
+   */
   private answer(reading: MachineLoadReading): void {
     const now = this.clock.now();
-    const place = (waiter: Waiter) => this.places.get(waiter.threadId) ?? waiter.asked;
-    for (const waiter of this.waiters.splice(0).sort((a, b) => place(a) - place(b))) {
+    const since = (waiter: Waiter) => this.places.get(waiter.threadId)?.since ?? waiter.asked;
+    let open = reading.threads !== null;
+    for (const waiter of this.waiters.splice(0).sort((a, b) => since(a) - since(b))) {
+      if (!waiter.waits()) {
+        waiter.fail(new Error("The call was given up before there was room."));
+        continue;
+      }
       const needBytes = this.sizes.get(waiter.job) ?? UNSEEN_BYTES;
       const waitedMs = now - waiter.asked;
-      if (!this.beingMeasured(waiter) && this.hasRoom(reading, waiter.threadId, needBytes)) {
-        this.turns.set(waiter.threadId, { job: waiter.job, needBytes, at: now, shown: null });
+      const fits = reading.threads !== null && this.hasRoom(reading.memory, reading.threads, waiter.threadId, needBytes);
+      if (!this.sees || (open && fits && !this.beingMeasured(waiter.job))) {
+        if (this.sees) this.turns.push({ threadId: waiter.threadId, job: waiter.job, needBytes, at: now, pid: null, peakBytes: 0 });
         this.places.delete(waiter.threadId);
         waiter.answer({ start: true, waitedMs, reading });
-      } else if (waitedMs >= HOLD_MS) waiter.answer({ start: false, waitedMs, reading });
-      else this.waiters.push(waiter);
+        continue;
+      }
+      const place = this.places.get(waiter.threadId);
+      if (!fits && place?.refusedAt != null) open = false;
+      if (waitedMs < HOLD_MS) this.waiters.push(waiter);
+      else {
+        if (place) place.refusedAt = now;
+        waiter.answer({ start: false, waitedMs, reading });
+      }
     }
   }
 
   /** A job nobody has measured runs one at a time: its first run tells what the rest of its kind may start beside. */
-  private beingMeasured({ threadId, job }: Waiter): boolean {
-    return this.sizes.get(job) === undefined && !this.unseen.has(job) && [...this.turns].some(([id, turn]) => id !== threadId && turn.job === job);
+  private beingMeasured(job: string): boolean {
+    return this.sizes.get(job) === undefined && this.turns.some((turn) => turn.job === job);
   }
 
-  /** There is room when no other thread holds a job or a turn, and else when theirs and this one fit the jobs' share. */
-  private hasRoom({ memory, threads }: MachineLoadReading, threadId: string, needBytes: number): boolean {
+  /**
+   * There is room when nothing is held that the job would start beside, and else when that and the job fit the jobs'
+   * share. Held are the turns, the asking thread's own among them, each at the larger of what its job needs and holds,
+   * and the heavy commands other threads started without asking, until they have run long enough to be servers. What
+   * the asking thread started without asking is its own to weigh: waiting would not end it.
+   */
+  private hasRoom(memory: MachineLoadReading["memory"], threads: Map<string, ThreadCost>, threadId: string, needBytes: number): boolean {
+    const asked = new Set(this.turns.map((turn) => turn.pid));
     let heldBytes = 0;
-    for (const id of new Set([...threads.keys(), ...this.turns.keys()])) {
-      if (id !== threadId) heldBytes += Math.max(jobBytes(threads.get(id)), this.turns.get(id)?.needBytes ?? 0);
+    for (const turn of this.turns) {
+      const job = threads.get(turn.threadId)?.commands.find((command) => command.pid === turn.pid);
+      heldBytes += Math.max(turn.needBytes, job?.memoryBytes ?? 0);
+    }
+    for (const [id, cost] of threads) {
+      if (id === threadId) continue;
+      for (const job of cost.jobs) if (!asked.has(job.pid) && job.runningSeconds < LASTING_SECONDS) heldBytes += job.memoryBytes;
     }
     return heldBytes === 0 || heldBytes + needBytes <= memory.totalBytes * JOBS_SHARE * SHARE_LEFT[memory.state];
   }

@@ -720,10 +720,10 @@ export class RunService {
 
   isLive = (runId: string): boolean => this.live.has(runId);
 
-  /** The process serving a run now (`RunLive.capture`). */
+  /** `RunLive`'s own: the process serving a run now, each agent process on this computer, and whether a run's agent is at work. */
   captureProcess = (runId: string): (() => boolean) => this.liveView.capture(runId);
-  /** Each thread's agent process on this computer now (`RunLive.threadProcesses`). */
   threadProcesses = () => this.liveView.threadProcesses();
+  atWork = (runId: string): boolean => this.liveView.atWork(runId);
 
   rewindCut = (agent: HarnessId, input: RewindCutInput): Promise<RewindCut> | undefined => this.adapters[agent].cutPoint?.(input);
 

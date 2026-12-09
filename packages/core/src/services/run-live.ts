@@ -54,12 +54,22 @@ export class RunLive {
     return () => process !== undefined && this.live.get(runId) === process;
   }
 
-  /** Each thread's agent process on this computer now. An agent that runs elsewhere, as in a cloud workspace, has none. */
+  /**
+   * Each agent process on this computer now, by the thread it works for: its own, or the one that owns its task. A
+   * task no thread owns is told by its run, so its agent is counted all the same. An agent that runs elsewhere, as in
+   * a cloud workspace, has no process here.
+   */
   threadProcesses(): { threadId: string; pid: number }[] {
-    return [...this.live.values()].flatMap(({ run }) => {
+    return [...this.live.values()].flatMap(({ run, scope }) => {
       const pid = agentProcess(run.id);
-      return run.threadId && pid ? [{ threadId: run.threadId, pid }] : [];
+      return pid ? [{ threadId: run.threadId ?? scope.task?.threadId ?? run.id, pid }] : [];
     });
+  }
+
+  /** Whether a run's agent is at work now, in a turn or in what it left running behind one. */
+  atWork(runId: string): boolean {
+    const entry = this.live.get(runId);
+    return entry !== undefined && working(entry);
   }
 
   get compactions(): ReadonlyMap<string, Promise<void>> {

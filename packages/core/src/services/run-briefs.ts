@@ -3,7 +3,7 @@ import { DEFAULT_CLAUDE_ACCOUNT, WORKSPACE_ID, type Project, type RunMode, type 
 import { taskOwnerAccount, threadAccount } from "./claude-account-separation.js";
 import type { RunHooks } from "./run-types.js";
 
-/** Nothing else tells an agent what the other threads are running on the computer they share. */
+/** Nothing else tells an agent what the other threads are running on the computer they share. A task's agent shares it too. */
 const HEAVY_JOBS =
   "A full test suite, lint, a type check or a build can hold several GB of memory, and every thread on this computer shares it. Before you start one, call machine_load with the command, and start it when the answer says start: true. The call itself waits while other threads' jobs finish, so do not sleep or poll around it. A run of a few test files needs no call. Subagents you start do not see this rule: put it in their brief, or keep those jobs for yourself.";
 
@@ -31,6 +31,7 @@ export class RunBriefs {
     }
     lines.push("", "Stay inside this task. Do not create tasks; task_list and task_get show sibling tasks if you need context.");
     if (mode === "plan") lines.push("", "Plan mode: investigate and produce a concrete plan. Do not modify files or run commands that change state.");
+    lines.push("", HEAVY_JOBS);
     lines.push(
       "",
       this.hooks.memoryEnabled?.() === false

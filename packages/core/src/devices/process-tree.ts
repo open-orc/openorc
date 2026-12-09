@@ -11,10 +11,18 @@ export interface RunningProcess {
   command: string;
 }
 
-/** Every process on this computer, by pid, in one read of ps. None where ps cannot be run, as on Windows. */
+/** Whether this computer's processes can be read at all: Windows has no ps. */
+export const readsProcesses = (system: Pick<DeviceSystem, "platform">): boolean => system.platform !== "win32";
+
+/**
+ * Every process on this computer, by pid, in one read of ps. None where they cannot be read, as on Windows. A read
+ * that fails where they can throws: an empty answer would pass for a computer at rest.
+ */
 export async function runningProcesses(system: DeviceSystem): Promise<Map<number, RunningProcess>> {
-  const printed = await system.run("ps", ["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="], { timeoutMs: 5000 });
   const running = new Map<number, RunningProcess>();
+  if (!readsProcesses(system)) return running;
+  const printed = await system.run("ps", ["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="], { timeoutMs: 5000 });
+  if (printed.code !== 0 || printed.timedOut) throw new Error("This computer's processes could not be read.");
   for (const line of printed.stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (!match) continue;
