@@ -142,7 +142,11 @@ async function launch(empty = true) {
   assert.equal(runtime.packaged, true);
   assert.equal(runtime.profile, profile);
   assert.equal(runtime.home, env.HOME);
-  assert.ok(await session.renderer(`!!window.openorc && document.querySelector('#root')?.childElementCount > 0`), "Preload and renderer mounted");
+  // The page loads before the app does: main.tsx imports start.tsx, which draws. A window that could not start draws
+  // its failure screen in the same place.
+  await until(() => session.renderer(`!!window.openorc && document.querySelector('#root')?.childElementCount > 0`), "preload and renderer mounted");
+  const failure = await session.renderer(`document.querySelector('#root > [role="alert"]')?.textContent ?? null`);
+  assert.equal(failure, null, `The app drew its failure screen: ${failure}`);
   await session.renderer(`(${installRpcBridge.toString()})()`);
   session.rpc = (method, params = {}) => session.renderer(`window.packagedSmokeRpc(${JSON.stringify(method)},${JSON.stringify(params)})`);
   const info = await session.rpc("system.info");
