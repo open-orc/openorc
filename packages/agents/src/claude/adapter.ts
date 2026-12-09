@@ -212,6 +212,8 @@ function prepareClaudeLaunch(spec: RunSpec, launch: AgentLaunchEnvironment, opti
   const env = artifact.env;
   // Claude Code refuses to nest inside itself; the app is not a Claude session.
   delete env["CLAUDECODE"];
+  // Claude backs up each file its tools edit, wherever it is, which a rewind puts back.
+  env["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"] ??= "true";
   const shared = env[SHARED_CLAUDE_CONFIG_DIR];
   delete env[SHARED_CLAUDE_CONFIG_DIR];
   // Claude keeps plan files in its own plans directory, as in its desktop app. The

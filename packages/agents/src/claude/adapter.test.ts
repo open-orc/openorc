@@ -826,6 +826,16 @@ describe("Claude MCP startup", () => {
       await handle.wait();
     }
   });
+
+  it("has Claude back up each file its tools edit, which a rewind puts back", async () => {
+    const handle = start({}, { ...process.env, CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: undefined });
+    try {
+      expect(spawned().env["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]).toBe("true");
+    } finally {
+      handle.close();
+      await handle.wait();
+    }
+  });
 });
 
 describe("Claude Artifact tool", () => {
