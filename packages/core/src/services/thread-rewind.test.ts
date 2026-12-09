@@ -772,6 +772,25 @@ describe("undo and redo", () => {
     expect(live().spec.forkSession).toBeUndefined();
   });
 
+  it("keep Rewind on in the branch that never compacted, after the other branch compacts", async () => {
+    const { thread, run } = await conversation();
+    await rpc("runs.send", { runId: run.id, text: "Third", messageId: "m3" });
+    await turn(thread, "three\n");
+    cutPoint.mockResolvedValueOnce({ at: "reply-to-second" });
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m3", restore: "conversation" });
+    const rewind = rewinds.latest(core.db, thread.id)!;
+    await core.threads.rewinds.switch({ id: thread.id, rewindId: rewind.id, to: "original" });
+    const carried = await nextMessage(thread, "Fourth", "m4");
+    // As Claude does: a fork of a session is recorded under a new id, a resumed session under its own.
+    await turn(thread, "four\n", carried.forkSession ? "carried-on-session" : "original-session");
+    live().handle.emit("event", { type: "activity.updated", runId: live().spec.runId, ts: Date.now(), activityId: "compaction-1", label: COMPACTING_CONTEXT, status: "success" });
+
+    expect(core.threads.rewinds.blocked({ id: thread.id })).toEqual({ messageIds: ["m4"] });
+    await core.threads.rewinds.switch({ id: thread.id, rewindId: rewind.id, to: "rewound" });
+    expect(core.threads.rewinds.blocked({ id: thread.id })).toEqual({ messageIds: ["m4"] });
+    expect(await nextMessage(thread, "Third, again", "m5")).toMatchObject({ resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-to-second" });
+  });
+
   it("tell open windows and phones to load the conversation's runs again, after a rewind, an undo and a redo", async () => {
     const { thread, run } = await conversation();
     const reloaded = () =>
