@@ -6,6 +6,8 @@ const GB = 1024 ** 3;
 
 interface Running {
   threadId: string;
+  /** The command line its agent started it with. */
+  line: string;
   gb: number;
   startedAt: number;
   /** Share of one core: a job at work holds one, a server at rest next to none. */
@@ -19,9 +21,9 @@ function computer(sizes = new Map<string, number>()) {
   const clock: RoomClock = { now: () => world.time, sleep: (ms) => new Promise((wake) => sleepers.push({ until: world.time + ms, wake })) };
   const costs = (): Map<string, ThreadCost> => {
     const threads = new Map<string, ThreadCost>();
-    for (const [pid, { threadId, gb, startedAt, cpu }] of world.commands) {
+    for (const [pid, { threadId, line, gb, startedAt, cpu }] of world.commands) {
       const cost = threads.get(threadId) ?? { memoryBytes: 0, cpuPercent: 0, commands: [], jobs: [] };
-      const command: RunningCommand = { pid, name: "job", memoryBytes: gb * GB, cpuPercent: cpu, runningSeconds: Math.floor((world.time - startedAt) / 1000) };
+      const command: RunningCommand = { pid, line, name: "job", memoryBytes: gb * GB, cpuPercent: cpu, runningSeconds: Math.floor((world.time - startedAt) / 1000) };
       cost.commands.push(command);
       if (gb >= 0.25 || cpu >= 50) cost.jobs.push(command);
       threads.set(threadId, { ...cost, memoryBytes: cost.memoryBytes + command.memoryBytes, cpuPercent: cost.cpuPercent + cpu });
@@ -38,17 +40,17 @@ function computer(sizes = new Map<string, number>()) {
     }
   };
   let pids = 100;
-  /** A thread's agent starts a command, now or `ago` seconds back. */
-  const run = (threadId: string, gb: number, { ago = 0, cpu = 100 } = {}) => {
-    world.commands.set(++pids, { threadId, gb, startedAt: world.time - ago * 1000, cpu });
+  /** A thread's agent starts a command, now or `ago` seconds back: one worded `as` given, else as nothing a thread asked for. */
+  const run = (threadId: string, gb: number, { ago = 0, cpu = 100, as = "node scripts/other.mjs" } = {}) => {
+    world.commands.set(++pids, { threadId, line: shell(as), gb, startedAt: world.time - ago * 1000, cpu });
     return pids;
   };
   const room = new JobRoom(read, sizes, clock);
-  /** A thread is told to start, and a moment later starts its job at `gb`. */
+  /** A thread is told to start, and a moment later starts its job at `gb`, worded as it asked. */
   const start = async (threadId: string, command: string, gb: number) => {
     expect(await room.ask(thread(threadId), command)).toMatchObject({ start: true });
     await pass(1_500);
-    return run(threadId, gb);
+    return run(threadId, gb, { as: command });
   };
   /** An agent that asks again four seconds after each "no room yet", as the tool tells it to. */
   const keepAsking = (threadId: string, command: string) => {
@@ -70,6 +72,9 @@ function computer(sizes = new Map<string, number>()) {
 
 const thread = (id: string, projectId = "studio") => ({ id, projectId });
 
+/** The shell an agent runs a command through, as Claude does. */
+const shell = (command: string) => `/bin/zsh -c source snapshot.sh && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`;
+
 /** What a question has been answered so far, if anything. */
 function watch(question: Promise<RoomAnswer>) {
   const seen: { answer: RoomAnswer | null } = { answer: null };
@@ -84,6 +89,7 @@ describe("jobCommand", () => {
     expect(jobCommand("pnpm typecheck > /tmp/out.txt")).toBe("pnpm typecheck");
     expect(jobCommand('NODE_OPTIONS="--max-old-space-size=8192 --trace-gc" pnpm lint')).toBe("pnpm lint");
     expect(jobCommand("(cd apps/desktop && pnpm test)")).toBe("pnpm test");
+    expect(jobCommand("pnpm lint &> /tmp/lint.log")).toBe("pnpm lint");
   });
 
   it("keeps every step that does work, so a chain is one job and a word printed after it is none", () => {
@@ -184,29 +190,67 @@ describe("JobRoom", () => {
     expect(answers.map((seen) => seen.answer?.start)).toEqual([true, undefined, undefined]);
   });
 
-  it("remembers a job that stays light as light, so the next of its kind do not take turns", async () => {
+  it("knows a light job by its wording and remembers it as light, so the next of its kind do not take turns", async () => {
     const sizes = new Map<string, number>();
     const { pass, run, end, room } = computer(sizes);
-    await room.ask(thread("a"), "pnpm test");
-    const second = watch(room.ask(thread("b"), "pnpm test"));
+    await room.ask(thread("a"), "pnpm test -t 'takes turns'");
+    const second = watch(room.ask(thread("b"), "pnpm test -t 'takes turns'"));
     await pass(2_000);
-    const test = run("a", 0.05);
-    await pass(2_000);
-    end(test);
-    await pass(15_000);
+    // Worded with a folder before it and its output cut, and quoted again by the shell it runs through.
+    const test = run("a", 0.05, { as: "cd packages/core && pnpm test -t 'takes turns' 2>&1 | tail -20" });
+    await pass(25_000);
+    // It still runs past the 20 s a command has to show its weight: it is the job all the same, and b waits for its size.
     expect(second.answer).toBeNull();
+    end(test);
     await pass(3_000);
     expect(second.answer).toMatchObject({ start: true });
-    expect(sizes.get("studio pnpm test")! / GB).toBeCloseTo(0.05);
-    expect(await room.ask(thread("c"), "pnpm test")).toMatchObject({ start: true, waitedMs: 0 });
+    expect(sizes.get("studio pnpm test -t 'takes turns'")! / GB).toBeCloseTo(0.05);
+    expect(await room.ask(thread("c"), "pnpm test -t 'takes turns'")).toMatchObject({ start: true, waitedMs: 0 });
   });
 
-  it("frees the room of a thread that never started its job, without taking the job for a light one", async () => {
+  it("keeps what a job came to hold by its end, however light it started and whatever it was taken for before", async () => {
+    const job = "studio pod install && pnpm build";
+    const sizes = new Map([[job, 0.01 * GB]]);
+    const { world, pass, run, end, room } = computer(sizes);
+    await room.ask(thread("a"), "pod install && pnpm build");
+    await pass(2_000);
+    const build = run("a", 0.01, { as: "pod install && pnpm build" });
+    await pass(25_000);
+    world.commands.get(build)!.gb = 5;
+    await pass(5_000);
+    end(build);
+    await pass(3_000);
+    expect(sizes.get(job)! / GB).toBeCloseTo(5);
+  });
+
+  it("takes the command worded as asked for the job, not a heavier one its thread starts beside it", async () => {
     const sizes = new Map<string, number>();
-    const { pass, room } = computer(sizes);
+    const { world, pass, run, end, room } = computer(sizes);
+    await room.ask(thread("a"), "pnpm lint");
+    await pass(1_500);
+    const other = run("a", 2);
+    const lint = run("a", 0.1, { as: "NODE_OPTIONS='--max-old-space-size=8192' pnpm lint" });
+    await pass(3_000);
+    world.commands.get(lint)!.gb = 8;
+    await pass(3_000);
+    end(other);
+    await pass(3_000);
+    expect(sizes.size).toBe(0);
+    end(lint);
+    await pass(3_000);
+    expect(sizes.get("studio pnpm lint")! / GB).toBeCloseTo(8);
+  });
+
+  it("frees the room of a thread that never started its job, without taking a helper it started for the job", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
     for (const command of ["pnpm test", "pnpm lint", "pnpm typecheck"]) await room.ask(thread(command), command);
     const waiting = watch(room.ask(thread("d"), "pnpm build"));
-    await pass(19_000);
+    await pass(1_500);
+    const helper = run("pnpm lint", 0.04);
+    await pass(2_000);
+    end(helper);
+    await pass(15_500);
     expect(waiting.answer).toBeNull();
     await pass(4_000);
     expect(waiting.answer).toMatchObject({ start: true });
@@ -217,7 +261,7 @@ describe("JobRoom", () => {
     expect(lints.map((seen) => seen.answer?.start)).toEqual([true, undefined]);
   });
 
-  it("gives a job started late the time to show its weight", async () => {
+  it("takes the heaviest command for the job where none is worded as asked, and gives one started late the time to show its weight", async () => {
     const { world, pass, run, room } = computer();
     await room.ask(thread("a"), "pnpm lint");
     const waiting = watch(room.ask(thread("b"), "pnpm lint"));
@@ -351,7 +395,7 @@ describe("JobRoom", () => {
     await pass(3_000);
     expect(pressed.answer).toMatchObject({ start: true });
 
-    world.commands.set(other, { threadId: "a", gb: 11, startedAt: world.time - 3_600_000, cpu: 100 });
+    Object.assign(world.commands.get(other)!, { gb: 11, startedAt: world.time - 3_600_000 });
     expect(await room.ask(thread("c"), "pnpm build")).toMatchObject({ start: true });
   });
 

@@ -51,9 +51,11 @@ interface Turn {
   job: string;
   needBytes: number;
   at: number;
-  /** The command taken for its job: the first its thread starts after it that holds enough to tell from a helper. */
+  /** The steps of the command it was asked for, by which a command its thread starts is known for the job. */
+  steps: string[];
+  /** The command taken for its job, once its thread has started it. */
   pid: number | null;
-  /** The most its job has held. Until one is taken, the most any command started after it has. */
+  /** The most its job has held. */
   peakBytes: number;
 }
 
@@ -66,6 +68,7 @@ interface Place {
 interface Waiter {
   threadId: string;
   job: string;
+  steps: string[];
   asked: number;
   /** Whether its thread still waits for the answer. */
   waits(): boolean;
@@ -81,20 +84,33 @@ const SETTINGS = /^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 /** One step of a command as it is remembered: without the brackets and settings around it, or what its output goes into. */
 function jobStep(step: string): string {
   const bare = step.replace(/^[\s(]+|[\s)]+$/g, "").replace(SETTINGS, "");
-  return (bare.split(/\s[|>]|\s\d>/)[0] ?? "").trim().replace(/\s+/g, " ");
+  return (bare.split(/\s(?:[|>]|\d>|&>)/)[0] ?? "").trim().replace(/\s+/g, " ");
 }
 
-/**
- * A command as its job is remembered: every step that does work, without the folder changes and settings around it or
- * what its output goes into. A chain is one job, since its steps are started as one.
- */
-export function jobCommand(command: string): string {
+/** The steps of a command that do work, without the folder changes and settings around them or what their output goes into. */
+function jobSteps(command: string): string[] {
   const steps = command
     .split(/&&|\|\||;/)
     .map(jobStep)
     .filter((step) => step && !LIGHT_STEP.test(step));
-  return steps.join(" && ") || command.trim();
+  return steps.length ? steps : [command.trim()];
 }
+
+/** A command as its job is remembered: every step that does work. A chain is one job, since its steps are started as one. */
+export function jobCommand(command: string): string {
+  return jobSteps(command).join(" && ");
+}
+
+/** A command line as its words read, whatever quotes a shell needed around them. */
+const words = (line: string): string => line.replace(/['"\\]/g, "").replace(/\s+/g, " ");
+
+/** Whether a command an agent started runs one of `steps`: the shell it runs through holds the step as it was asked for. */
+function runs(command: RunningCommand, steps: string[]): boolean {
+  const line = words(command.line);
+  return steps.some((step) => line.includes(words(step)));
+}
+
+const heavy = (command: RunningCommand): boolean => command.memoryBytes >= JOB_MEMORY_BYTES;
 
 const heaviest = (commands: RunningCommand[]): RunningCommand | undefined =>
   commands.reduce<RunningCommand | undefined>((most, command) => (most && most.memoryBytes >= command.memoryBytes ? most : command), undefined);
@@ -127,8 +143,9 @@ export class JobRoom {
   ask({ id: threadId, projectId }: { id: string; projectId: string }, command: string, waits: () => boolean = () => true): Promise<RoomAnswer> {
     const asked = this.clock.now();
     if (!this.places.has(threadId)) this.places.set(threadId, { since: asked, refusedAt: null });
-    const job = `${projectId} ${jobCommand(command)}`;
-    const answer = new Promise<RoomAnswer>((resolve, reject) => this.waiters.push({ threadId, job, asked, waits, answer: resolve, fail: reject }));
+    const steps = jobSteps(command);
+    const job = `${projectId} ${steps.join(" && ")}`;
+    const answer = new Promise<RoomAnswer>((resolve, reject) => this.waiters.push({ threadId, job, steps, asked, waits, answer: resolve, fail: reject }));
     if (this.looking) this.nudge();
     else void this.look();
     return answer;
@@ -173,22 +190,21 @@ export class JobRoom {
   }
 
   /**
-   * A turn's job is the heaviest command its thread started after it, once that holds enough to tell it from the
-   * helpers an agent starts around its work. With none in time the turn ends: a job that stayed light is remembered
-   * as light, and one that was never started is not remembered at all.
+   * A turn's job is the command its thread started after it that runs what was asked for, however light it starts.
+   * Where none says so, as when the thread words its command another way, it is the heaviest one, once that holds
+   * enough to tell it from the helpers an agent starts around its work. With none in time the turn ends and nothing is
+   * remembered: nothing seen is known to be the job.
    */
   private watch(turn: Turn, commands: RunningCommand[], now: number): void {
     const age = now - turn.at;
     const taken = new Set(this.turns.map((each) => each.pid));
     // ps tells a command's age in whole seconds, so one is only known to have started after the turn a second on.
     const started = commands.filter((command) => (command.runningSeconds + 1) * 1000 <= age && !taken.has(command.pid));
-    const job = heaviest(started);
-    turn.peakBytes = Math.max(turn.peakBytes, job?.memoryBytes ?? 0);
-    if (job && job.memoryBytes >= JOB_MEMORY_BYTES) turn.pid = job.pid;
-    else if (age > SHOW_MS && started.every((command) => command.runningSeconds * 1000 >= SHOW_MS)) {
-      if (turn.peakBytes > 0 && this.sizes.get(turn.job) === undefined) this.sizes.set(turn.job, turn.peakBytes);
-      this.end(turn);
-    }
+    const job = started.find((command) => runs(command, turn.steps)) ?? heaviest(started.filter(heavy));
+    if (job) {
+      turn.pid = job.pid;
+      turn.peakBytes = job.memoryBytes;
+    } else if (age > SHOW_MS && started.every((command) => command.runningSeconds * 1000 >= SHOW_MS)) this.end(turn);
   }
 
   /** A turn ends with its job, whose size is then remembered. A job at rest after running long is a server: its turn ends as if it had. */
@@ -224,7 +240,7 @@ export class JobRoom {
       const waitedMs = now - waiter.asked;
       const fits = reading.threads !== null && this.hasRoom(reading.memory, reading.threads, waiter.threadId, needBytes);
       if (!this.sees || (open && fits && !this.beingMeasured(waiter.job))) {
-        if (this.sees) this.turns.push({ threadId: waiter.threadId, job: waiter.job, needBytes, at: now, pid: null, peakBytes: 0 });
+        if (this.sees) this.turns.push({ threadId: waiter.threadId, job: waiter.job, steps: waiter.steps, needBytes, at: now, pid: null, peakBytes: 0 });
         this.places.delete(waiter.threadId);
         waiter.answer({ start: true, waitedMs, reading });
         continue;

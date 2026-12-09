@@ -17,6 +17,8 @@ export interface ComputerMemory {
 export interface RunningCommand {
   /** The process the agent started it as. */
   pid: number;
+  /** That process's command line: the shell an agent runs a command through, holding the command as it was written. */
+  line: string;
   /** The program doing the work, such as eslint or Vitest. */
   name: string;
   memoryBytes: number;
@@ -126,9 +128,9 @@ function startedCommands(running: Map<number, RunningProcess>, agents: Set<numbe
   }
   const commands = new Map<number, RunningCommand[]>();
   for (const [pid, cost] of costs) {
-    const { parent, elapsed } = running.get(pid)!;
+    const { parent, elapsed, command: line } = running.get(pid)!;
     const name = serverName(heaviest.get(pid)!.command.replace(ABOVE_PACKAGES, ""));
-    commands.set(parent, [...(commands.get(parent) ?? []), { pid, name, memoryBytes: cost.memoryBytes, cpuPercent: cost.cpuPercent, runningSeconds: elapsedSeconds(elapsed) }]);
+    commands.set(parent, [...(commands.get(parent) ?? []), { pid, line, name, memoryBytes: cost.memoryBytes, cpuPercent: cost.cpuPercent, runningSeconds: elapsedSeconds(elapsed) }]);
   }
   return commands;
 }

@@ -82,12 +82,13 @@ describe("readMachineLoad", () => {
     if (!costs) throw new Error("The processes were not read.");
     expect([...costs.keys()]).toEqual(["a", "b"]);
     const lint = (kb(8) + kb(0.1) + 3072) * 1024;
-    const eslint = { pid: 110, name: "eslint", memoryBytes: lint, cpuPercent: 99.5, runningSeconds: 80 };
+    const eslint = { pid: 110, line: "/bin/zsh -c eval 'pnpm lint'", name: "eslint", memoryBytes: lint, cpuPercent: 99.5, runningSeconds: 80 };
+    const codegraph = { pid: 120, line: "node /tools/codegraph.js serve", name: "codegraph.js", memoryBytes: kb(0.05) * 1024, cpuPercent: 0, runningSeconds: 2400 };
     expect(costs.get("a")).toEqual({
       memoryBytes: lint + (kb(0.2) + kb(0.05)) * 1024,
       cpuPercent: 101.5,
       // Its tool server is a command it started too, though not one worth another thread's wait.
-      commands: [eslint, { pid: 120, name: "codegraph.js", memoryBytes: kb(0.05) * 1024, cpuPercent: 0, runningSeconds: 2400 }],
+      commands: [eslint, codegraph],
       jobs: [eslint],
     });
     expect(costs.get("b")).toEqual({ memoryBytes: kb(0.3) * 1024, cpuPercent: 0, commands: [], jobs: [] });
