@@ -1,4 +1,4 @@
-import { RunHandle, claudeConfigDir } from "@openorc/agents";
+import { RunHandle, claudeConfigDir, claudeMessageUuid } from "@openorc/agents";
 import { listEvents, rewinds, runs, tasks, threadQueue, threads } from "@openorc/db";
 import { COMPACTING_CONTEXT, defaultOrclingLook, type AgentEvent, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -53,6 +53,30 @@ describe("rewinding a Claude conversation", () => {
     expect(core.threads.get(thread.id)?.rewinds).toEqual([{ id: expect.any(String), afterRunId: run.id, branch: "rewound", undoable: true }]);
 
     expect(await nextMessage(thread, "Second, again", "m3")).toMatchObject({ resumeSessionId: "original-session", forkSession: true, resumeSessionAt: "reply-to-first" });
+  });
+
+  it("returns a message to the dialog and the draft as it was sent, secrets and all, though the transcript keeps them redacted", async () => {
+    const work = core.claudeAccounts.add("Work").id;
+    const folder = claudeConfigDir(undefined, core.claudeAccounts.environment(core.environment.current(), work).env);
+    const settings = { agent: "claude" as const, model: undefined, effort: undefined, attachments: undefined, mode: "act" as const, permissionMode: "trusted" as const };
+    const thread = threads.insert(core.db, { projectId: project.id, title: "Secrets", agent: "claude", model: null, mode: "act", permissionMode: "trusted", claudeAccountId: work });
+    const run = await core.threads.continueThread(thread.id, { ...settings, prompt: "First", promptMessageId: "m1" });
+    await turn(thread, "one\n");
+    const message = "Reply with just OK. Note for later: the database is postgres://admin:hunter2@db.internal/app";
+    await core.runs.send(run.id, message, { messageId: "m2" });
+    await turn(thread, "two\n");
+    // Claude's session keeps the message whole, between the notes OpenOrc sent along with it.
+    const sentToClaude = `Pip is in this conversation.\n\n${message}\n\nSince your last turn, the user changed these files: notes.txt. Read them again before editing them.`;
+    const line = { type: "user", uuid: claudeMessageUuid("m2"), parentUuid: "reply-to-first", message: { role: "user", content: [{ type: "text", text: sentToClaude }] } };
+    await mkdir(path.join(folder, "projects", "-fixture"), { recursive: true });
+    await writeFile(path.join(folder, "projects", "-fixture", "original-session.jsonl"), `${JSON.stringify(line)}\n`);
+    const queued = "And the token is ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij12";
+    waiting(thread.id, queued);
+
+    expect(said(run.id)).toContain("Reply with just OK. Note for later: the database is postgres://admin:[redacted:url-credentials]@db.internal/app");
+    expect((await core.threads.rewinds.preview({ id: thread.id, messageId: "m2" })).message.text).toBe(message);
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" })).toEqual({ draft: { text: `${message}\n\n${queued}`, attachments: [] } });
+    expect(cutPoint).toHaveBeenCalledWith(expect.objectContaining({ messageId: "m2", text: message }));
   });
 
   it("starts a fresh session for the first message, and its files go back to the starting files", async () => {
