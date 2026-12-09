@@ -93,12 +93,13 @@ async function startThread(prompt: string, extra: Partial<RpcParams<"threads.sta
   return { threadId: started.thread.id, runId };
 }
 
+/** Ends the turn and waits for the thread to rest. The core saves the folder with git first, which takes over a second on a busy runner. */
 async function endTurn(threadId: string, runId: string) {
   const { handle } = runs.get(runId)!;
   const ts = Date.now();
   handle.emit("event", { type: "message.completed", runId, role: "assistant", messageId: `reply-${runId}-${ts}`, text: "Done", ts });
   handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}-${ts}`, status: "success", durationMs: 1, ts });
-  await vi.waitFor(() => expect(core.runs.threadActivity(threadId)).toBe("idle"));
+  await vi.waitFor(() => expect(core.runs.threadActivity(threadId)).toBe("idle"), { timeout: 5_000 });
 }
 
 /** Saves through the editor's RPC, as the Files tab does. */
