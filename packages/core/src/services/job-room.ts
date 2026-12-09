@@ -90,7 +90,7 @@ function jobStep(step: string): string {
 /** The steps of a command that do work, without the folder changes and settings around them or what their output goes into. */
 function jobSteps(command: string): string[] {
   const steps = command
-    .split(/&&|\|\||;/)
+    .split(/&&|\|\||;|\n/)
     .map(jobStep)
     .filter((step) => step && !LIGHT_STEP.test(step));
   return steps.length ? steps : [command.trim()];
@@ -101,8 +101,15 @@ export function jobCommand(command: string): string {
   return jobSteps(command).join(" && ");
 }
 
-/** A command line as its words read, whatever quotes a shell needed around them. */
-const words = (line: string): string => line.replace(/['"\\]/g, "").replace(/\s+/g, " ");
+/**
+ * A command line as its words read, whatever quotes a shell needed around them. ps prints a line break or a tab inside
+ * one as `\012` or `\011`: each is the space between two words that it was.
+ */
+const words = (line: string): string =>
+  line
+    .replace(/\\01[12]/g, " ")
+    .replace(/['"\\]/g, "")
+    .replace(/\s+/g, " ");
 
 /** A text as a pattern that finds it as it stands. */
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -72,8 +72,8 @@ function computer(sizes = new Map<string, number>()) {
 
 const thread = (id: string, projectId = "studio") => ({ id, projectId });
 
-/** The shell an agent runs a command through, as Claude does. */
-const shell = (command: string) => `/bin/zsh -c source snapshot.sh && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`;
+/** The shell an agent runs a command through, as Claude does, and as ps prints its command line: a line break reads `\012`. */
+const shell = (command: string) => `/bin/zsh -c source snapshot.sh && eval '${command.replaceAll("'", `'"'"'`)}' < /dev/null && pwd -P >| /tmp/cwd`.replaceAll("\n", "\\012");
 
 /** What a question has been answered so far, if anything. */
 function watch(question: Promise<RoomAnswer>) {
@@ -96,6 +96,7 @@ describe("jobCommand", () => {
     expect(jobCommand("pnpm typecheck && pnpm lint && pnpm test")).toBe("pnpm typecheck && pnpm lint && pnpm test");
     expect(jobCommand('pnpm lint; echo "exit $?"')).toBe("pnpm lint");
     expect(jobCommand("echo done")).toBe("echo done");
+    expect(jobCommand("cd apps/desktop\npnpm typecheck\npnpm lint")).toBe("pnpm typecheck && pnpm lint");
   });
 });
 
@@ -253,6 +254,18 @@ describe("JobRoom", () => {
     end(tests);
     await pass(3_000);
     expect([...sizes.keys()]).toEqual(["studio pnpm --filter @openorc/mcp test"]);
+  });
+
+  it("knows a job on a line of its own in the command its thread runs", async () => {
+    const sizes = new Map<string, number>();
+    const { pass, run, end, room } = computer(sizes);
+    await room.ask(thread("a"), "pnpm test");
+    await pass(1_500);
+    const test = run("a", 0.1, { as: "cd /tmp\npnpm test\necho done" });
+    await pass(3_000);
+    end(test);
+    await pass(3_000);
+    expect(sizes.get("studio pnpm test")! / GB).toBeCloseTo(0.1);
   });
 
   it("does not know a job by its words inside longer ones", async () => {
