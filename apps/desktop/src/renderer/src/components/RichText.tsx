@@ -5,6 +5,7 @@ import { math } from "@streamdown/math";
 import { Check, Copy, Download, ExternalLink, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from "./icons";
 import { WorkingMark } from "./StateMark";
 import { reportRendererError } from "../lib/renderer-errors";
+import { syntaxThemes } from "../lib/syntax-colors";
 import { useTheme } from "../lib/theme";
 
 const icons = {
@@ -21,7 +22,7 @@ const icons = {
   ZoomOutIcon: ZoomOut,
 } satisfies IconMap;
 
-const code = createCodePlugin({ themes: ["github-light-default", "github-dark-default"] });
+const code = createCodePlugin({ themes: [syntaxThemes.light, syntaxThemes.dark] });
 let diagrams: Promise<DiagramPlugin> | undefined;
 function loadDiagrams() {
   return (diagrams ??= import("@streamdown/mermaid")

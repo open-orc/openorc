@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightCode } from "@lezer/highlight";
-import { highlight, syntaxColors, syntaxVariables } from "./theme";
+import { syntaxColors } from "../../lib/syntax-colors";
+import { highlight, syntaxVariables } from "./theme";
 import "./excerpt.css";
 
 type Token = { text: string; classes: string };

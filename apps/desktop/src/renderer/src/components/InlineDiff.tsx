@@ -4,6 +4,7 @@ import { CodeView, WorkerPoolContextProvider, type CodeViewHandle } from "@pierr
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 import { useTheme } from "../lib/theme";
 import { applyDiffIcons } from "./icons-diff";
+import { diffThemes } from "./diff-themes";
 
 const workerFactory = () => new DiffWorker();
 
@@ -31,7 +32,7 @@ function DiffItems({ items, height, label, lineNumbers = true }: { items: CodeVi
     <section aria-label={label} className="inline-diff my-2 min-w-0 overflow-hidden rounded-2xl" style={{ height, maxHeight: "55vh" }}>
       <WorkerPoolContextProvider
         poolOptions={{ workerFactory, poolSize: 2 }}
-        highlighterOptions={{ theme: { light: "github-light", dark: "github-dark" }, langs: ["ts", "tsx", "js", "jsx", "json", "css", "html", "md", "yaml", "sh", "py", "rs", "go"] }}
+        highlighterOptions={{ theme: diffThemes, langs: ["ts", "tsx", "js", "jsx", "json", "css", "html", "md", "yaml", "sh", "py", "rs", "go"] }}
       >
         <CodeView
           ref={viewer}
@@ -39,7 +40,7 @@ function DiffItems({ items, height, label, lineNumbers = true }: { items: CodeVi
           items={items}
           options={{
             diffStyle: "unified",
-            theme: { light: "github-light", dark: "github-dark" },
+            theme: diffThemes,
             themeType: theme,
             enableLineSelection: false,
             disableLineNumbers: !lineNumbers,

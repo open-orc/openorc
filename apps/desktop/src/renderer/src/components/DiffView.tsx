@@ -16,6 +16,7 @@ import {
 } from "@openorc/protocol";
 import { ChevronRight, X } from "./icons";
 import { applyDiffIcons } from "./icons-diff";
+import { diffThemes } from "./diff-themes";
 import { patchStat } from "@openorc/client";
 import { cn } from "../lib/cn";
 import { PLAIN_LINES } from "../lib/diff-lines";
@@ -60,13 +61,13 @@ interface Annotation {
 const plainLines = { diffIndicators: "classic", lineDiffType: "none", unsafeCSS: PLAIN_LINES } as const;
 
 /** What every file's viewer shares: layout, wrapping, colors, and the app's own header and icons. */
-function viewerOptions(diffStyle: "unified" | "split", wrap: boolean, theme: string, selectsRanges: boolean): FileDiffOptions<Annotation, undefined> {
+function viewerOptions(diffStyle: "unified" | "split", wrap: boolean, themeType: "light" | "dark", selectsRanges: boolean): FileDiffOptions<Annotation, undefined> {
   return {
     diffStyle,
     overflow: wrap ? "wrap" : "scroll",
     ...plainLines,
-    theme: { light: "github-light", dark: "github-dark" },
-    themeType: theme === "github-dark" ? "dark" : "light",
+    theme: diffThemes,
+    themeType,
     // The fold above carries the filename, the letter and the counts.
     disableFileHeader: true,
     // Unchanged runs fold to a full-width bar, so the diff stays edge to edge between hunks too.
@@ -76,9 +77,9 @@ function viewerOptions(diffStyle: "unified" | "split", wrap: boolean, theme: str
   };
 }
 
-/** The worker pool's highlighter: both GitHub themes, plain lines, and the languages a project usually holds. */
+/** The worker pool's highlighter: both of the app's themes, plain lines, and the languages a project usually holds. */
 const highlighter = {
-  theme: { light: "github-light", dark: "github-dark" },
+  theme: diffThemes,
   lineDiffType: plainLines.lineDiffType,
   langs: ["ts", "tsx", "js", "jsx", "json", "css", "html", "md", "yaml", "sh", "py", "rs", "go"],
 } satisfies ComponentProps<typeof WorkerPoolContextProvider>["highlighterOptions"];
@@ -272,7 +273,7 @@ export function DiffView({
     turn(path);
   };
 
-  const theme = dark ? "github-dark" : "github-light";
+  const themeType = dark ? "dark" : "light";
 
   return (
     <WorkerPoolContextProvider poolOptions={{ workerFactory, poolSize: 2 }} highlighterOptions={highlighter}>
@@ -289,7 +290,7 @@ export function DiffView({
                   <FileBlock
                     path={f.path}
                     chunk={f.chunk}
-                    theme={theme}
+                    themeType={themeType}
                     diffStyle={split ? "split" : "unified"}
                     comments={comments.filter((c) => c.path === f.path && c.line !== null)}
                     notes={fileNotes}
@@ -395,7 +396,7 @@ function useAnnotations(chunk: string, comments: ReviewComment[], notes: DiffNot
 function FileBlock({
   path,
   chunk,
-  theme,
+  themeType,
   diffStyle,
   comments,
   notes,
@@ -409,7 +410,7 @@ function FileBlock({
 }: {
   path: string;
   chunk: string;
-  theme: string;
+  themeType: "light" | "dark";
   diffStyle: "unified" | "split";
   comments: ReviewComment[];
   notes: DiffNote[];
@@ -443,7 +444,7 @@ function FileBlock({
   const wrap = useWordWrap((s) => s.wrap);
   // Stable while dragging: new options would make the viewer render the whole file again on every move.
   const options = useMemo((): FileDiffOptions<Annotation, undefined> => {
-    const base = viewerOptions(diffStyle, wrap, theme, selectsRanges);
+    const base = viewerOptions(diffStyle, wrap, themeType, selectsRanges);
     if (selectsRanges) {
       return {
         ...base,
@@ -465,7 +466,7 @@ function FileBlock({
         requestComment(point, point);
       },
     };
-  }, [diffStyle, wrap, theme, selectsRanges, onRequestComment, requestComment]);
+  }, [diffStyle, wrap, themeType, selectsRanges, onRequestComment, requestComment]);
 
   const composer = draft ? (
     <DraftComposer

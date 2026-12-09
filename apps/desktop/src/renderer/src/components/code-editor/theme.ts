@@ -2,35 +2,27 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { syntaxColors } from "../../lib/syntax-colors";
 
-/**
- * Syntax colors from Shiki's github-light and github-dark, the themes every diff in the app uses, so a file reads the
- * same in the editor as in its diff. Light and dark switch with the app's `.dark` root class.
- */
-export const syntaxColors = {
-  light: { comment: "#6a737d", keyword: "#d73a49", string: "#032f62", regexp: "#032f62", constant: "#005cc5", entity: "#6f42c1", tag: "#22863a", variable: "#e36209", invalid: "#b31d28" },
-  dark: { comment: "#6a737d", keyword: "#f97583", string: "#9ecbff", regexp: "#dbedff", constant: "#79b8ff", entity: "#b392f0", tag: "#85e89d", variable: "#ffab70", invalid: "#fdaeb7" },
-};
-
+/** The palette as the `--syntax-*` variables the highlight rules read. */
 export const syntaxVariables = (colors: Record<string, string>) => Object.fromEntries(Object.entries(colors).map(([name, color]) => [`--syntax-${name}`, color]));
 
+/** The app's syntax palette on CodeMirror's tags. Light and dark switch with the app's `.dark` root class. */
 export const highlight = HighlightStyle.define([
   { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--syntax-comment)" },
-  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.operator, t.unit], color: "var(--syntax-keyword)" },
-  { tag: [t.string, t.special(t.string), t.docString, t.character, t.attributeValue], color: "var(--syntax-string)" },
-  { tag: [t.regexp, t.url], color: "var(--syntax-regexp)" },
-  { tag: [t.number, t.integer, t.float, t.bool, t.null, t.atom, t.self, t.color, t.constant(t.variableName), t.standard(t.variableName), t.standard(t.typeName)], color: "var(--syntax-constant)" },
+  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.operator, t.unit, t.tagName, t.quote], color: "var(--syntax-structure)" },
+  { tag: t.escape, color: "var(--syntax-structure)", fontWeight: "bold" },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName)), t.className, t.typeName, t.definition(t.typeName), t.attributeName, t.macroName],
-    color: "var(--syntax-entity)",
+    color: "var(--syntax-name)",
   },
-  { tag: [t.tagName, t.quote, t.inserted], color: "var(--syntax-tag)" },
-  { tag: t.escape, color: "var(--syntax-tag)", fontWeight: "bold" },
-  { tag: [t.changed, t.special(t.variableName)], color: "var(--syntax-variable)" },
+  { tag: [t.string, t.special(t.string), t.docString, t.character, t.attributeValue, t.regexp, t.url, t.monospace], color: "var(--syntax-value)" },
+  { tag: [t.number, t.integer, t.float, t.bool, t.null, t.atom, t.self, t.color, t.constant(t.variableName), t.standard(t.variableName)], color: "var(--syntax-value)" },
+  { tag: t.inserted, color: "var(--syntax-inserted)" },
+  { tag: t.changed, color: "var(--syntax-changed)" },
   { tag: [t.invalid, t.deleted], color: "var(--syntax-invalid)" },
-  { tag: t.heading, color: "var(--syntax-constant)", fontWeight: "bold" },
-  { tag: t.monospace, color: "var(--syntax-constant)" },
-  { tag: t.link, color: "var(--syntax-regexp)", textDecoration: "underline" },
+  { tag: t.heading, color: "var(--syntax-structure)", fontWeight: "bold" },
+  { tag: t.link, color: "var(--syntax-structure)", textDecoration: "underline" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "bold" },
   { tag: t.strikethrough, textDecoration: "line-through" },
