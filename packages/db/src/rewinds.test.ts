@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "@openorc/protocol";
 import { Db } from "./database.js";
-import { forkViews } from "./fork-views.js";
+import { forkViews, runView } from "./fork-views.js";
 import { lastThreadMessage } from "./last-message.js";
 import { LedgerWriter, listEvents } from "./ledger.js";
 import { plans } from "./plans.js";
@@ -174,6 +174,66 @@ describe("a rewind", () => {
     expect(page("second")).toEqual(["Remember DATE", "Noted DATE", "turn.completed"]);
     expect(lastThreadMessage(db, threadId, 100)).toMatchObject({ text: "Noted DATE" });
     expect(rewinds.rewoundRuns(db, threadId)).toEqual(new Set());
+  });
+
+  it("keeps what Claude said before taking in a message sent while it worked, and leaves out the message and everything from the take-in", () => {
+    const { db, threadId, insertThread, run, page, found } = conversation();
+    const ask = "user-Reply with just OK.";
+    run("first", [
+      say("first", 10, "user", "Count to six hundred"),
+      { type: "turn.started", runId: "first", ts: 11, turnId: "counting" },
+      say("first", 12, "user", "Reply with just OK."),
+      say("first", 13, "assistant", "Six hundred. The answer is FORTY-TWO."),
+      { type: "message.received", runId: "first", ts: 14, messageId: ask },
+      say("first", 15, "assistant", "OK"),
+      turn("first", 16),
+    ]);
+    run("second", exchange("second", 20, "DATE"));
+    const kept = ["Count to six hundred", "turn.started", "Six hundred. The answer is FORTY-TWO."];
+
+    const rewind = rewinds.rewind(db, {
+      threadId,
+      messageId: ask,
+      eventId: rewinds.userMessage(db, threadId, ask)!.eventId,
+      originalSession: "original",
+      forkFromSession: "original",
+      forkAt: "reply",
+    });
+
+    expect(page("first")).toEqual(kept);
+    expect(rewinds.rewoundRuns(db, threadId)).toEqual(new Set(["second"]));
+    expect(rewinds.markerRun(db, rewind.id)).toBe("first");
+    expect(rewinds.userMessage(db, threadId, ask)).toBeNull();
+    expect(found("FORTY")).toEqual(["Code words: Six hundred. The answer is FORTY-TWO."]);
+    expect(found("Reply")).toEqual([]);
+    expect(lastThreadMessage(db, threadId, 100)).toMatchObject({ text: "Six hundred. The answer is FORTY-TWO." });
+    const fork = insertThread("Fork", threadId);
+    forkViews.record(db, fork, threadId, null);
+    expect(transcriptPage(db, "first", {}, runView(db, fork, "first")).events.map((event) => (event.type === "message.completed" ? event.text : event.type))).toEqual(kept);
+
+    rewinds.switch(db, rewind.id, null);
+    expect(page("first")).toEqual(["Count to six hundred", "turn.started", "Reply with just OK.", "Six hundred. The answer is FORTY-TWO.", "message.received", "OK", "turn.completed"]);
+    expect(page("second")).toHaveLength(3);
+    rewinds.switch(db, rewind.id, null);
+    expect(page("first")).toEqual(kept);
+  });
+
+  it("keeps the result of a tool that finished before Claude took in a message sent while it ran", () => {
+    const { db, threadId, run, page } = conversation();
+    const ask = "user-Also run the linter";
+    run("first", [
+      say("first", 10, "user", "Run the tests"),
+      { type: "tool.started", runId: "first", ts: 11, toolCallId: "tests", name: "Bash", input: { command: "pnpm test" }, parentToolCallId: null },
+      say("first", 12, "user", "Also run the linter"),
+      { type: "tool.completed", runId: "first", ts: 13, toolCallId: "tests", name: "Bash", output: "passed", isError: false },
+      { type: "message.received", runId: "first", ts: 14, messageId: ask },
+      say("first", 15, "assistant", "The tests pass. Linting now."),
+      turn("first", 16),
+    ]);
+
+    rewinds.rewind(db, { threadId, messageId: ask, eventId: rewinds.userMessage(db, threadId, ask)!.eventId, originalSession: "original", forkFromSession: "original", forkAt: "passed" });
+
+    expect(page("first")).toEqual(["Run the tests", "tool.started", "tool.completed"]);
   });
 
   it("swaps the two branches on undo and redo, keeping what each gained, and never touches another conversation", () => {
