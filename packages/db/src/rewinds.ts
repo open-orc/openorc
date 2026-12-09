@@ -65,6 +65,22 @@ export function shownEvent(eventId: string, runId: string): string {
     WHERE rewound_run.id = ${runId} AND ${eventId} BETWEEN rr.from_event_id AND rr.to_event_id)`;
 }
 
+/**
+ * SQL for the ids of the subagents a rewind took out: each one whose first event falls in a range its conversation's
+ * rewinds leave out now, and every subagent under one. A subagent goes whole with the turn that started it, and an
+ * undo or redo swaps it back with that turn. Every reader that leaves such subagents out uses this.
+ */
+export const rewoundSubagentIds = `WITH RECURSIVE rewound(id) AS (
+    SELECT s.thread_id FROM thread_rewinds rw
+      JOIN thread_rewind_ranges rr ON rr.rewind_id = rw.id AND rr.branch <> rw.branch
+      JOIN threads helper INDEXED BY threads_parent ON helper.parent_thread_id = rw.thread_id
+      JOIN subagents s ON s.thread_id = helper.id
+    WHERE helper.parent_thread_id IS NOT NULL
+      AND (SELECT e.id FROM events e WHERE e.run_id = s.run_id ORDER BY e.seq LIMIT 1) BETWEEN rr.from_event_id AND rr.to_event_id
+    UNION SELECT t.id FROM threads t INDEXED BY threads_parent JOIN rewound r ON t.parent_thread_id = r.id
+      WHERE t.parent_thread_id IS NOT NULL AND t.parent_relation = 'subagent'
+  ) SELECT id FROM rewound`;
+
 const BODY = "COALESCE(a.content, e.payload)";
 export const newestEvent = (db: Db): number => (db.stmt("SELECT COALESCE(MAX(id), 0) AS id FROM events").get() as { id: number }).id;
 
@@ -171,6 +187,11 @@ export const rewinds = {
       )
       .all(threadId, ...hidden.flat()) as { id: string }[];
     return new Set(rows.map((row) => row.id));
+  },
+
+  /** The ids `rewoundSubagentIds` names, for a query that can't hold the search for them itself. */
+  rewoundSubagents(db: Db): string[] {
+    return (db.stmt(rewoundSubagentIds).all() as { id: string }[]).map((row) => row.id);
   },
 
   /** The event id ranges the conversation's rewinds leave out now, inclusive. They only hide the conversation's own events. */
