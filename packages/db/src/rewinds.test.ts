@@ -58,6 +58,17 @@ describe("a rewind", () => {
     expect(page("other")).toHaveLength(3);
   });
 
+  it("leaves a message out of search when it was said in the same millisecond as the one before it", () => {
+    const { run, found, rewindTo } = conversation();
+    // A queued message goes out the moment the reply before it ends.
+    run("first", [say("first", 10, "user", "Remember APPLE"), say("first", 11, "assistant", "Noted APPLE"), turn("first", 11), say("first", 11, "user", "Remember QUOKKA")]);
+
+    rewindTo("QUOKKA");
+
+    expect(found("QUOKKA")).toEqual([]);
+    expect(found("APPLE").sort()).toEqual(["Code words: Noted APPLE", "Code words: Remember APPLE"]);
+  });
+
   it("shows what was said after it, and nothing it left out", () => {
     const { db, threadId, run, page, rewindTo } = conversation();
     run("first", [...exchange("first", 10, "APPLE"), ...exchange("first", 20, "BANANA")]);
