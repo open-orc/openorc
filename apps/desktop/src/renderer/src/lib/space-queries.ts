@@ -1,7 +1,7 @@
 import type { Project, RpcMethod, RpcParams, SpaceProject, SpacesStatus, ThreadSummary } from "@openorc/protocol";
 import { WORKSPACE_ID } from "@openorc/protocol";
 import { useThreadStart, type RpcQueryOptions } from "@openorc/client";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useRpc, useRpcs } from "./client";
 import { starts } from "./outbox";
 import { core } from "./rpc";
@@ -52,15 +52,26 @@ export function useSpaceRpcs<M extends RpcMethod>(method: M, params: readonly Rp
   const ownership = useSpaceNavigation((state) => state.ownership);
   const frozen = useFrozenSpace(current);
   const results = useRpcs(method, frozen ? [] : params.map((input) => spaceParams(method, input, current, ownership)), options);
+  const answers = useSameAnswers(results);
   useEffect(() => {
     if (current && method === "threads.list")
       spaceNavigation.getState().observe(
         current,
-        results.flatMap((result) => (result.data ?? []) as ThreadSummary[]),
+        answers.flatMap((rows) => (rows ?? []) as ThreadSummary[]),
         key,
       );
-  }, [current, key, method, results]);
+  }, [current, key, method, answers]);
   return results;
+}
+
+/**
+ * The reads' answers, the same list until one of them changes. The reads come back as a new list on every render, and
+ * recording on every render would let two reads that disagree about a thread overwrite each other without end.
+ */
+function useSameAnswers<T>(results: readonly { data: T }[]): readonly T[] {
+  const kept = useRef(results.map((result) => result.data));
+  if (results.length !== kept.current.length || results.some((result, index) => result.data !== kept.current[index])) kept.current = results.map((result) => result.data);
+  return kept.current;
 }
 
 /**

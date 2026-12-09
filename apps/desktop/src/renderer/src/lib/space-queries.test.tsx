@@ -1,17 +1,24 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { Component, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { OrganizationAccess, SpacesStatus } from "@openorc/protocol";
+import { WORKSPACE_ID, type OrganizationAccess, type SpacesStatus } from "@openorc/protocol";
 import { queryClient } from "./client";
 import { organizationContentGate } from "./organization-content-gate";
-import { spaceNavigation } from "./space-navigation";
-import { useSpaceProjects, useSpaceRpc, useSpaceThread } from "./space-queries";
+import { spaceNavigation, useSpaceNavigation } from "./space-navigation";
+import { useSpaceProjects, useSpaceRpc, useSpaceRpcs, useSpaceThread } from "./space-queries";
 
 const pending = vi.hoisted(() => new Map<string, (count: unknown) => void>());
+/** Thread lists that answer at once, by the filter they are read with. */
+const listed = vi.hoisted(() => new Map<string, unknown[]>());
 vi.mock("./rpc", () => ({
   core: {
     onPush: () => () => {},
-    call: vi.fn((_method: string, params: { spaceId: string; ownership: string }) => new Promise<unknown>((resolve) => pending.set(`${params.spaceId}:${params.ownership}`, resolve))),
+    call: vi.fn((method: string, params: { spaceId: string; ownership: string; filter?: string }) =>
+      method === "threads.list" && params.filter && listed.has(params.filter)
+        ? Promise.resolve(listed.get(params.filter))
+        : new Promise<unknown>((resolve) => pending.set(`${params.spaceId}:${params.ownership}`, resolve)),
+    ),
   },
 }));
 
@@ -23,6 +30,7 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   pending.clear();
+  listed.clear();
 });
 
 function Count() {
@@ -147,4 +155,37 @@ it("gives a frozen person no thread, title or project list of the organization",
   );
   await screen.findByText("No thread untitled no projects");
   expect([...pending.keys()]).toEqual([]);
+});
+
+class Caught extends Component<{ children: ReactNode }, { error: string | null }> {
+  override state = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error: error.message };
+  }
+  override render() {
+    return this.state.error ?? this.props.children;
+  }
+}
+
+/** Two of the sidebar's reads holding one thread, as a rename leaves them until both are read again. */
+function TwoReads() {
+  useSpaceRpcs("threads.list", [{ projectIds: [WORKSPACE_ID], filter: "active" }]);
+  useSpaceRpcs("threads.list", [{ projectIds: [WORKSPACE_ID], filter: "archived" }]);
+  const known = useSpaceNavigation((state) => state.inventory.find((space) => space.id === state.current)?.threads.find((row) => row.id === "ci"));
+  return <p>{known ? `Known as ${known.title}` : "Unknown"}</p>;
+}
+
+it("settles when two reads disagree about a thread's title", async () => {
+  listed.set("active", [{ id: "ci", projectId: WORKSPACE_ID, title: "Main branch CI" }]);
+  listed.set("archived", [{ id: "ci", projectId: WORKSPACE_ID, title: "CI failing on main, fix it" }]);
+  spaceNavigation.getState().initialize("account", "personal", [{ id: "personal", personal: true, projects: [], threads: [], taskIds: [] }]);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Caught>
+        <TwoReads />
+      </Caught>
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/^Known as /);
+  expect(screen.queryByText(/Maximum update depth/)).toBeNull();
 });
