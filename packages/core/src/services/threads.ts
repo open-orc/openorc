@@ -59,7 +59,7 @@ export class ThreadService {
   private readonly messageQueue: ThreadMessageQueue;
   private readonly taskExecution: ThreadTaskExecution;
   private readonly agentTools: ThreadAgentTools;
-  private readonly sessions: ThreadSessions;
+  readonly sessions: ThreadSessions;
   readonly rewinds: ThreadRewinds;
   /** Threads a start named, until the start ends: calls about one wait for it. */
   readonly pending = new PendingThreads();

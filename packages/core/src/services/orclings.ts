@@ -52,7 +52,7 @@ interface Dependencies {
   memory: Pick<MemoryService, "orclingBrief" | "listOrcling" | "remove">;
   /** Resolved when used: the run and thread services start after this one, because they launch with its hooks. */
   runs: () => Pick<RunService, "liveRunForThread" | "closeAndWait" | "threadContext" | "threadActivity" | "start" | "send" | "agentChain" | "noteAgentMessage">;
-  threads: () => Pick<ThreadService, "delete" | "start" | "startUnder" | "update" | "taskThreadForStart" | "startTaskInThread" | "send" | "rewinds">;
+  threads: () => Pick<ThreadService, "delete" | "start" | "startUnder" | "update" | "taskThreadForStart" | "startTaskInThread" | "send" | "rewinds" | "sessions">;
   invalidate: (keys: string[]) => void;
   log: Logger;
 }
@@ -381,21 +381,27 @@ export class OrclingService {
     const runs = this.deps.runs();
     runs.noteAgentMessage(orcling.threadId, runs.agentChain(thread.id) + 1);
     const place = projects.get(db, thread.projectId)?.name ?? "a project";
-    const service = this.deps.threads();
+    const conversations = this.deps.threads();
     // A rewind of the Orcling's chat under way would refuse the news, which comes only once, so it waits until that is done.
-    void service.rewinds
+    void conversations.rewinds
       .settled(orcling.threadId)
-      .then(() => service.send(orcling.threadId, followupNote(thread, place, status, reply), null, { unprompted: true }))
+      .then(() => conversations.send(orcling.threadId, followupNote(thread, place, status, reply), null, { unprompted: true }))
       .catch((error: unknown) => this.deps.log.warn(`${orcling.name} could not hear back from "${thread.title}": ${error instanceof Error ? error.message : String(error)}`));
   }
 
-  /** An Orcling answers in a conversation that belongs to another agent, without taking it over. Refused while a rewind changes it, as a message is. */
+  /**
+   * An Orcling answers in a conversation that belongs to another agent, without taking it over, remembering what it
+   * said there that the conversation still shows. Refused while a rewind changes it, as a message is.
+   */
   async ask(id: string, threadId: string, prompt: string, attachments: string[] | undefined, messageId?: string): Promise<Run> {
     const orcling = this.get(id);
     const thread = this.guestThread(orcling, threadId);
-    return this.deps.threads().rewinds.arrival(threadId, () => {
+    const conversations = this.deps.threads();
+    return conversations.rewinds.arrival(threadId, async () => {
       if (this.deps.runs().threadActivity(threadId) !== "idle") throw new Error(`Wait for the current turn to finish, then ask ${orcling.name}.`);
       const { agent, model, effort, fastMode } = orcling.settings;
+      const { afresh, ...session } = await conversations.sessions.guest(thread, orcling, agent);
+      const handoff = afresh ? catchUp(this.deps.db, thread, orcling.id, (other) => this.name(other), { afresh }) : "";
       return this.deps.runs().start({
         scope: { task: null, thread },
         project: executionProject(this.deps.db, thread),
@@ -408,7 +414,8 @@ export class OrclingService {
         permissionMode: thread.permissionMode,
         prompt,
         promptMessageId: messageId,
-        resume: true,
+        ...session,
+        ...(handoff ? { handoff } : {}),
         orclingId: orcling.id,
       });
     });

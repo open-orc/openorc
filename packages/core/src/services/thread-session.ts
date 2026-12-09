@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { RewindCut } from "@openorc/agents";
 import { claudeAccounts, forkViews, rewinds, runs, threads, type Db, type ForkStart, type ThreadRewind } from "@openorc/db";
-import { DEFAULT_CLAUDE_ACCOUNT, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Run, type Thread } from "@openorc/protocol";
+import { DEFAULT_CLAUDE_ACCOUNT, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Orcling, type Run, type Thread } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
 import { accountsSeparate, STAYS_ON_ITS_ACCOUNT } from "./claude-account-separation.js";
 import { allowsAccount, NO_SWITCHING, NOT_A_PROJECT_ACCOUNT, projectAccountPolicy } from "./project-claude-accounts.js";
@@ -64,6 +64,32 @@ export class ThreadSessions {
     const restart = Boolean(fresh || moved || rewound) || (forked !== null && "fresh" in forked);
     const handoff = this.deps.handoffFor(thread, own, agent, restart);
     return { resume: !restart, ...(forked && "resumeFrom" in forked ? forked : {}), ...(handoff ? { handoff } : {}) };
+  }
+
+  /**
+   * How an @-mentioned Orcling picks up its session in a conversation that isn't its own, as the conversation's own
+   * Claude does: the session of its newest run there that the conversation still shows, so the branch an undo or redo
+   * brings back brings its session back too. Until it speaks on the branch shown since the latest rewind, undo or redo,
+   * it carries on in a copy, so the other branch keeps the session as it was, and a rewind that set aside a question it
+   * was asked later in that session cuts the copy above that question. A session that can't be cut there starts
+   * `afresh`, so the Orcling needs telling what the conversation shows of it.
+   */
+  async guest(thread: Thread, orcling: Pick<Orcling, "id" | "claudeAccountId">, agent: AgentKind): Promise<GuestStart> {
+    const { db } = this.deps;
+    const hidden = rewinds.rewoundRuns(db, thread.id);
+    const since = rewinds.latest(db, thread.id)?.branchSince ?? 0;
+    const onAccount = (run: Run) => agent !== "claude" || (run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT) === orcling.claudeAccountId;
+    const newest = runs.listForThread(db, thread.id).findLast((run) => run.orclingId === orcling.id && run.agent === agent && run.externalSessionId && !hidden.has(run.id) && onAccount(run));
+    if (!newest?.externalSessionId) return { resume: false };
+    const from = { sessionId: newest.externalSessionId, fork: newest.startedAt < since };
+    const end = forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
+    if (!end) return { resume: false, resumeFrom: from };
+    const cut = await this.cutAt(from.sessionId, end);
+    if (cut && typeof cut !== "string" && "at" in cut) return { resume: false, resumeFrom: { ...from, fork: true, at: cut.at } };
+    this.deps.log.warn(
+      `thread ${thread.id}: an Orcling's ${harnessName(agent)} session starts afresh, since it can't be cut above a question a rewind set aside${typeof cut === "string" ? `: ${cut}` : ""}`,
+    );
+    return { resume: false, afresh: true };
   }
 
   /**
@@ -202,6 +228,8 @@ export function shownBranchSession(db: Db, thread: Thread): string | null {
 }
 
 type SessionStart = Pick<StartRunInput, "resume" | "resumeFrom">;
+/** Where an @-mentioned Orcling picks up its session; `afresh` when it lost one the conversation still shows. */
+type GuestStart = SessionStart & { afresh?: true };
 type ResumeFrom = NonNullable<StartRunInput["resumeFrom"]>;
 /** Where a fork's first run carries on: a fork of its parent's session, or a fresh one handed what the fork shows. */
 type ForkSource = { resumeFrom: ResumeFrom } | { fresh: true };
