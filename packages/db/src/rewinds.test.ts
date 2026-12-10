@@ -236,6 +236,26 @@ describe("a rewind", () => {
     expect(page("first")).toEqual(["Run the tests", "tool.started", "tool.completed"]);
   });
 
+  it("keeps the subagents and the plan Claude started before taking in a message sent while it worked, and takes out those from after", () => {
+    const { db, threadId, run, helper, listed } = conversation();
+    const ask = "user-Also cover the tests";
+    const plan = (ts: number, text: string): AgentEvent => ({ type: "plan.updated", runId: "first", ts, documentId: text, text, complete: true });
+    const planned = (events: AgentEvent[]) => {
+      for (const event of events) plans.capture(db, { ...runs.get(db, "first")!, mode: "plan" }, event);
+      run("first", events);
+    };
+    planned([say("first", 10, "user", "Plan the work"), { type: "turn.started", runId: "first", ts: 11, turnId: "planning" }, say("first", 12, "user", "Also cover the tests")]);
+    helper("Kept helper", threadId, "first", 13, "Read the notes");
+    planned([plan(15, "Plan without tests"), { type: "message.received", runId: "first", ts: 16, messageId: ask }]);
+    helper("Late helper", threadId, "first", 17, "Read the tests");
+    planned([plan(19, "Plan with tests"), turn("first", 20)]);
+
+    rewinds.rewind(db, { threadId, messageId: ask, eventId: rewinds.userMessage(db, threadId, ask)!.eventId, originalSession: "original", forkFromSession: "original", forkAt: "plan" });
+
+    expect(listed().helpers).toEqual(["Kept helper"]);
+    expect(plans.list(db, threadId).map((shown) => shown.text)).toEqual(["Plan without tests"]);
+  });
+
   it("swaps the two branches on undo and redo, keeping what each gained, and never touches another conversation", () => {
     const { db, threadId, run, page, rewindTo } = conversation();
     run("first", [...exchange("first", 10, "APPLE"), ...exchange("first", 20, "BANANA")]);
