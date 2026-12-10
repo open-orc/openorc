@@ -55,15 +55,25 @@ export class ThreadSessions {
   async next(thread: Thread, own: Run[], agent: AgentKind, fresh: boolean | undefined, account: string | null): Promise<Pick<StartRunInput, "resume" | "resumeFrom" | "handoff">> {
     await this.closeIdle(thread);
     if (account) thread = threads.update(this.deps.db, thread.id, { claudeAccountId: account });
+    const start = await this.pickUp(thread, own, agent, fresh);
+    if ("session" in start) return start.session;
+    const handoff = this.deps.handoffFor(thread, own, agent, start.restart);
+    return { resume: !start.restart, ...(start.resumeFrom ? { resumeFrom: start.resumeFrom } : {}), ...(handoff ? { handoff } : {}) };
+  }
+
+  /**
+   * Where the next run picks up: the session a rewind keeps for the branch shown, or the newest one carried over from
+   * another account, as it is; otherwise whether it starts over, and the parent's session a fork's first run carries on.
+   */
+  private async pickUp(thread: Thread, own: Run[], agent: AgentKind, fresh: boolean | undefined): Promise<{ session: SessionStart } | { restart: boolean; resumeFrom?: ResumeFrom }> {
     const rewound = fresh ? null : await this.rewoundStart(thread, own, agent);
-    if (rewound?.resumeFrom) return rewound;
+    if (rewound?.resumeFrom) return { session: rewound };
     const moved = !rewound && agent === "claude" && !thread.orclingId ? movedSession(thread, own) : null;
     const carried = moved && !fresh ? await this.carry(thread, moved) : null;
-    if (carried) return { resume: false, resumeFrom: carried };
-    const forked = fresh || moved || rewound ? null : await this.forkSource(thread, agent);
-    const restart = Boolean(fresh || moved || rewound) || (forked !== null && "fresh" in forked);
-    const handoff = this.deps.handoffFor(thread, own, agent, restart);
-    return { resume: !restart, ...(forked && "resumeFrom" in forked ? forked : {}), ...(handoff ? { handoff } : {}) };
+    if (carried) return { session: { resume: false, resumeFrom: carried } };
+    if (fresh || moved || rewound) return { restart: true };
+    const forked = await this.forkSource(thread, agent);
+    return forked && "resumeFrom" in forked ? { restart: false, resumeFrom: forked.resumeFrom } : { restart: forked !== null };
   }
 
   /** Closes the live process, the conversation's own agent's or an @-mentioned Orcling's, and says how its own agent's next run picks up its session. */

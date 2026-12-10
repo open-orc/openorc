@@ -723,7 +723,6 @@ export class RunService {
   captureProcess = (runId: string): (() => boolean) => this.liveView.capture(runId);
   threadProcesses = () => this.liveView.threadProcesses();
   atWork = (runId: string): boolean => this.liveView.atWork(runId);
-
   rewindCut = (agent: HarnessId, input: RewindCutInput): Promise<RewindCut> | undefined => this.adapters[agent].cutPoint?.(input);
   rewindFiles = (agent: HarnessId, input: FilesBeforeInput): Promise<FileBefore[] | null> | undefined => this.adapters[agent].filesBefore?.(input);
   sentText = (agent: HarnessId, input: SessionMessage): Promise<string | null> | undefined => this.adapters[agent].sentText?.(input);

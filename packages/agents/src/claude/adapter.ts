@@ -20,6 +20,7 @@ import { stripAnsi } from "../jsonrpc.js";
 import { connectorsOffSettings, sharedServersForRun } from "./shared-mcp.js";
 import { claudeCutPoint, claudeMessageUuid, claudeSentText, type RewindCut, type RewindCutInput, type SessionMessage } from "./rewind.js";
 import { claudeFilesBefore, type FileBefore, type FilesBeforeInput } from "./file-history.js";
+import { ClaudeTakeIns } from "./take-ins.js";
 
 export interface ClaudeAdapterOptions {
   /** Path or name of the Claude Code binary. Never modified, never bundled. */
@@ -341,6 +342,17 @@ class BackgroundSettling {
   }
 }
 
+/** Writes one line to Claude's input; refused once the process stopped taking input. */
+function writeLine(proc: ChildProcessWithoutNullStreams, line: string, closed: boolean): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (closed || proc.stdin.destroyed) {
+      reject(new Error("The Claude process is no longer accepting input."));
+      return;
+    }
+    proc.stdin.write(`${line}\n`, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
 /** One session owns the child, pending writers and controls until the close barrier settles. */
 function startClaudeSession(spec: RunSpec, prepared: ReturnType<typeof prepareClaudeLaunch>, options: ClaudeAdapterOptions): RunHandle {
   const { binary, env, args, connection, place, registry } = prepared;
@@ -377,23 +389,15 @@ function startClaudeSession(spec: RunSpec, prepared: ReturnType<typeof prepareCl
   const exited = () => proc.exitCode !== null || proc.signalCode !== null;
   // A closed pipe must never throw into the host; the exit path reports what happened.
   proc.stdin.on("error", () => undefined);
-  const write = (line: string): Promise<void> =>
-    new Promise((resolve, reject) => {
-      if (ending || exited() || proc.stdin.destroyed) {
-        reject(new Error("The Claude process is no longer accepting input."));
-        return;
-      }
-      proc.stdin.write(`${line}\n`, (error) => (error ? reject(error) : resolve()));
-    });
+  const write = (line: string): Promise<void> => writeLine(proc, line, ending || exited());
   const stopTask = (taskId: string) => write(controlRequest({ subtype: "stop_task", task_id: taskId }));
   /** Attachments are files on this Mac; a host gets copies, and the line names those. */
   const userLine = async (text: string, attachments?: string[], id?: string) => userMessageLine(text, place.host && attachments?.length ? await place.host.upload(attachments) : attachments, id);
-  /** OpenOrc's ids for messages written while a turn was running, by the uuid each was written under, until Claude takes it in. */
-  const waiting = new Map<string, string>();
+  const takeIns = new ClaudeTakeIns(spec.runId, (event) => handle.emit("event", event));
   /** One user line, remembered as mid-turn input when a turn is running. */
   const writeUser = async (text: string, attachments?: string[], messageId?: string): Promise<void> => {
     const midTurn = activeTurn;
-    if (midTurn && messageId) waiting.set(claudeMessageUuid(messageId), messageId);
+    if (midTurn && messageId) takeIns.wrote(messageId);
     await write(await userLine(text, attachments, messageId));
     if (midTurn) midTurnWrites += 1;
   };
@@ -439,18 +443,6 @@ function startClaudeSession(spec: RunSpec, prepared: ReturnType<typeof prepareCl
     if (typeof requestId !== "string") return;
     const failure = controlFailure(response);
     settleControl(requestId, failure);
-  };
-  /**
-   * Claude reports each input line's progress under the uuid it was written with, and starts a line when it takes it in:
-   * a message written while it works once a tool finishes or the reply ends. Lines OpenOrc didn't name, such as a
-   * coordinator's, say nothing.
-   */
-  const takenIn = (payload: Record<string, unknown>, ts: number): void => {
-    if (payload["type"] !== "command_lifecycle" || payload["state"] !== "started" || typeof payload["command_uuid"] !== "string") return;
-    const messageId = waiting.get(payload["command_uuid"]);
-    if (!messageId) return;
-    waiting.delete(payload["command_uuid"]);
-    handle.emit("event", { type: "message.received", runId: spec.runId, ts, messageId });
   };
   /** Close all child resources before reporting the final session event. */
   const finalizeProcess = async (code: number | null): Promise<void> => {
@@ -591,7 +583,7 @@ function startClaudeSession(spec: RunSpec, prepared: ReturnType<typeof prepareCl
     }
     if (ev.type === "raw") {
       controlResponse(ev.payload as Record<string, unknown>);
-      takenIn(ev.payload as Record<string, unknown>, ev.ts);
+      takeIns.observe(ev.payload as Record<string, unknown>, ev.ts);
     }
     if (ev.type === "activity.updated" && ev.activityId.startsWith("compaction-") && ev.status !== "running" && compaction) {
       const pending = compaction;

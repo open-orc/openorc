@@ -1,7 +1,7 @@
 import type { FileBefore } from "@openorc/agents";
 import { conversation, rewinds, type Db } from "@openorc/db";
 import { git } from "@openorc/git";
-import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, type RewindPreview, type Thread } from "@openorc/protocol";
+import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, type RewindPreview, type Run, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RunService } from "./runs.js";
@@ -38,9 +38,22 @@ export async function outsideFilesBefore({ db, runs, claudeFolder, thread, folde
   const first = shown[from];
   if (!first || !isHarnessId(first.agent) || !claudeFolder) return [];
   const own = new Map(shown.slice(from).map((run) => [run.id, run]));
+  const paths = await editedOutside(db, thread.id, message.eventId, own, folder);
+  if (!paths.size) return [];
+  const files = await runs.rewindFiles(first.agent, {
+    sessions: sessionsOf(own.values(), claudeFolder),
+    messageId: message.messageId,
+    cwd: first.workingDirectory ?? folder,
+    paths: [...paths],
+  });
+  return files ?? [];
+}
+
+/** The files Claude's file tools named in `own` runs from event `fromEventId` on that lie outside `folder`, made absolute. */
+async function editedOutside(db: Db, threadId: string, fromEventId: number, own: Map<string, Run>, folder: string): Promise<Set<string>> {
   const roots = [folder, await realpath(folder).catch(() => folder)];
   const paths = new Set<string>();
-  for (const call of rewinds.toolCalls(db, thread.id, message.eventId)) {
+  for (const call of rewinds.toolCalls(db, threadId, fromEventId)) {
     const run = own.get(call.runId);
     const field = FILE_TOOLS[call.name];
     const named = field ? (call.input as Record<string, unknown> | null)?.[field] : undefined;
@@ -48,19 +61,17 @@ export async function outsideFilesBefore({ db, runs, claudeFolder, thread, folde
     const file = path.resolve(run.workingDirectory ?? folder, named);
     if (!roots.some((root) => within(root, file))) paths.add(file);
   }
-  if (!paths.size) return [];
+  return paths;
+}
+
+/** Each session the runs worked in, once, with its Claude account's config folder. */
+function sessionsOf(runs: Iterable<Run>, claudeFolder: ClaudeFolder): { folder: string; sessionId: string }[] {
   const sessions = new Map<string, { folder: string; sessionId: string }>();
-  for (const run of own.values()) {
+  for (const run of runs) {
     const session = run.externalSessionId ? { folder: claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT), sessionId: run.externalSessionId } : null;
     if (session) sessions.set(`${session.folder}\0${session.sessionId}`, session);
   }
-  const files = await runs.rewindFiles(first.agent, {
-    sessions: [...sessions.values()],
-    messageId: message.messageId,
-    cwd: first.workingDirectory ?? folder,
-    paths: [...paths],
-  });
-  return files ?? [];
+  return [...sessions.values()];
 }
 
 /** What putting each file back changes, in lines as Git counts them; a file already as it was is left out. */
