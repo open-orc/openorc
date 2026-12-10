@@ -246,6 +246,31 @@ export const rewinds = {
     return row.id;
   },
 
+  /**
+   * The tool calls the conversation shows from event `fromEventId` on, oldest first, each with its run, name and input.
+   * A call streamed in starts with an empty input, which an update fills in once the agent has written it whole.
+   */
+  toolCalls(db: Db, threadId: string, fromEventId: number): { runId: string; name: string; input: unknown }[] {
+    const rows = db
+      .stmt(
+        `SELECT e.run_id AS runId, ${BODY} AS body FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+         WHERE r.thread_id = ? AND e.id >= ? AND json_valid(${BODY})
+           AND (e.kind = 'tool.started' OR (e.kind = 'tool.updated' AND json_extract(${BODY}, '$.input') IS NOT NULL))
+           AND ${shownEvent("e.id", "e.run_id")}
+         ORDER BY e.id`,
+      )
+      .all(threadId, fromEventId) as { runId: string; body: string }[];
+    const calls = new Map<string, { runId: string; name: string; input: unknown }>();
+    for (const row of rows) {
+      const event = JSON.parse(row.body) as { type: string; toolCallId: string; name?: string; input?: unknown };
+      const key = `${row.runId}\0${event.toolCallId}`;
+      const call = calls.get(key);
+      if (event.type === "tool.started") calls.set(key, { runId: row.runId, name: event.name ?? "", input: event.input });
+      else if (call) call.input = event.input;
+    }
+    return [...calls.values()];
+  },
+
   /** A user message the conversation still shows, by OpenOrc's id for it. */
   userMessage(db: Db, threadId: string, messageId: string): { eventId: number; runId: string; text: string; attachments: string[] } | null {
     const row = db

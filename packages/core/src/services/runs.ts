@@ -1,5 +1,5 @@
 import { AcpAdapter, captureLaunchEnvironment, ClaudeAdapter, CodexAdapter, PiAdapter, listOmpModels, ompAcp, cursorAcp, antigravityAcp, fxAcp, type AgentLaunchEnvironment } from "@openorc/agents";
-import type { RewindCut, RewindCutInput } from "@openorc/agents";
+import type { FileBefore, FilesBeforeInput, RewindCut, RewindCutInput } from "@openorc/agents";
 import { cloudMoves, completedToolCall, digestedEvent, plans, runs, subagents, tasks, type Db, type LedgerWriter } from "@openorc/db";
 import { UserInput, type OpenOrcMcpServer, type TaskCard, type UserInputResult } from "@openorc/mcp";
 import {
@@ -725,6 +725,7 @@ export class RunService {
   atWork = (runId: string): boolean => this.liveView.atWork(runId);
 
   rewindCut = (agent: HarnessId, input: RewindCutInput): Promise<RewindCut> | undefined => this.adapters[agent].cutPoint?.(input);
+  rewindFiles = (agent: HarnessId, input: FilesBeforeInput): Promise<FileBefore[] | null> | undefined => this.adapters[agent].filesBefore?.(input);
 
   /** A turn is in flight on this process. Live alone only means the session is open between turns. */
   isBusy(runId: string): boolean {

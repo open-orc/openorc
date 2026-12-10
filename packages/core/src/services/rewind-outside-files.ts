@@ -1,0 +1,118 @@
+import type { FileBefore } from "@openorc/agents";
+import { conversation, rewinds, type Db } from "@openorc/db";
+import { git } from "@openorc/git";
+import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, type RewindPreview, type Thread } from "@openorc/protocol";
+import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { RunService } from "./runs.js";
+import type { ClaudeFolder } from "./thread-session.js";
+
+/** Claude's tools that write a file, by the field each names it in. */
+const FILE_TOOLS: Record<string, string> = { Edit: "file_path", MultiEdit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
+
+/** A file outside the folder as a rewind puts it back: what it held before the message, or null when it didn't exist. */
+export interface OutsideFile {
+  path: string;
+  content: Buffer | null;
+}
+
+export interface OutsideFilesInput {
+  db: Db;
+  runs: Pick<RunService, "rewindFiles">;
+  claudeFolder?: ClaudeFolder | undefined;
+  thread: Thread;
+  /** The conversation's folder, whose files its checkpoints put back. */
+  folder: string;
+  /** The user message to go back to: the event it was recorded as, its run, and OpenOrc's id for it. */
+  message: { eventId: number; runId: string; messageId: string };
+}
+
+/**
+ * The files Claude's Edit, Write, MultiEdit and NotebookEdit calls changed outside the conversation's folder from the
+ * message on, as Claude's backups have them before it. Inside the folder the checkpoints put files back, a command's
+ * changes too. Empty when Claude kept no backups then, as before OpenOrc turned them on.
+ */
+export async function outsideFilesBefore({ db, runs, claudeFolder, thread, folder, message }: OutsideFilesInput): Promise<FileBefore[]> {
+  const shown = conversation(db, thread.id).flatMap(({ run }) => (rewindableRun(thread, run) ? [run] : []));
+  const from = shown.findIndex((run) => run.id === message.runId);
+  const first = shown[from];
+  if (!first || !isHarnessId(first.agent) || !claudeFolder) return [];
+  const own = new Map(shown.slice(from).map((run) => [run.id, run]));
+  const roots = [folder, await realpath(folder).catch(() => folder)];
+  const paths = new Set<string>();
+  for (const call of rewinds.toolCalls(db, thread.id, message.eventId)) {
+    const run = own.get(call.runId);
+    const field = FILE_TOOLS[call.name];
+    const named = field ? (call.input as Record<string, unknown> | null)?.[field] : undefined;
+    if (!run || typeof named !== "string" || !named) continue;
+    const file = path.resolve(run.workingDirectory ?? folder, named);
+    if (!roots.some((root) => within(root, file))) paths.add(file);
+  }
+  if (!paths.size) return [];
+  const sessions = new Map<string, { folder: string; sessionId: string }>();
+  for (const run of own.values()) {
+    const session = run.externalSessionId ? { folder: claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT), sessionId: run.externalSessionId } : null;
+    if (session) sessions.set(`${session.folder}\0${session.sessionId}`, session);
+  }
+  const files = await runs.rewindFiles(first.agent, {
+    sessions: [...sessions.values()],
+    messageId: message.messageId,
+    cwd: first.workingDirectory ?? folder,
+    paths: [...paths],
+  });
+  return files ?? [];
+}
+
+/** What putting each file back changes, in lines as Git counts them; a file already as it was is left out. */
+export async function outsideChanges(files: FileBefore[], cwd: string): Promise<RewindPreview["outside"]> {
+  const changes = await Promise.all(
+    files.map(async (file) => {
+      const now = (await exists(file.path)) ? file.path : "/dev/null";
+      const before = file.backup ?? "/dev/null";
+      if (now === before) return [];
+      const stat = await git(cwd, ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--numstat", "--", now, before], { okCodes: [0, 1] });
+      const [added, removed] = stat.stdout.split("\t");
+      return stat.stdout ? [{ path: file.path, added: added === "-" ? null : Number(added), removed: removed === "-" ? null : Number(removed) }] : [];
+    }),
+  );
+  return changes.flat();
+}
+
+/** Reads every backup and every file as it is now, so a backup gone missing stops the rewind before anything changes; only the files that differ come back. */
+export async function readOutside(files: FileBefore[]): Promise<OutsideFile[]> {
+  const read = await Promise.all(
+    files.map(async (file) => {
+      const content = file.backup ? await readFile(file.backup) : null;
+      const now = await readFile(file.path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      const same = content === null ? now === null : now !== null && content.equals(now);
+      return same ? [] : [{ path: file.path, content }];
+    }),
+  );
+  return read.flat();
+}
+
+/** Puts each file back whole: writes what it held, or removes one that didn't exist then. */
+export async function writeOutside(files: OutsideFile[]): Promise<void> {
+  for (const file of files) {
+    if (file.content === null) {
+      await rm(file.path, { force: true });
+      continue;
+    }
+    await mkdir(path.dirname(file.path), { recursive: true });
+    await writeFile(file.path, file.content);
+  }
+}
+
+function within(root: string, file: string): boolean {
+  const relative = path.relative(root, file);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+const exists = (file: string): Promise<boolean> =>
+  stat(file).then(
+    () => true,
+    () => false,
+  );

@@ -1,4 +1,4 @@
-import type { AgentLaunchEnvironment, RewindCut, RewindCutInput, RunHandle } from "@openorc/agents";
+import type { AgentLaunchEnvironment, FileBefore, FilesBeforeInput, RewindCut, RewindCutInput, RunHandle } from "@openorc/agents";
 import type { AgentEvent, AgentKind, BackgroundCommand, CorePush, HarnessId, PermissionPreset, Project, Run, RunMode, RunSpec, Task, Thread, Usage } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
 import type { AppAction } from "./app-actions.js";
@@ -14,9 +14,13 @@ export type RunScope =
 
 /**
  * One adapter per registry harness. Execution is injectable; model discovery still uses the installed provider catalogs.
- * An agent that can take a conversation back to an earlier message says where its session is cut (`cutPoint`).
+ * An agent that can take a conversation back to an earlier message says where its session is cut (`cutPoint`), and
+ * one that backs up the files its tools edit says how they were before a message (`filesBefore`).
  */
-export type RunAdapterRegistry = Record<HarnessId, { start(spec: RunSpec, launch: AgentLaunchEnvironment): RunHandle; cutPoint?(input: RewindCutInput): Promise<RewindCut> }>;
+export type RunAdapterRegistry = Record<
+  HarnessId,
+  { start(spec: RunSpec, launch: AgentLaunchEnvironment): RunHandle; cutPoint?(input: RewindCutInput): Promise<RewindCut>; filesBefore?(input: FilesBeforeInput): Promise<FileBefore[] | null> }
+>;
 
 export interface SendOptions {
   role?: "user" | "system";
