@@ -66,6 +66,12 @@ export class ThreadSessions {
     return { resume: !restart, ...(forked && "resumeFrom" in forked ? forked : {}), ...(handoff ? { handoff } : {}) };
   }
 
+  /** Closes the live process, the conversation's own agent's or an @-mentioned Orcling's, and says how its own agent's next run picks up its session. */
+  own(thread: Thread): Promise<Pick<StartRunInput, "resume" | "resumeFrom" | "handoff">> {
+    const own = runs.listForThread(this.deps.db, thread.id).filter((run) => (run.orclingId ?? null) === (thread.orclingId ?? null));
+    return this.next(thread, own, thread.agent, undefined, null);
+  }
+
   /**
    * How an @-mentioned Orcling picks up its session in a conversation that isn't its own, as the conversation's own
    * Claude does: the session of its newest run there that the conversation still shows, so the branch an undo or redo

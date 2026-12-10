@@ -304,6 +304,8 @@ export interface RunHooks {
   /** Paths a Claude run on this account keeps its file tools out of: other accounts' own, while accounts are kept separate. */
   claudeOffLimits?(accountId: string): string[];
   orclings?: OrclingRunHooks;
+  /** How a conversation's own agent picks up its session when its next turn needs a new process, as its next message does. */
+  ownSession?(thread: Thread): Promise<Pick<StartRunInput, "resume" | "resumeFrom" | "handoff">>;
   /** Folder-relative paths the editor saved under `root` since `since`, for crediting changes between turns to the user. */
   editorSaves?(root: string, since: number): string[];
 }
