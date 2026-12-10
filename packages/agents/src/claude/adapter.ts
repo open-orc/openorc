@@ -18,7 +18,7 @@ import type { AgentLaunchEnvironment } from "../launch-environment.js";
 import { definedEnv, launchPlace, type LaunchPlace } from "../agent-host.js";
 import { stripAnsi } from "../jsonrpc.js";
 import { connectorsOffSettings, sharedServersForRun } from "./shared-mcp.js";
-import { claudeCutPoint, claudeMessageUuid, type RewindCut, type RewindCutInput } from "./rewind.js";
+import { claudeCutPoint, claudeMessageUuid, claudeSentText, type RewindCut, type RewindCutInput, type SessionMessage } from "./rewind.js";
 import { claudeFilesBefore, type FileBefore, type FilesBeforeInput } from "./file-history.js";
 
 export interface ClaudeAdapterOptions {
@@ -169,6 +169,11 @@ export class ClaudeAdapter {
   /** How the files Claude edited were before a message, from the backups it keeps of them. */
   filesBefore(input: FilesBeforeInput): Promise<FileBefore[] | null> {
     return claudeFilesBefore(input);
+  }
+
+  /** What Claude was sent as one of OpenOrc's messages, which OpenOrc's own record keeps with its secrets redacted. */
+  sentText(input: SessionMessage): Promise<string | null> {
+    return claudeSentText(input);
   }
 }
 

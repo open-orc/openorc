@@ -1,6 +1,17 @@
 import { MESSAGE_NOT_IN_SESSION, type FileBefore } from "@openorc/agents";
 import { checkpoints, listEvents, rewinds, runs as runRepo, threadQueue, type Db } from "@openorc/db";
-import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, rewindUnavailable, type RewindPreview, type RpcParams, type RpcResults, type Thread, type ThreadCheckpoint } from "@openorc/protocol";
+import {
+  DEFAULT_CLAUDE_ACCOUNT,
+  isHarnessId,
+  rewindableRun,
+  rewindUnavailable,
+  unredact,
+  type RewindPreview,
+  type RpcParams,
+  type RpcResults,
+  type Thread,
+  type ThreadCheckpoint,
+} from "@openorc/protocol";
 import { executionFolder } from "./conversation-folder.js";
 import { outsideChanges, outsideFilesBefore, readOutside, writeOutside } from "./rewind-outside-files.js";
 import type { RunService } from "./runs.js";
@@ -22,7 +33,7 @@ type SessionCut = { fresh: true } | { sessionId: string; at: string };
 
 export interface ThreadRewindDependencies {
   db: Db;
-  runs: Pick<RunService, "rewindCut" | "rewindFiles" | "liveRunForThread" | "threadActivity" | "threadBackgroundCommands" | "stopBackgroundCommand" | "closeAndWait">;
+  runs: Pick<RunService, "rewindCut" | "rewindFiles" | "sentText" | "liveRunForThread" | "threadActivity" | "threadBackgroundCommands" | "stopBackgroundCommand" | "closeAndWait">;
   flush(): void;
   /** The conversation, or an error when it is gone. */
   thread(id: string): Thread;
@@ -51,7 +62,7 @@ export class ThreadRewinds {
 
   async preview({ id, messageId }: RpcParams<"threads.rewindPreview">): Promise<RewindPreview> {
     const thread = this.rewindable(id);
-    const message = this.message(thread, messageId);
+    const message = await this.message(thread, messageId);
     const checkpoint = checkpointBefore(this.deps.db, thread.id, message, messageId);
     return {
       message: { text: message.text, attachments: message.attachments },
@@ -81,7 +92,7 @@ export class ThreadRewinds {
   private async rewindNow({ id, messageId, restore }: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
     const thread = this.changeable(id);
     const said = this.idleSince(id);
-    const message = this.message(thread, messageId);
+    const message = await this.message(thread, messageId);
     const conversation = restore === "files" ? null : await this.cut(thread, message, messageId);
     const checkpoint = restore === "conversation" ? null : checkpointBefore(this.deps.db, id, message, messageId);
     const outside = restore === "conversation" ? [] : await readOutside(await this.outsideFiles(thread, this.folder(thread), message, messageId));
@@ -201,13 +212,21 @@ export class ThreadRewinds {
     if (this.idleSince(id, busy) !== said) throw new Error(busy);
   }
 
-  /** A message the conversation still shows, said to its own Claude: not to an @-mentioned Orcling, nor to an agent it had before. */
-  private message(thread: Thread, messageId: string): ShownMessage {
+  /**
+   * A message the conversation still shows, said to its own Claude: not to an @-mentioned Orcling, nor to an agent it had
+   * before. Its text is as the user wrote it: the ledger keeps the message with its secrets redacted, and Claude's session
+   * keeps it whole.
+   */
+  private async message(thread: Thread, messageId: string): Promise<ShownMessage> {
     const message = rewinds.userMessage(this.deps.db, thread.id, messageId);
     if (!message) throw new Error("This message is no longer in the conversation.");
     const run = runRepo.get(this.deps.db, message.runId);
     if (!run || !rewindableRun(thread, run)) throw new Error(NOT_OWN);
-    return message;
+    if (!message.redacted || !run.externalSessionId || !isHarnessId(run.agent)) return message;
+    const folder = this.deps.claudeFolder?.(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
+    const sent = folder ? await this.deps.runs.sentText(run.agent, { folder, sessionId: run.externalSessionId, messageId }) : null;
+    const text = sent ? unredact(message.text, sent) : null;
+    return text === null ? message : { ...message, text };
   }
 
   /**

@@ -271,18 +271,18 @@ export const rewinds = {
     return [...calls.values()];
   },
 
-  /** A user message the conversation still shows, by OpenOrc's id for it. */
-  userMessage(db: Db, threadId: string, messageId: string): { eventId: number; runId: string; text: string; attachments: string[] } | null {
+  /** A user message the conversation still shows, by OpenOrc's id for it, and whether the ledger redacted secrets in it. */
+  userMessage(db: Db, threadId: string, messageId: string): { eventId: number; runId: string; text: string; attachments: string[]; redacted: boolean } | null {
     const row = db
       .stmt(
-        `SELECT e.id, e.run_id AS runId, ${BODY} AS body FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+        `SELECT e.id, e.run_id AS runId, e.redacted, ${BODY} AS body FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
          WHERE r.thread_id = ? AND e.kind = 'message.completed' AND json_valid(${BODY}) AND json_extract(${BODY}, '$.messageId') = ? AND json_extract(${BODY}, '$.role') = 'user'
            AND ${shownEvent("e.id", "e.run_id")}
          ORDER BY e.id DESC LIMIT 1`,
       )
-      .get(threadId, messageId) as { id: number; runId: string; body: string } | undefined;
+      .get(threadId, messageId) as { id: number; runId: string; redacted: number; body: string } | undefined;
     if (!row) return null;
     const message = JSON.parse(row.body) as { text?: string; attachments?: string[] };
-    return { eventId: row.id, runId: row.runId, text: message.text ?? "", attachments: message.attachments ?? [] };
+    return { eventId: row.id, runId: row.runId, text: message.text ?? "", attachments: message.attachments ?? [], redacted: row.redacted === 1 };
   },
 };

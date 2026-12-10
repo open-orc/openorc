@@ -18,6 +18,9 @@ export interface RewindCutInput {
   keep?: true;
 }
 
+/** A message OpenOrc sent into one of a Claude account's sessions. */
+export type SessionMessage = Pick<RewindCutInput, "folder" | "sessionId" | "messageId">;
+
 const SESSION_GONE = "Claude's session for this conversation is gone, so it can't go back to this message.";
 const COMPACTED = "Claude compacted this conversation after this message, so it can't go back to it.";
 export const MESSAGE_NOT_IN_SESSION = "OpenOrc can't find this message in Claude's session.";
@@ -63,6 +66,15 @@ export async function claudeCutPoint(input: RewindCutInput): Promise<RewindCut> 
   if (input.keep) return { at: chain[target]!.uuid };
   const above = chain.slice(target + 1).find((line) => line.message);
   return above ? { at: above.uuid } : { fresh: true };
+}
+
+/**
+ * What Claude was sent as the message OpenOrc named `messageId`, read from any line of its session, off the current
+ * chain or before a compaction too. Null when the session, or a line sent under that name, is gone.
+ */
+export async function claudeSentText(input: SessionMessage): Promise<string | null> {
+  const uuid = claudeMessageUuid(input.messageId);
+  return (await sessionLines(input.folder, input.sessionId))?.find((line) => line.sentAs === uuid)?.userText ?? null;
 }
 
 /**
