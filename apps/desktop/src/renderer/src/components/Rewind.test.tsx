@@ -9,7 +9,7 @@ import { useConversationDraft } from "../lib/conversation-draft";
 import { conversationDraftKey, readDraft, writeDraft } from "../lib/drafts";
 import { core } from "../lib/rpc";
 import type { ComposerHandle } from "./Composer";
-import { REWIND_CONFIRM, REWIND_WARNING, RewindDialog, RewindProvider, useRewindMarkers } from "./Rewind";
+import { REWIND_CONFIRM, RewindDialog, RewindProvider, useRewindMarkers } from "./Rewind";
 import { localReviewThread } from "./test-fixtures/hosted-review";
 import { TipLayer } from "./TipLayer";
 import { UserMessage } from "./UserMessage";
@@ -17,9 +17,13 @@ import { UserMessage } from "./UserMessage";
 const preview: RewindPreview = {
   message: { text: "Second", attachments: [] },
   files: [{ path: "src/notes.ts", added: 3, removed: 1 }],
+  outside: [],
   filesBlocked: null,
   commands: [{ id: "dev", description: "npm run dev" }],
 };
+/** What the dialog says a rewind that puts the folder's files back can't take back. */
+const FOLDER_WARNING =
+  "These files go back to how they were before this message. Your current versions are saved in Checkpoints. Changes Claude's commands made outside this folder aren't undone. Commits stay in place. Pushes, pull requests and messages Claude sent aren't undone.";
 const claude = { ...localReviewThread, agent: "claude", activity: "idle", liveRunId: null } as ThreadSummary;
 const running = { ...claude, activity: "running", liveRunId: "own-run" } as ThreadSummary;
 let calls: { method: string; params: unknown }[];
@@ -149,13 +153,37 @@ it("quotes the message, lists the files with their counts and the commands it st
   expect(within(dialog).getByText("Second")).toBeTruthy();
   expect(within(dialog).getByRole("list", { name: "Files" }).textContent).toBe("+3−1src/notes.ts");
   expect(dialog.textContent).toContain("This stops npm run dev, which Claude started.");
-  expect(within(dialog).getByText(REWIND_WARNING)).toBeTruthy();
+  expect(within(dialog).getByText(FOLDER_WARNING)).toBeTruthy();
   fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "conversation" } });
   expect(within(dialog).queryByRole("list", { name: "Files" })).toBeNull();
-  expect(within(dialog).queryByText(REWIND_WARNING)).toBeNull();
+  expect(within(dialog).queryByText(FOLDER_WARNING)).toBeNull();
   expect(within(dialog).getByText(REWIND_CONFIRM)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
   expect(onRewind).toHaveBeenCalledWith("conversation");
+});
+
+it("lists files Claude changed outside the folder after the folder's own, and warns they go back whole and commands' changes there stay", () => {
+  const outside = [{ path: "/Users/me/notes/todo.txt", added: 0, removed: 1 }];
+  render(<RewindDialog preview={{ ...preview, outside }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={vi.fn()} />);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("list", { name: "Files" }).textContent).toBe("+3−1src/notes.ts−1~/notes/todo.txt");
+  expect(
+    within(dialog).getByText(
+      "These files go back to how they were before this message. Your current versions of files in this folder are saved in Checkpoints. Files outside this folder go back whole, losing later changes by anyone, and changes Claude's commands made there aren't undone. Commits stay in place. Pushes, pull requests and messages Claude sent aren't undone.",
+    ),
+  ).toBeTruthy();
+  cleanup();
+
+  const onRewind = vi.fn();
+  render(<RewindDialog preview={{ ...preview, files: [], outside }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={onRewind} />);
+  expect(screen.getByRole("combobox")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "These files go back to how they were before this message. Files outside this folder go back whole, losing later changes by anyone, and changes Claude's commands made there aren't undone. Commits stay in place. Pushes, pull requests and messages Claude sent aren't undone.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Rewind" }));
+  expect(onRewind).toHaveBeenCalledWith("all");
 });
 
 it("quotes a message's attachments by name, so one with only attachments is not an empty box", () => {
@@ -169,7 +197,7 @@ it("only confirms when there are no files to put back, and rewinds the conversat
     const onRewind = vi.fn();
     render(<RewindDialog preview={{ ...preview, ...nothing }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={onRewind} />);
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByText(REWIND_WARNING)).toBeNull();
+    expect(screen.queryByText(FOLDER_WARNING)).toBeNull();
     expect(screen.getByText(REWIND_CONFIRM)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Rewind" }));
     expect(onRewind).toHaveBeenCalledWith("conversation");
