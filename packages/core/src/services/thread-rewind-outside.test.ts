@@ -1,8 +1,8 @@
 import { claudeConfigDir, claudeMessageUuid } from "@openorc/agents";
-import { threads } from "@openorc/db";
+import { rewinds, threads } from "@openorc/db";
 import type { AgentEvent, Thread } from "@openorc/protocol";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,6 +207,24 @@ describe("rewinding files Claude changed outside the conversation's folder", () 
     expect(await read("written.txt")).toBeNull();
     expect(await read("notes.txt")).toBe("line one\noutside-edit\n");
     expect(await notes()).toBe("start\ninside\n");
+  });
+
+  it("changes nothing and names the file when a file outside the folder it would put back is read-only", async () => {
+    const thread = await fourTurns();
+    await chmod(path.join(outside, "notes.txt"), 0o444);
+
+    await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: "m1", restore: "all" })).rejects.toThrow(`Couldn't put back ${path.join(outside, "notes.txt")}: it's read-only.`);
+
+    expect(await notes()).toBe("start\ninside\n");
+    expect(await read("notes.txt")).toBe("line one\noutside-edit\n");
+    expect(await read("written.txt")).toBe("outside-write\n");
+    expect(rewinds.latest(core.db, thread.id)).toBeNull();
+
+    await chmod(path.join(outside, "notes.txt"), 0o644);
+    await chmod(outside, 0o555);
+    const removing = core.threads.rewinds.rewind({ id: thread.id, messageId: "m4", restore: "files" });
+    await expect(removing.finally(() => chmod(outside, 0o755))).rejects.toThrow(`Couldn't put back ${path.join(outside, "written.txt")}: its folder is read-only.`);
+    expect(await read("written.txt")).toBe("outside-write\n");
   });
 
   it("leaves files outside the folder as they are for a conversation Claude kept no backups for", async () => {
