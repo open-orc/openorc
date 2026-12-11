@@ -97,12 +97,24 @@ function takenInAt(db: Db, eventId: number, messageId: string): number | null {
   return row?.id ?? null;
 }
 
+/** The user's messages event `eventId`'s run recorded after it and before event `before`: sent while the agent worked, taken in with it. */
+function sentBetween(db: Db, eventId: number, before: number): number[] {
+  const rows = db
+    .stmt(
+      `SELECT e.id FROM events e LEFT JOIN artifacts a ON a.event_id = e.id AND a.kind = 'payload'
+       WHERE e.run_id = (SELECT run_id FROM events WHERE id = ?) AND e.id > ? AND e.id < ? AND e.kind = 'message.completed'
+         AND json_valid(${BODY}) AND json_extract(${BODY}, '$.role') = 'user'`,
+    )
+    .all(eventId, eventId, before) as { id: number }[];
+  return rows.map((row) => row.id);
+}
+
 export const rewinds = {
   /**
    * The conversation goes back to the user message recorded as event `eventId`: that message and everything after it
    * so far become the original branch, which stops showing. What comes next is the rewound branch. A message sent while
    * the agent worked joined its conversation only where the agent took it in, so what the agent said until then still
-   * shows, as the agent remembers it.
+   * shows, as the agent remembers it. The messages sent after it and taken in with it go with it.
    */
   rewind(db: Db, input: { threadId: string; messageId: string; eventId: number; originalSession: string | null; forkFromSession: string | null; forkAt: string | null }): ThreadRewind {
     return db.transaction(() => {
@@ -116,10 +128,7 @@ export const rewinds = {
       const takenIn = takenInAt(db, input.eventId, input.messageId);
       const range = db.stmt("INSERT INTO thread_rewind_ranges (rewind_id, branch, from_event_id, to_event_id) VALUES (?, 'original', ?, ?)");
       const original: [number, number][] = takenIn
-        ? [
-            [input.eventId, input.eventId],
-            [takenIn, newest],
-          ]
+        ? [[input.eventId, input.eventId], ...sentBetween(db, input.eventId, takenIn).map((event): [number, number] => [event, event]), [takenIn, newest]]
         : [[input.eventId, newest]];
       for (const [from, to] of original) range.run(id, from, to);
       return rewinds.get(db, id)!;
