@@ -866,6 +866,21 @@ describe("rewinding a Claude conversation", () => {
     expect(live().spec.systemPromptAppendix).not.toContain("BRAVO");
   });
 
+  it("resumes an @-mentioned Orcling's session as it is after a rewind when its agent can't fork a session", async () => {
+    const { thread } = await conversation();
+    const cobalt = await core.orclings.create({ name: "Cobalt", look: defaultOrclingLook, settings: { agent: "cursor", model: "fixture", effort: null, fastMode: false }, permission: "allow" });
+    await core.orclings.ask(cobalt.id, thread.id, "Remember ALPHA", undefined, "alpha");
+    await turn(thread, "alpha\n", "cobalt-session");
+    await nextMessage(thread, "Third", "m3");
+    await turn(thread, "three\n");
+    await core.threads.rewinds.rewind({ id: thread.id, messageId: "m3", restore: "conversation" });
+
+    await core.orclings.ask(cobalt.id, thread.id, "Which code word?", undefined, "which");
+
+    expect(live().spec).toMatchObject({ agent: "cursor", resumeSessionId: "cobalt-session" });
+    expect(live().spec.forkSession).toBeUndefined();
+  });
+
   it("carries the conversation's own Claude on in the branch it shows when an @-mentioned Orcling spoke there first", async () => {
     const { thread } = await conversation();
     const quince = await orcling("Quince");
