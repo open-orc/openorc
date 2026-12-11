@@ -18,6 +18,7 @@ const preview: RewindPreview = {
   message: { text: "Second", attachments: [] },
   files: [{ path: "src/notes.ts", added: 3, removed: 1 }],
   outside: [],
+  outsideStays: [],
   filesBlocked: null,
   commands: [{ id: "dev", description: "npm run dev" }],
 };
@@ -184,6 +185,18 @@ it("lists files Claude changed outside the folder after the folder's own, and wa
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Rewind" }));
   expect(onRewind).toHaveBeenCalledWith("all");
+});
+
+it("lists a file outside the folder Claude kept no copy of as one that stays as it is, and says why", () => {
+  const outside = [{ path: "/Users/me/notes/todo.txt", added: 0, removed: 1 }];
+  render(<RewindDialog preview={{ ...preview, outside, outsideStays: ["/Users/me/notes/sub.txt"] }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={vi.fn()} />);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("list", { name: "Files" }).textContent).toBe("+3−1src/notes.ts−1~/notes/todo.txt~/notes/sub.txtStays as it is");
+  expect(
+    within(dialog).getByText(
+      "These files go back to how they were before this message. Your current versions of files in this folder are saved in Checkpoints. Files outside this folder go back whole, losing later changes by anyone, and changes Claude's commands made there aren't undone. Claude kept no copy of the files that stay as they are, so they can't go back. Commits stay in place. Pushes, pull requests and messages Claude sent aren't undone.",
+    ),
+  ).toBeTruthy();
 });
 
 it("quotes a message's attachments by name, so one with only attachments is not an empty box", () => {
