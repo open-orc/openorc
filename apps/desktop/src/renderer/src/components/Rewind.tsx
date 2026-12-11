@@ -181,7 +181,7 @@ export function RewindDialog({
           </Select>
         </label>
       )}
-      {preview && restore !== "conversation" ? <RewindFiles files={preview.files} outside={preview.outside} /> : null}
+      {preview && restore !== "conversation" ? <RewindFiles files={preview.files} outside={preview.outside} outsideStays={preview.outsideStays} /> : null}
       {preview?.commands.map((command) => (
         <p key={command.id} className="text-sm text-ink-2 mb-2">
           This stops <code>{command.description}</code>, which Claude started.
@@ -246,7 +246,7 @@ function RewindWarning({ restore, preview }: { restore: RewindRestore; preview: 
   const filesBlocked = preview?.filesBlocked ?? null;
   return (
     <div className="grid gap-2 mb-4 text-sm text-ink-3">
-      <p>{restore === "conversation" ? REWIND_CONFIRM : filesWarning(Boolean(preview?.files.length), Boolean(preview?.outside.length))}</p>
+      <p>{restore === "conversation" ? REWIND_CONFIRM : filesWarning(Boolean(preview?.files.length), Boolean(preview?.outside.length), Boolean(preview?.outsideStays.length))}</p>
       {filesBlocked ? <p>Your files stay as they are. {filesBlocked}</p> : null}
     </div>
   );
@@ -254,9 +254,10 @@ function RewindWarning({ restore, preview }: { restore: RewindRestore; preview: 
 
 /**
  * What putting files back can't take back. Checkpoints keep the folder's files as they are now, commands' changes in it
- * included; outside it, the files Claude's own tools changed go back whole and what its commands changed stays.
+ * included; outside it, the files Claude's own tools changed go back whole, but for those Claude kept no copy of, and
+ * what its commands changed stays.
  */
-function filesWarning(inside: boolean, outside: boolean): string {
+function filesWarning(inside: boolean, outside: boolean, stays: boolean): string {
   const saved = outside ? "Your current versions of files in this folder are saved in Checkpoints." : "Your current versions are saved in Checkpoints.";
   const commands = outside
     ? "Files outside this folder go back whole, losing later changes by anyone, and changes Claude's commands made there aren't undone."
@@ -265,22 +266,31 @@ function filesWarning(inside: boolean, outside: boolean): string {
     "These files go back to how they were before this message.",
     ...(inside ? [saved] : []),
     commands,
+    ...(stays ? ["Claude kept no copy of the files that stay as they are, so they can't go back."] : []),
     "Commits stay in place. Pushes, pull requests and messages Claude sent aren't undone.",
   ].join(" ");
 }
 
-/** The files a rewind puts back, each with its line counts: the folder's by their place in it, then those outside it from the home folder. */
-function RewindFiles({ files, outside }: Pick<RewindPreview, "files" | "outside">) {
-  if (!files.length && !outside.length) return null;
-  const rows = [...files.map((file) => ({ ...file, shown: file.path })), ...outside.map((file) => ({ ...file, shown: homeRelative(file.path) }))];
+/**
+ * The files a rewind puts back, each with its line counts: the folder's by their place in it, then those outside it from
+ * the home folder, and last those outside it that stay as they are.
+ */
+function RewindFiles({ files, outside, outsideStays }: Pick<RewindPreview, "files" | "outside" | "outsideStays">) {
+  if (!files.length && !outside.length && !outsideStays.length) return null;
+  const rows = [
+    ...files.map((file) => ({ ...file, shown: file.path })),
+    ...outside.map((file) => ({ ...file, shown: homeRelative(file.path) })),
+    ...outsideStays.map((path) => ({ path, shown: homeRelative(path), stays: true })),
+  ];
   return (
     <ul className="mb-3 max-h-48 overflow-y-auto rounded-lg bg-surface-2 py-1" aria-label="Files">
       {rows.map((file) => (
         <li key={file.path} className="flex items-center gap-3 px-3 h-7 text-sm">
-          <Counts added={file.added} removed={file.removed} />
+          {"stays" in file ? null : <Counts added={file.added} removed={file.removed} />}
           <span className="font-mono truncate text-ink" data-tip={file.path}>
             {file.shown}
           </span>
+          {"stays" in file ? <span className="ml-auto shrink-0 text-ink-3">Stays as it is</span> : null}
         </li>
       ))}
     </ul>

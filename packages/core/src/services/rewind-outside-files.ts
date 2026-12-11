@@ -1,5 +1,5 @@
 import type { FileBefore } from "@openorc/agents";
-import { conversation, rewinds, type Db } from "@openorc/db";
+import { conversation, rewinds, runs as runRepo, subagents, type Db } from "@openorc/db";
 import { git } from "@openorc/git";
 import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, type RewindPreview, type Run, type Thread } from "@openorc/protocol";
 import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -27,39 +27,60 @@ export interface OutsideFilesInput {
   message: { eventId: number; runId: string; messageId: string };
 }
 
+/** The files Claude's own tools changed outside the folder from a message on: those its backups put back, and those it kept no copy of, which stay as they are. */
+export interface OutsideFiles {
+  files: FileBefore[];
+  stays: string[];
+}
+
+const NONE: OutsideFiles = { files: [], stays: [] };
+
 /**
- * The files Claude's Edit, Write, MultiEdit and NotebookEdit calls changed outside the conversation's folder from the
- * message on, as Claude's backups have them before it. Inside the folder the checkpoints put files back, a command's
- * changes too. Empty when Claude kept no backups then, as before OpenOrc turned them on.
+ * The files Claude's Edit, Write, MultiEdit and NotebookEdit calls, its subagents' too, changed outside the
+ * conversation's folder from the message on, as Claude's backups have them before it. Inside the folder the
+ * checkpoints put files back, a command's changes too. A file Claude kept no copy of stays as it is, as every one does
+ * when Claude kept no backups then, as before OpenOrc turned them on.
  */
-export async function outsideFilesBefore({ db, runs, claudeFolder, thread, folder, message }: OutsideFilesInput): Promise<FileBefore[]> {
+export async function outsideFilesBefore({ db, runs, claudeFolder, thread, folder, message }: OutsideFilesInput): Promise<OutsideFiles> {
   const shown = conversation(db, thread.id).flatMap(({ run }) => (rewindableRun(thread, run) ? [run] : []));
   const from = shown.findIndex((run) => run.id === message.runId);
   const first = shown[from];
-  if (!first || !isHarnessId(first.agent) || !claudeFolder) return [];
+  if (!first || !isHarnessId(first.agent) || !claudeFolder) return NONE;
   const own = new Map(shown.slice(from).map((run) => [run.id, run]));
-  const paths = await editedOutside(db, thread.id, message.eventId, own, folder);
-  if (!paths.size) return [];
-  const files = await runs.rewindFiles(first.agent, {
-    sessions: sessionsOf(own.values(), claudeFolder),
-    messageId: message.messageId,
-    cwd: first.workingDirectory ?? folder,
-    paths: [...paths],
+  for (const run of subagentRuns(db, thread.id, own)) own.set(run.id, run);
+  const paths = await editedOutside(db, message.eventId, own, folder);
+  if (!paths.size) return NONE;
+  const files =
+    (await runs.rewindFiles(first.agent, {
+      sessions: sessionsOf(own.values(), claudeFolder),
+      messageId: message.messageId,
+      cwd: first.workingDirectory ?? folder,
+      paths: [...paths],
+    })) ?? [];
+  const kept = new Set(files.map((file) => file.path));
+  return { files, stays: [...paths].filter((file) => !kept.has(file)) };
+}
+
+/** The runs of the subagents `own` runs started, at any depth, that the conversation still shows. */
+function subagentRuns(db: Db, threadId: string, own: Map<string, Run>): Run[] {
+  return subagents.forRoot(db, threadId).flatMap((row) => {
+    const run = own.has(row.hostRunId) ? runRepo.get(db, row.runId) : null;
+    return run ? [run] : [];
   });
-  return files ?? [];
 }
 
 /** The files Claude's file tools named in `own` runs from event `fromEventId` on that lie outside `folder`, made absolute. */
-async function editedOutside(db: Db, threadId: string, fromEventId: number, own: Map<string, Run>, folder: string): Promise<Set<string>> {
+async function editedOutside(db: Db, fromEventId: number, own: Map<string, Run>, folder: string): Promise<Set<string>> {
   const roots = [folder, await realpath(folder).catch(() => folder)];
   const paths = new Set<string>();
-  for (const call of rewinds.toolCalls(db, threadId, fromEventId)) {
+  for (const call of rewinds.toolCalls(db, [...own.keys()], fromEventId)) {
     const run = own.get(call.runId);
     const field = FILE_TOOLS[call.name];
     const named = field ? (call.input as Record<string, unknown> | null)?.[field] : undefined;
     if (!run || typeof named !== "string" || !named) continue;
     const file = path.resolve(run.workingDirectory ?? folder, named);
-    if (!roots.some((root) => within(root, file))) paths.add(file);
+    const real = await realFile(file);
+    if (!roots.some((root) => within(root, file) || within(root, real))) paths.add(file);
   }
   return paths;
 }
@@ -115,6 +136,17 @@ export async function writeOutside(files: OutsideFile[]): Promise<void> {
     await mkdir(path.dirname(file.path), { recursive: true });
     await writeFile(file.path, file.content);
   }
+}
+
+/** The closest file or folder at or above `file` that exists. */
+async function closestExisting(file: string): Promise<string> {
+  for (let at = file; ; at = path.dirname(at)) if ((await exists(at)) || path.dirname(at) === at) return at;
+}
+
+/** Where `file` really is, through any link above it, though it may not exist. */
+async function realFile(file: string): Promise<string> {
+  const found = await closestExisting(file);
+  return path.join(await realpath(found).catch(() => found), path.relative(found, file));
 }
 
 function within(root: string, file: string): boolean {

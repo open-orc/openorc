@@ -429,6 +429,8 @@ export interface RewindPreview {
   files: TurnFileChanges["files"];
   /** The same for files Claude's own tools changed outside the folder, by absolute path, which go back from Claude's backups of them. */
   outside: TurnFileChanges["files"];
+  /** Files Claude's own tools changed outside the folder that Claude kept no copy of from before the message, by absolute path: they stay as they are. */
+  outsideStays: string[];
   /** Why the files can't go back, which leaves only the conversation; null when they can. */
   filesBlocked: string | null;
   /** Commands the agent left running, which a rewind stops. */

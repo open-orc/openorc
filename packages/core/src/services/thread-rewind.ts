@@ -1,4 +1,4 @@
-import { MESSAGE_NOT_IN_SESSION, type FileBefore } from "@openorc/agents";
+import { MESSAGE_NOT_IN_SESSION } from "@openorc/agents";
 import { checkpoints, listEvents, rewinds, runs as runRepo, threadQueue, type Db } from "@openorc/db";
 import {
   DEFAULT_CLAUDE_ACCOUNT,
@@ -13,7 +13,7 @@ import {
   type ThreadCheckpoint,
 } from "@openorc/protocol";
 import { executionFolder } from "./conversation-folder.js";
-import { outsideChanges, outsideFilesBefore, readOutside, writeOutside } from "./rewind-outside-files.js";
+import { outsideChanges, outsideFilesBefore, readOutside, writeOutside, type OutsideFiles } from "./rewind-outside-files.js";
 import type { RunService } from "./runs.js";
 import { shownBranchSession, type ClaudeFolder } from "./thread-session.js";
 import { executionProject } from "./workspace-home.js";
@@ -95,7 +95,7 @@ export class ThreadRewinds {
     const message = await this.message(thread, messageId);
     const conversation = restore === "files" ? null : await this.cut(thread, message, messageId);
     const checkpoint = restore === "conversation" ? null : checkpointBefore(this.deps.db, id, message, messageId);
-    const outside = restore === "conversation" ? [] : await readOutside(await this.outsideFiles(thread, this.folder(thread), message, messageId));
+    const outside = restore === "conversation" ? [] : await readOutside((await this.outsideFiles(thread, this.folder(thread), message, messageId)).files);
     if (restore !== "conversation" && !checkpoint && !outside.length) throw new Error(NO_CHECKPOINT);
     await this.stopAgent(id, said);
     if (checkpoint) await this.restoreFiles(id, checkpoint.id);
@@ -267,24 +267,32 @@ export class ThreadRewinds {
   }
 
   /**
-   * What putting the files back changes: inside the folder from the checkpoint, outside it from Claude's backups. Files
-   * outside the folder can go back though the message has no checkpoint, but not when the checkpoint can't be restored.
+   * What putting the files back changes: inside the folder from the checkpoint, outside it from Claude's backups, and
+   * which files outside it stay as they are. Files outside the folder can go back though the message has no checkpoint,
+   * but not when the checkpoint can't be restored.
    */
-  private async files(thread: Thread, message: ShownMessage, messageId: string, checkpoint: ThreadCheckpoint | null): Promise<Pick<RewindPreview, "files" | "outside" | "filesBlocked">> {
+  private async files(
+    thread: Thread,
+    message: ShownMessage,
+    messageId: string,
+    checkpoint: ThreadCheckpoint | null,
+  ): Promise<Pick<RewindPreview, "files" | "outside" | "outsideStays" | "filesBlocked">> {
+    const blocked = (why: string) => ({ files: [], outside: [], outsideStays: [], filesBlocked: why });
     const inside = checkpoint ? await this.deps.restoreChanges(thread.id, checkpoint.id) : { files: [], blocked: null };
-    if (inside.blocked) return { files: [], outside: [], filesBlocked: inside.blocked };
+    if (inside.blocked) return blocked(inside.blocked);
     try {
       const folder = this.folder(thread);
-      const outside = await outsideChanges(await this.outsideFiles(thread, folder, message, messageId), folder);
-      if (!checkpoint && !outside.length) return { files: [], outside: [], filesBlocked: NO_CHECKPOINT };
-      return { files: inside.files, outside, filesBlocked: null };
+      const before = await this.outsideFiles(thread, folder, message, messageId);
+      const outside = await outsideChanges(before.files, folder);
+      if (!checkpoint && !outside.length) return blocked(NO_CHECKPOINT);
+      return { files: inside.files, outside, outsideStays: before.stays, filesBlocked: null };
     } catch (error) {
-      return { files: [], outside: [], filesBlocked: error instanceof Error ? error.message : String(error) };
+      return blocked(error instanceof Error ? error.message : String(error));
     }
   }
 
-  /** The files Claude's own tools changed outside the conversation's folder from the message on, as they were before it. */
-  private outsideFiles(thread: Thread, folder: string, message: ShownMessage, messageId: string): Promise<FileBefore[]> {
+  /** The files Claude's own tools changed outside the conversation's folder from the message on, as they were before it, and those that stay as they are. */
+  private outsideFiles(thread: Thread, folder: string, message: ShownMessage, messageId: string): Promise<OutsideFiles> {
     const { db, runs, claudeFolder } = this.deps;
     return outsideFilesBefore({ db, runs, claudeFolder, thread, folder, message: { eventId: message.eventId, runId: message.runId, messageId } });
   }
