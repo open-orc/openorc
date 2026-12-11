@@ -287,8 +287,10 @@ function RewindFiles({ files, outside, outsideStays }: Pick<RewindPreview, "file
       {rows.map((file) => (
         <li key={file.path} className="flex items-center gap-3 px-3 h-7 text-sm">
           {"stays" in file ? null : <Counts added={file.added} removed={file.removed} />}
-          <span className="font-mono truncate text-ink" data-tip={file.path}>
-            {file.shown}
+          {/* Where there isn't room for the whole path, the folders give way and the file's own name stays. */}
+          <span className="flex min-w-0 overflow-hidden font-mono" data-tip={file.path}>
+            {nameAt(file.shown) ? <span className="truncate text-ink-4">{file.shown.slice(0, nameAt(file.shown))}</span> : null}
+            <span className="shrink-0 text-ink">{file.shown.slice(nameAt(file.shown))}</span>
           </span>
           {"stays" in file ? <span className="ml-auto shrink-0 text-ink-3">Stays as it is</span> : null}
         </li>
@@ -296,6 +298,9 @@ function RewindFiles({ files, outside, outsideStays }: Pick<RewindPreview, "file
     </ul>
   );
 }
+
+/** Where a path's file name starts, after its last folder, on a Mac or on Windows. */
+const nameAt = (path: string) => Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
 
 /** The message's own Rewind, beside copy and fork, when its conversation can rewind to it. */
 export function RewindButton({ id, runId }: { id: string | undefined; runId: string | undefined }) {

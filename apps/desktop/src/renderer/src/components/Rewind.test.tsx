@@ -108,7 +108,7 @@ it("offers rewind on the conversation's own messages in a Claude thread, and put
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Rewind" })).toHaveLength(1));
   fireEvent.click(screen.getByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
 
   await waitFor(() => expect(append).toHaveBeenCalledWith("Second\n\nQueued", ["/tmp/a.png"]));
@@ -315,7 +315,7 @@ it("sends one rewind for a double click, and still puts the message back in the 
   show(claude, <UserMessage id="m2" runId="own-run" text="Second" />, composer);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   const rewind = within(dialog).getByRole("button", { name: "Rewind" });
   fireEvent.click(rewind);
   fireEvent.click(rewind);
@@ -346,7 +346,7 @@ it("puts the message back in the composer when the rewind answers after its dial
   const view = show(claude, message, composer);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
   await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
 
@@ -367,7 +367,7 @@ it("says in the dialog why a rewind failed while the dialog is open, and Cancel 
   show(claude, <UserMessage id="m2" runId="own-run" text="Second" />);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
 
   expect((await within(dialog).findByRole("alert")).textContent).toBe(reason);
@@ -382,7 +382,7 @@ it("says why a rewind failed after a turn closed its dialog, until it is dismiss
   const view = show(claude, message);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
   await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
 
@@ -404,7 +404,7 @@ it("puts the message into the thread's saved draft when its conversation has gon
   const view = show({ ...claude, draft: "Half typed" }, <UserMessage id="m2" runId="own-run" text="Second" />, composer);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
   await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
 
@@ -431,7 +431,7 @@ it("puts the message after what was typed here, in the message box of the thread
   const view = show({ ...claude, draft: "Server copy" }, <UserMessage id="m2" runId="own-run" text="Second" />, composer);
   fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
   const dialog = await screen.findByRole("dialog", { name: "Rewind to this message?" });
-  await within(dialog).findByText("src/notes.ts");
+  await within(dialog).findByText("notes.ts");
   fireEvent.click(within(dialog).getByRole("button", { name: "Rewind" }));
   await waitFor(() => expect(asked("threads.rewind")).toHaveLength(1));
 
