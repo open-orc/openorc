@@ -236,6 +236,29 @@ describe("a rewind", () => {
     expect(page("first")).toEqual(["Run the tests", "tool.started", "tool.completed"]);
   });
 
+  it("leaves out a second message sent while the same tool ran, which Claude took in together with the first", () => {
+    const { db, threadId, run, page, found } = conversation();
+    const first = "user-Also run the linter";
+    const second = "user-And the type check";
+    run("first", [
+      say("first", 10, "user", "Run the tests"),
+      { type: "tool.started", runId: "first", ts: 11, toolCallId: "tests", name: "Bash", input: { command: "pnpm test" }, parentToolCallId: null },
+      say("first", 12, "user", "Also run the linter"),
+      say("first", 13, "user", "And the type check"),
+      { type: "tool.completed", runId: "first", ts: 14, toolCallId: "tests", name: "Bash", output: "passed", isError: false },
+      { type: "message.received", runId: "first", ts: 15, messageId: first },
+      { type: "message.received", runId: "first", ts: 15, messageId: second },
+      say("first", 16, "assistant", "The tests pass. Linting and checking types now."),
+      turn("first", 17),
+    ]);
+
+    rewinds.rewind(db, { threadId, messageId: first, eventId: rewinds.userMessage(db, threadId, first)!.eventId, originalSession: "original", forkFromSession: "original", forkAt: "passed" });
+
+    expect(page("first")).toEqual(["Run the tests", "tool.started", "tool.completed"]);
+    expect(rewinds.userMessage(db, threadId, second)).toBeNull();
+    expect(found("type check")).toEqual([]);
+  });
+
   it("keeps the subagents and the plan Claude started before taking in a message sent while it worked, and takes out those from after", () => {
     const { db, threadId, run, helper, listed } = conversation();
     const ask = "user-Also cover the tests";
