@@ -2,7 +2,9 @@ import type { FileBefore } from "@openorc/agents";
 import { conversation, rewinds, runs as runRepo, subagents, type Db } from "@openorc/db";
 import { git } from "@openorc/git";
 import { DEFAULT_CLAUDE_ACCOUNT, isHarnessId, rewindableRun, type RewindPreview, type Run, type Thread } from "@openorc/protocol";
-import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { RunService } from "./runs.js";
 import type { ClaudeFolder } from "./thread-session.js";
@@ -110,7 +112,10 @@ export async function outsideChanges(files: FileBefore[], cwd: string): Promise<
   return changes.flat();
 }
 
-/** Reads every backup and every file as it is now, so a backup gone missing stops the rewind before anything changes; only the files that differ come back. */
+/**
+ * Reads every backup and every file as it is now, and checks that each file that differs can be written, so a backup
+ * gone missing or a read-only file stops the rewind before anything changes; only the files that differ come back.
+ */
 export async function readOutside(files: FileBefore[]): Promise<OutsideFile[]> {
   const read = await Promise.all(
     files.map(async (file) => {
@@ -120,10 +125,27 @@ export async function readOutside(files: FileBefore[]): Promise<OutsideFile[]> {
         throw error;
       });
       const same = content === null ? now === null : now !== null && content.equals(now);
+      if (!same) await assertWritable(file.path, now !== null && content !== null);
       return same ? [] : [{ path: file.path, content }];
     }),
   );
   return read.flat();
+}
+
+/** Refuses a file that can't be put back: one to overwrite that can't be written, or one to create or remove in a folder that can't be. */
+async function assertWritable(file: string, overwrite: boolean): Promise<void> {
+  const target = overwrite ? file : await closestExisting(path.dirname(file));
+  const writable = await access(target, constants.W_OK).then(
+    () => true,
+    () => false,
+  );
+  if (!writable) throw new Error(`Couldn't put back ${homeShort(file)}: ${overwrite ? "it's" : "its folder is"} read-only.`);
+}
+
+/** A path with the home folder as `~`, as the person reads it. */
+function homeShort(file: string): string {
+  const home = os.homedir();
+  return file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file;
 }
 
 /** Puts each file back whole: writes what it held, or removes one that didn't exist then. */

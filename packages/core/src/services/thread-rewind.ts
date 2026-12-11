@@ -81,9 +81,9 @@ export class ThreadRewinds {
   }
 
   /**
-   * All or nothing: the conversation's cut is found and the backups of files outside the folder are read before anything
-   * changes, and the files go back before the conversation does, so a failure in either leaves both as they were.
-   * Commands the agent left running stop first.
+   * All or nothing: the conversation's cut is found, and the backups of files outside the folder are read and each of
+   * those files checked to be writable, before anything changes, and the files go back before the conversation does, so
+   * a failure in either leaves both as they were. Commands the agent left running stop first.
    */
   rewind(params: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
     return this.alone(params.id, BUSY, () => this.rewindNow(params));
