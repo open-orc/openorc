@@ -34,7 +34,7 @@ import { ThreadMoves, fileChanges } from "./thread-moves.js";
 import { assertMutableThread } from "./thread-mutations.js";
 import { applyRequestedPolicy } from "./thread-policy-requests.js";
 import { ThreadRewinds, type ThreadRewindDependencies } from "./thread-rewind.js";
-import { treeChanges } from "./tree-changes.js";
+import { restoredTree, treeChanges } from "./tree-changes.js";
 import { ThreadSessions, switchedClaudeAccount, type ClaudeFolder } from "./thread-session.js";
 import { summarizeThread } from "./thread-summary.js";
 import { ThreadTaskExecution } from "./thread-task-execution.js";
@@ -59,7 +59,7 @@ export class ThreadService {
   private readonly messageQueue: ThreadMessageQueue;
   private readonly taskExecution: ThreadTaskExecution;
   private readonly agentTools: ThreadAgentTools;
-  private readonly sessions: ThreadSessions;
+  readonly sessions: ThreadSessions;
   readonly rewinds: ThreadRewinds;
   /** Threads a start named, until the start ends: calls about one wait for it. */
   readonly pending = new PendingThreads();
@@ -114,8 +114,8 @@ export class ThreadService {
       claudeFolder,
       thread: (id) => this.thread(id),
       rejectRetiredThread: (id) => this.rejectRetiredThread(id),
-      restoreChanges: (id, checkpointId) => this.restoreChanges(id, checkpointId, async (...trees) => (await treeChanges(...trees)).files),
-      restore: (id, checkpointId) => this.restore(id, checkpointId),
+      restoreChanges: (id, checkpointId, only) => this.restoreChanges(id, checkpointId, async (root, now, tree) => (await treeChanges(root, now, await restoredTree(root, now, tree, only))).files),
+      restore: (id, checkpointId, only) => this.restore(id, checkpointId, only),
     });
   }
 
@@ -603,8 +603,10 @@ export class ThreadService {
 
   /* Compaction */
 
-  /** Compact natively when the live harness supports it, otherwise start a fresh session with a conversation brief. */
-  async compact(id: string): Promise<void> {
+  /** Compact natively when the live harness supports it, otherwise start a fresh session with a conversation brief. Refused while a rewind changes the conversation, as a message is. */
+  readonly compact = (id: string): Promise<void> => this.rewinds.arrival(id, () => this.compactNow(id));
+
+  private async compactNow(id: string): Promise<void> {
     const thread = this.thread(id);
     const live = this.runs.liveRunForThread(id);
     if (live && this.runs.canCompact(live.id)) {
@@ -701,25 +703,25 @@ export class ThreadService {
   }
 
   /**
-   * Puts the files back the way a checkpoint saved them: changes made since are undone and files created since are
-   * deleted, through Git's own checkout, while staged changes stay staged. The files as they were first become a
-   * checkpoint of their own, so a restore can itself be undone, and the restored state becomes the next one.
+   * Puts the files back the way a checkpoint saved them, `only` some for a rewind: changes made since are undone and
+   * files created since are deleted, through Git's own checkout, while staged changes stay staged. The files as they
+   * were first become a checkpoint, so a restore can be undone, and the restored state becomes the next one.
    */
-  async restore(id: string, checkpointId: string): Promise<void> {
+  async restore(id: string, checkpointId: string, only?: readonly string[]): Promise<void> {
     await this.closeIdleRun(id, "restoring");
     const { thread, checkpoint, cwd } = await this.restoreTarget(id, checkpointId);
     await this.writers.withLease(cwd, `restoring thread ${id}`, async () => {
-      const root = await realpath(cwd);
-      const current = await treeHash(cwd);
-      if (current === checkpoint.treeSha) return;
-      const refs = checkpointRefs(id);
+      const [root, current] = await Promise.all([realpath(cwd), treeHash(cwd)]);
+      const target = await restoredTree(cwd, current, checkpoint.treeSha, only);
+      if (current === target) return;
       const turn = checkpoints.listForThread(this.db, id).at(-1)?.turn ?? checkpoint.turn;
       const label = checkpoint.note ?? `turn ${checkpoint.turn}`;
-      await pinObject(cwd, `${refs}${current}`, current);
-      checkpoints.insert(this.db, { threadId: id, runId: null, turn, treeSha: current, diffStat: await diffStat(cwd, thread.baseSha), note: `Before restoring ${label}`, root });
-      await switchFiles(cwd, current, checkpoint.treeSha);
-      checkpoints.insert(this.db, { threadId: id, runId: null, turn, treeSha: checkpoint.treeSha, diffStat: await diffStat(cwd, thread.baseSha), note: `Restored ${label}`, root });
-      audit.record(this.db, { actor: "user", action: "thread.restore", resourceType: "thread", resourceId: id, metadata: { checkpointId, treeSha: checkpoint.treeSha, before: current } });
+      const [before, after] = only ? ["Before rewinding", "After rewinding"] : [`Before restoring ${label}`, `Restored ${label}`];
+      for (const tree of [current, target]) await pinObject(cwd, `${checkpointRefs(id)}${tree}`, tree);
+      checkpoints.insert(this.db, { threadId: id, runId: null, turn, treeSha: current, diffStat: await diffStat(cwd, thread.baseSha), note: before, root });
+      await switchFiles(cwd, current, target);
+      checkpoints.insert(this.db, { threadId: id, runId: null, turn, treeSha: target, diffStat: await diffStat(cwd, thread.baseSha), note: after, root });
+      audit.record(this.db, { actor: "user", action: "thread.restore", resourceType: "thread", resourceId: id, metadata: { checkpointId, treeSha: target, before: current } });
       this.invalidate(["workspace-diff", `threaddiff:${id}`, `threadlog:${id}`, `checkpoints:${id}`, "threads", `thread:${id}`]);
     });
   }

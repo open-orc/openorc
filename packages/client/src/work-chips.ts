@@ -73,7 +73,8 @@ export function toolIntent(block: ToolBlock): string | null {
   return typeof description === "string" && description.trim() ? description.trim() : null;
 }
 
-const lines = (value: string) => (value ? value.split("\n").length : 0);
+/** The lines a file's whole text has: a newline ends its last line rather than starting another. */
+const lines = (value: string) => (value ? value.replace(/\n$/, "").split("\n").length : 0);
 
 /** Lines an edit added and removed: the old and new text without the lines they share at either end. */
 function lineDelta(before: string, after: string): { added: number; removed: number } {
