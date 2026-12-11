@@ -553,12 +553,12 @@ describe("rewinding a Claude conversation", () => {
     const { thread, run } = await conversation();
     const restore = core.threads.restore.bind(core.threads);
     let refused = "";
-    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (id, checkpointId) => {
+    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (...args) => {
       refused = await nextMessage(thread, "Arrived meanwhile", "late").then(
         () => "sent",
         (error: Error) => error.message,
       );
-      await restore(id, checkpointId);
+      await restore(...args);
     });
 
     expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
@@ -675,9 +675,9 @@ describe("rewinding a Claude conversation", () => {
     const { task, run: finished } = finishedTask(thread);
     const restore = core.threads.restore.bind(core.threads);
     let reported!: Promise<void>;
-    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (id, checkpointId) => {
+    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (...args) => {
       reported = core.threads.onTaskRunFinished(finished, task);
-      await restore(id, checkpointId);
+      await restore(...args);
     });
 
     expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).toEqual({ draft: { text: "Second", attachments: [] } });
