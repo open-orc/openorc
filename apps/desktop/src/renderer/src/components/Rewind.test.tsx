@@ -199,6 +199,19 @@ it("lists a file outside the folder Claude kept no copy of as one that stays as 
   ).toBeTruthy();
 });
 
+it("sets a file's name apart from its folders, which give way first when the path is long, on a Mac and on Windows", () => {
+  const outside = [
+    { path: "/Users/me/Library/Application Support/Code/User/settings.json", added: 1, removed: 1 },
+    { path: "C:\\Users\\me\\AppData\\Roaming\\Code\\keybindings.json", added: 2, removed: 0 },
+  ];
+  render(<RewindDialog preview={{ ...preview, files: [], outside }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={vi.fn()} />);
+  const list = screen.getByRole("list", { name: "Files" });
+  expect(within(list).getByText("~/Library/Application Support/Code/User/")).toBeTruthy();
+  expect(within(list).getByText("settings.json")).toBeTruthy();
+  expect(within(list).getByText("~\\AppData\\Roaming\\Code\\")).toBeTruthy();
+  expect(within(list).getByText("keybindings.json")).toBeTruthy();
+});
+
 it("quotes a message's attachments by name, so one with only attachments is not an empty box", () => {
   const attachments = ["/tmp/attachments/0f8fad5b-d9cb-469f-a165-70867728950e-shot.png", "/tmp/notes.pdf"];
   render(<RewindDialog preview={{ ...preview, message: { text: "", attachments } }} loadError={null} pending={false} error={null} onCancel={vi.fn()} onRewind={vi.fn()} />);
