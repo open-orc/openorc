@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { RewindCut } from "@openorc/agents";
 import { claudeAccounts, forkViews, rewinds, runs, threads, type Db, type ForkStart, type ThreadRewind } from "@openorc/db";
-import { DEFAULT_CLAUDE_ACCOUNT, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Orcling, type Run, type Thread } from "@openorc/protocol";
+import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Orcling, type Run, type Thread } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
 import { accountsSeparate, STAYS_ON_ITS_ACCOUNT } from "./claude-account-separation.js";
 import { allowsAccount, NO_SWITCHING, NOT_A_PROJECT_ACCOUNT, projectAccountPolicy } from "./project-claude-accounts.js";
@@ -86,9 +86,9 @@ export class ThreadSessions {
    * How an @-mentioned Orcling picks up its session in a conversation that isn't its own, as the conversation's own
    * Claude does: the session of its newest run there that the conversation still shows, so the branch an undo or redo
    * brings back brings its session back too. Until it speaks on the branch shown since the latest rewind, undo or redo,
-   * it carries on in a copy, so the other branch keeps the session as it was, and a rewind that set aside a question it
-   * was asked later in that session cuts the copy above that question. A session that can't be cut there starts
-   * `afresh`, so the Orcling needs telling what the conversation shows of it.
+   * it carries on in a copy when its agent can fork one, so the other branch keeps the session as it was, and a rewind
+   * that set aside a question it was asked later in that session cuts the copy above that question. A session that
+   * can't be cut there starts `afresh`, so the Orcling needs telling what the conversation shows of it.
    */
   async guest(thread: Thread, orcling: Pick<Orcling, "id" | "claudeAccountId">, agent: AgentKind): Promise<GuestStart> {
     const { db } = this.deps;
@@ -97,7 +97,7 @@ export class ThreadSessions {
     const onAccount = (run: Run) => agent !== "claude" || (run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT) === orcling.claudeAccountId;
     const newest = runs.listForThread(db, thread.id).findLast((run) => run.orclingId === orcling.id && run.agent === agent && run.externalSessionId && !hidden.has(run.id) && onAccount(run));
     if (!newest?.externalSessionId) return { resume: false };
-    const from = { sessionId: newest.externalSessionId, fork: newest.startedAt < since };
+    const from = { sessionId: newest.externalSessionId, fork: isHarnessId(agent) && harnessCatalog[agent].forks && newest.startedAt < since };
     const end = forkViews.firstUnshownMessage(db, thread.id, from.sessionId);
     if (!end) return { resume: false, resumeFrom: from };
     const cut = await this.cutAt(from.sessionId, end);
