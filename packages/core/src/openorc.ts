@@ -436,6 +436,7 @@ export class OpenOrc {
       claudeConnectorsOff: () => this.settings.get().claudeConnectorsOff,
       claudeOffLimits: (accountId) => this.claudeAccounts.offLimits(accountId),
       orclings: this.orclings.runHooks,
+      ownSession: (thread) => this.threads.sessions.own(thread),
       taskImages: (spec) => new AttachmentService(options.dataDir).forTask(spec),
       inlineToolImages: (output) => this.toolImages.inline(output),
       storeToolImages: (ev) => this.toolImages.withStoredImages(ev),

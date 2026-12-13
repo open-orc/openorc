@@ -161,6 +161,14 @@ describe("edits", () => {
     expect(only(replay("Write overwrite"), "edit").created).toBe(false);
   });
 
+  it("counts a written file's lines as the file has them, its last line ended by a newline or not", () => {
+    const written = (id: string, content: string): Block => ({ id, kind: "tool", name: "Write", input: { file_path: `/outside/${id}.txt`, content }, output: "File created successfully", done: true });
+    expect(receiptItems([written("one", "outside-write\n")], 1, false)).toContainEqual({ kind: "changes", label: "+1 in 1 file" });
+    expect(only([written("two", "a\nb")], "edit").chip.added).toBe(2);
+    const added: Block = { id: "add", kind: "tool", name: "apply_patch", input: [{ path: "src/new.ts", kind: { type: "add" }, diff: "export const a = 1;\n" }], output: "Done", done: true };
+    expect(only([added], "edit").chip.added).toBe(1);
+  });
+
   it("reads Codex's added file and OpenCode's replacement", () => {
     expect(only(replay("apply_patch add file"), "edit").created).toBe(true);
     const opencode = only(replay("edit replacement"), "edit");
