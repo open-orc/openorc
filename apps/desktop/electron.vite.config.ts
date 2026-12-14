@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import typegpu from "unplugin-typegpu/vite";
 import { builtAccountServer } from "./src/shared/account-server";
+import { asciiChunks } from "./src/bundle/ascii-chunks";
 
 // Electron and native modules load at runtime instead of being bundled; they
 // carry platform binaries or resolve their own, so they must be direct
@@ -12,6 +13,9 @@ import { builtAccountServer } from "./src/shared/account-server";
 // runtime too: the bundler renders any chunk holding its TypeScript plugin empty.
 // Packaging audits the compiled imports against scripts/packaged-runtime-dependencies.cjs.
 const nodeExternals = ["electron", /^electron-updater(?:\/|$)/, "node-pty", "sqlite-vec", "fastembed", "onnxruntime-node", "transcribe-cpp", /^prettier(?:\/|$)/, "typescript"];
+// Every script's source stays in memory while it runs. JSDoc is for readers of the code, so the output leaves it out and
+// keeps the license and bundler annotation comments.
+const comments = { legal: true, annotation: true, jsdoc: false };
 
 export default defineConfig(({ mode }) => {
   // Test switches (autorun, benchmarks, screenshots) exist only in development and QA builds. OPENORC_QA_BUILD=1 keeps
@@ -24,6 +28,7 @@ export default defineConfig(({ mode }) => {
   return {
     main: {
       define: { ...define, __OPENORC_ACCOUNT_SERVER__: JSON.stringify(accountServer) },
+      plugins: [asciiChunks()],
       build: {
         rollupOptions: {
           input: {
@@ -37,17 +42,19 @@ export default defineConfig(({ mode }) => {
             "intelligence-worker": resolve(import.meta.dirname, "src/core/intelligence-worker.ts"),
           },
           external: nodeExternals,
+          output: { format: "es", comments },
         },
       },
     },
     preload: {
       define,
+      plugins: [asciiChunks()],
       build: {
         rollupOptions: {
           input: { index: resolve(import.meta.dirname, "src/preload/index.ts") },
           external: nodeExternals,
           // The renderer is sandboxed, and sandboxed preloads must be CommonJS.
-          output: { format: "cjs", entryFileNames: "[name].js" },
+          output: { format: "cjs", entryFileNames: "[name].js", comments },
         },
       },
     },
@@ -58,12 +65,13 @@ export default defineConfig(({ mode }) => {
             index: resolve(import.meta.dirname, "src/renderer/index.html"),
             "appearance-preview": resolve(import.meta.dirname, "src/renderer/appearance-preview.html"),
           },
+          output: { comments },
         },
       },
       // typegpu compiles the shader components' "use gpu" function bodies to WGSL at
       // build time. Without it every orb throws "Missing metadata for tgpu.fn function
       // body" the moment its chunk loads. The shadercn install steps omit this.
-      plugins: [react(), tailwindcss(), typegpu()],
+      plugins: [react(), tailwindcss(), typegpu(), asciiChunks()],
       define,
       resolve: {
         alias: { "@": resolve(import.meta.dirname, "src/renderer/src") },
