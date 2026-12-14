@@ -85,6 +85,10 @@ it("takes an account under the id another host gave it, renaming and enabling it
   expect(claudeAccounts.put(db, { id: made.id, name: "Client" })).toMatchObject({ name: "Client", enabled: true, createdAt: made.createdAt });
   expect(claudeAccounts.put(db, { id: "claude-cli", name: "Personal" })).toMatchObject({ id: "claude-cli", name: "Personal", kind: "cli" });
   expect(claudeAccounts.list(db).map((account) => account.id)).toEqual(["claude-cli", made.id]);
+  claudeAccounts.remove(db, made.id, { app: "claude-cli", project: () => "claude-cli", keepConversations: false });
+  expect(claudeAccounts.list(db).map((account) => account.id)).toEqual(["claude-cli"]);
+  expect(claudeAccounts.put(db, { id: made.id, name: "Work" })).toMatchObject({ name: "Work", enabled: true });
+  expect(claudeAccounts.list(db).map((account) => account.id)).toEqual(["claude-cli", made.id]);
 });
 
 it("keeps an account's color, gives Claude's own back for null, and leaves it alone when another thing changes", () => {

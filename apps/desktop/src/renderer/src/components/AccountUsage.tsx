@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, isHarnessId, type HarnessId, type ProviderUsage, type ThreadSummary } from "@openorc/protocol";
-import { cloudAccountChoices, conversationCost, formatCost, usageMeter, type ModelChoice } from "@openorc/client";
+import { cloudAccountChoices, conversationAccountRemoved, conversationCost, formatCost, usageMeter, type ModelChoice } from "@openorc/client";
 import { useEffect, useState, type ReactNode } from "react";
 import { CoversPreview } from "../lib/browser-preview";
 import { useRpc } from "../lib/client";
@@ -41,6 +41,8 @@ function useUsageAccount(choice: ModelChoice | null): UsageAccount | null {
   const accountName = (id: string) => accounts?.accounts.find((account) => account.id === id)?.name;
   if (!threadId) return choice ? usageAccount(choice.agent, scoped, accountName, choice.model) : null;
   if (!thread || thread.id !== threadId || thread.teamInstanceId) return null;
+  // A Claude thread's account is read for only once it is known to be there: a removed one has no usage to report.
+  if (thread.agent === "claude" && thread.owner?.brain !== "hosted" && (!accounts || conversationAccountRemoved(thread, accounts.accounts))) return null;
   return usageAccount(thread.agent, thread.claudeAccountId ?? undefined, accountName, thread.model);
 }
 

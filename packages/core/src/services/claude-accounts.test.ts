@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -27,7 +27,13 @@ beforeEach(async () => {
 const fs = require('node:fs');
 const path = require('node:path');
 const dir = process.env.CLAUDE_CONFIG_DIR;
-if (process.argv.includes('login')) {
+if (process.argv.includes('logout')) {
+  if (process.env.FIXTURE_LOGOUT_FAILS) {
+    console.error('The keychain is locked.');
+    process.exit(1);
+  }
+  fs.appendFileSync(path.join(process.env.HOME, 'logouts'), dir + '\\n');
+} else if (process.argv.includes('login')) {
   fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ dir, home: process.env.HOME, apiKey: process.env.ANTHROPIC_API_KEY, browser: process.env.BROWSER, args: process.argv.slice(2) }));
   if (process.env.BROWSER) require('node:child_process').execFileSync(process.env.BROWSER, ['http://localhost:1/callback?code=a&state=$(nope)']);
   if (process.env.FIXTURE_HOLD) setInterval(() => {}, 1000);
@@ -114,13 +120,61 @@ it("runs a signed-in added account with the CLI login's settings, instructions a
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, "CLAUDE.md"), "The account's own.");
   const { env } = service.environment(snapshot, account.id);
-  expect(await readFile(path.join(directory, "settings.json"), "utf8")).toBe('{"attribution":{"commit":""}}');
+  expect(JSON.parse(await readFile(path.join(directory, "settings.json"), "utf8"))).toEqual({ attribution: { commit: "" } });
   expect(await readlink(path.join(directory, "commands"))).toBe(path.join(original, "commands"));
   expect(await readFile(path.join(directory, "CLAUDE.md"), "utf8")).toBe("The account's own.");
   // The CLI login has no subagents, so the account gets no link to nothing.
   await expect(lstat(path.join(directory, "agents"))).rejects.toThrow();
   expect(env.CLAUDE_CODE_PLUGIN_CACHE_DIR).toBe(path.join(original, "plugins"));
   expect(service.environment(snapshot, "claude-cli").env.CLAUDE_CODE_PLUGIN_CACHE_DIR).toBeUndefined();
+});
+
+it("gives an added account the CLI login's settings without its sign-in: no API key, proxy, Bedrock or key helper", async () => {
+  const original = path.join(root, "original");
+  await mkdir(original, { recursive: true });
+  const settings = (permission: string) => ({
+    env: { ANTHROPIC_API_KEY: "main-key", ANTHROPIC_BASE_URL: "https://proxy.invalid", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_DISABLE_FAST_MODE: "1" },
+    apiKeyHelper: "echo main-key",
+    awsAuthRefresh: "aws sso login",
+    awsCredentialExport: "export-aws",
+    gcpAuthRefresh: "gcloud auth login",
+    permissions: { allow: [permission] },
+  });
+  await writeFile(path.join(original, "settings.json"), JSON.stringify(settings("Bash(git status)")));
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  const own = async () => JSON.parse(await readFile(path.join(directory, "settings.json"), "utf8")) as unknown;
+
+  service.environment(snapshot, account.id);
+  expect(await own()).toEqual({ env: { CLAUDE_CODE_DISABLE_FAST_MODE: "1" }, permissions: { allow: ["Bash(git status)"] } });
+
+  // A change to the CLI login's settings reaches the account by its next run; the CLI login's file is never touched.
+  await writeFile(path.join(original, "settings.json"), JSON.stringify(settings("Bash(git diff)")));
+  service.environment(snapshot, account.id);
+  expect(await own()).toEqual({ env: { CLAUDE_CODE_DISABLE_FAST_MODE: "1" }, permissions: { allow: ["Bash(git diff)"] } });
+  expect(JSON.parse(await readFile(path.join(original, "settings.json"), "utf8"))).toEqual(settings("Bash(git diff)"));
+});
+
+it("writes an added account's settings as a file of its own, which every system can make, and says when it can't", async () => {
+  const original = path.join(root, "original");
+  await mkdir(original, { recursive: true });
+  await writeFile(path.join(original, "settings.json"), '{"model":"opus"}');
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  // As an earlier OpenOrc linked it.
+  await symlink(path.join(original, "settings.json"), path.join(directory, "settings.json"));
+
+  service.environment(snapshot, account.id);
+  expect((await lstat(path.join(directory, "settings.json"))).isFile()).toBe(true);
+  expect(JSON.parse(await readFile(path.join(directory, "settings.json"), "utf8"))).toEqual({ model: "opus" });
+
+  await writeFile(path.join(original, "settings.json"), '{"model":');
+  expect(() => service.environment(snapshot, account.id)).toThrow(/settings\.json .* can't be read/);
+  await rm(path.join(original, "settings.json"));
+  service.environment(snapshot, account.id);
+  await expect(lstat(path.join(directory, "settings.json"))).rejects.toThrow();
 });
 
 it("keeps an added account's memory with the CLI login's and moves in what the account saved alone", async () => {
@@ -298,4 +352,54 @@ it("cancels a pending login and changes cache scope after an explicit refresh", 
   expect(service.environment(snapshot, account.id).scope).not.toBe(finished);
   busy.mockReturnValue(true);
   await expect(service.login(account.id)).rejects.toThrow(/active sessions/);
+});
+
+it("removes an added account: Claude signs it out and its folder goes, while the CLI login's linked setup stays", async () => {
+  const original = path.join(root, "original");
+  await mkdir(path.join(original, "skills", "research"), { recursive: true });
+  await writeFile(path.join(original, "settings.json"), "{}");
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  service.environment(snapshot, account.id);
+  expect(await readlink(path.join(directory, "skills", "research"))).toBe(path.join(original, "skills", "research"));
+  changed.mockClear();
+
+  await expect(service.remove(account.id)).resolves.toEqual({ movedTo: "claude-cli" });
+
+  expect(await readFile(path.join(root, "logouts"), "utf8")).toBe(`${directory}\n`);
+  await expect(stat(directory)).rejects.toThrow();
+  expect(await readdir(path.join(original, "skills"))).toEqual(["research"]);
+  expect(await readFile(path.join(original, "settings.json"), "utf8")).toBe("{}");
+  expect(changed).toHaveBeenCalledWith(account.id);
+  expect((await service.list()).accounts.map((entry) => entry.id)).toEqual(["claude-cli"]);
+  expect(() => service.environment(snapshot, account.id)).toThrow(/no longer available/);
+});
+
+it("removes nothing when Claude can't sign the account out, and says why", async () => {
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  snapshot = { ...snapshot, env: { ...snapshot.env, FIXTURE_LOGOUT_FAILS: "1" } };
+
+  await expect(service.remove(account.id)).rejects.toThrow("Claude couldn't sign “Work” out, so nothing was removed: The keychain is locked.");
+
+  expect(await readFile(path.join(directory, "connected"), "utf8")).toBe("fixture");
+  expect(claudeAccounts.list(db).map((entry) => entry.id)).toContain(account.id);
+});
+
+it("keeps the existing CLI login, and an added account while it signs in or works", async () => {
+  await expect(service.remove("claude-cli")).rejects.toThrow(/CLI login can't be removed/);
+  const account = service.add("Work");
+  busy.mockReturnValue(true);
+  await expect(service.remove(account.id)).rejects.toThrow(/active sessions/);
+  busy.mockReturnValue(false);
+  snapshot = { ...snapshot, env: { ...snapshot.env, FIXTURE_HOLD: "1" } };
+  await service.login(account.id);
+  await expect(service.remove(account.id)).rejects.toThrow(/sign-in/);
+  service.cancelLogin(account.id);
+  await vi.waitFor(() => expect(service.hasPendingWork).toBe(false));
+  expect(claudeAccounts.list(db).map((entry) => entry.id)).toContain(account.id);
 });

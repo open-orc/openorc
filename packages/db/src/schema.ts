@@ -1,4 +1,4 @@
-import { claudeAccountColorMigration, claudeAccountMigration } from "./claude-account-schema.js";
+import { claudeAccountColorMigration, claudeAccountMigration, claudeAccountRemovalMigration } from "./claude-account-schema.js";
 import { taskCommentsMigration } from "./task-comments-schema.js";
 import { taskRefineMigration } from "./task-refine-schema.js";
 import { taskThreadsMigration } from "./task-threads-schema.js";
@@ -767,4 +767,8 @@ export const migrations: Migration[] = [
   workSuggestionsMigration,
   workSuggestionsLookedMigration,
   canvasesMigration,
+  /** The verdict a reviewing model gave, and who a review an automation started posts as once its model finishes. */
+  `ALTER TABLE pull_request_reviews ADD COLUMN model_verdict TEXT CHECK(model_verdict IN ('comment', 'approve', 'request_changes'));
+  ALTER TABLE pull_request_reviews ADD COLUMN post_as TEXT CHECK(post_as IN ('you', 'app'));`,
+  claudeAccountRemovalMigration,
 ];
