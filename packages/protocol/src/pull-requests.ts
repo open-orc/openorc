@@ -148,8 +148,11 @@ export interface PullRequestDetail extends Omit<PullRequestSummary, "comments"> 
   body: string;
   headSha: string;
   baseSha: string;
-  /** Whose fork its branch is in, who may have no write access to this repository; null when the branch is in this one. */
-  forkOwner: string | null;
+  /**
+   * The fork its branch is in, by `owner/name`, whose owner may let anyone push there; null when the branch is in this
+   * repository. A fork deleted since has no name.
+   */
+  fork: { repository: string | null } | null;
   /** The gh account that posts reviews; null when gh could not say. */
   viewer: string | null;
 }
@@ -300,6 +303,10 @@ export interface PullRequestReview {
   summary: string;
   /** The reviewing model's latest summary. It fills `summary` until the user writes their own, then waits beside it. */
   modelSummary: string | null;
+  /** The verdict the reviewing model gave with its summary, which the review posts with unless the user picks another. */
+  modelVerdict: PullRequestReviewEvent | null;
+  /** Who the review posts as by itself once its model finishes, for one an automation started; null while the user posts it. */
+  postAs: PullRequestReviewAuthor | null;
   /** The conversation where a model reviews this pull request, once one was started. */
   threadId: string | null;
   /** Where that model's checkout says the changes start: the commit the pull request left its base branch at. */
@@ -346,6 +353,17 @@ export interface ProjectOpenPulls {
 /** Who a review posts as on GitHub: your gh account, or your reviewer app. */
 export const PullRequestReviewAuthor = z.enum(["you", "app"]);
 export type PullRequestReviewAuthor = z.infer<typeof PullRequestReviewAuthor>;
+
+/**
+ * Why GitHub, or the user's own setting, rules out a verdict for this author; null when it is allowed. Nobody approves
+ * or requests changes on their own pull request, and the reviewer app approves only once the user lets it.
+ */
+export function verdictBlocked(event: PullRequestReviewEvent, author: PullRequestReviewAuthor, own: boolean, allowApprove: boolean): string | null {
+  if (event === "comment") return null;
+  if (author === "you" && own) return event === "approve" ? "You can’t approve your own pull request." : "You can’t request changes on your own pull request.";
+  if (author === "app" && event === "approve" && !allowApprove) return "Turn on approvals for the reviewer app in Settings.";
+  return null;
+}
 
 /** The GitHub App reviews can post as, and how setting one up stands. */
 export interface ReviewerAppStatus {

@@ -47,7 +47,9 @@ it("keeps an organization's cards by status on a board this computer keeps", () 
 it("puts a card dropped on a column in it when the board keeps that kind of task, else at the column's stage", () => {
   const [, , review] = taskBoardColumns([], board, "online");
   expect(boardMove(online("a"), review!, "online")).toEqual({ columnId: "code-review" });
-  expect(boardMove(local("b"), review!, "online")).toEqual({ status: "in_progress" });
+  // This computer's card on an organization's board takes the stage alone: its project's own columns are not on that board.
+  expect(boardMove(local("b"), review!, "online")).toEqual({ status: "in_progress", columnId: null });
+  expect(boardMove(local("b"), taskBoardColumns([], [], "local")[1]!, "local")).toEqual({ status: "in_progress" });
   expect(boardMove(online("a"), review!, "local")).toEqual({ status: "in_progress" });
   const [statuses] = taskBoardColumns([], [], "online");
   expect(boardMove(online("a"), statuses!, "online")).toEqual({ status: "backlog" });

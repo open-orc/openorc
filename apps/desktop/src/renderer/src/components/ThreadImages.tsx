@@ -16,10 +16,11 @@ import {
 import { ChevronRight, Image, FolderOpen, Play, X, ZoomIn, ZoomOut } from "./icons";
 import { WorkingMark } from "./StateMark";
 import { cn } from "../lib/cn";
+import { useScrollEdges } from "../lib/use-scroll-edges";
 import { imageSource, isImagePath, localPath } from "../../../shared/image-paths";
 import { fileReference } from "../../../shared/file-reference";
 import { useLayout, type FileSelection } from "../lib/layout";
-import { citationLinks, type Block } from "@openorc/client";
+import { citationLinks, imageGenerationWords, imagePrompt, imageViewWords, type Block } from "@openorc/client";
 import { canvasLink, COMMIT_ID, parseCanvasLink, type CanvasLink } from "@openorc/protocol";
 import { openCanvasLink } from "../lib/canvas/links";
 import { useRpc } from "../lib/client";
@@ -28,7 +29,7 @@ import { RichText } from "./RichText";
 import { codePathLinks } from "../lib/code-path-links";
 import { rehypeMentionNames } from "../lib/mention-names";
 import { CoversPreview } from "../lib/browser-preview";
-import { runInTerminal } from "../lib/terminal-requests";
+import { runScriptInTerminal, useRunsScripts } from "../lib/terminal-requests";
 import { FilePathMenu } from "./FilePathMenu";
 import { ImageDownload } from "./ImageDownload";
 
@@ -201,6 +202,7 @@ export function ThreadImage({
   objectUrl,
   alt = "Image",
   compact = false,
+  named = true,
   download,
   onInvalidated,
   onError,
@@ -210,6 +212,8 @@ export function ThreadImage({
   objectUrl?: string | undefined;
   alt?: string;
   compact?: boolean;
+  /** Its name under it. One whose row already names it, or whose name is a machine's, shows the picture alone. */
+  named?: boolean;
   download?: ImageSelection["download"];
   onInvalidated?: ImageSelection["onInvalidated"];
   onError?: (() => void) | undefined;
@@ -220,18 +224,31 @@ export function ThreadImage({
   const path = localPath(src, basePath);
   const label = alt || path?.split(/[\\/]/).pop() || "Image";
   if (!source) return <span className="text-sm text-ink-3">Image preview unavailable</span>;
+  // A thumbnail that could not load keeps a thumbnail's size, named, so a row of them stays a row.
+  const missing = compact ? (
+    <span data-tip="Image unavailable" className="flex h-24 w-40 flex-col items-center justify-center gap-1.5 px-3 text-xs text-ink-3">
+      <Image size={16} />
+      <span className="max-w-full truncate">{label}</span>
+    </span>
+  ) : (
+    <span className="flex items-center gap-2 px-4 py-6 text-sm text-ink-3">
+      <Image size={18} />
+      Image unavailable · {label}
+    </span>
+  );
   return (
     <button
       type="button"
       aria-label={`View image: ${label}`}
       onClick={() => openImage({ src: source, label, path, download, onInvalidated })}
-      className="my-2 block max-w-full overflow-hidden rounded-xl bg-surface-2 text-left hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className={cn(
+        "my-2 block max-w-full overflow-hidden rounded-xl bg-surface-2 text-left hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        // A picture with no name under it keeps an edge over it, so a light screenshot still reads as a picture on a light piece.
+        (compact || !named) && "relative after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-1 after:ring-line after:ring-inset",
+      )}
     >
       {failed ? (
-        <span className="flex items-center gap-2 px-4 py-6 text-sm text-ink-3">
-          <Image size={18} />
-          Image unavailable · {label}
-        </span>
+        missing
       ) : (
         <img
           src={source}
@@ -244,8 +261,9 @@ export function ThreadImage({
           className={compact ? "h-24 max-w-56 object-cover" : "block max-h-80 max-w-full object-contain"}
         />
       )}
-      {!compact && !failed ? (
-        <span className="flex items-center gap-2 px-3 py-2 text-xs text-ink-3">
+      {/* The name keeps to the picture's width rather than widening the card past it. */}
+      {named && !compact && !failed ? (
+        <span className="flex w-0 min-w-full items-center gap-2 px-3 py-2 text-xs text-ink-3">
           <Image size={12} />
           <span className="truncate">{label}</span>
           <span className="ml-auto shrink-0">View image</span>
@@ -384,17 +402,19 @@ export interface TextMarks {
 const shellFiles: Record<string, string> = { bash: "sh", sh: "sh", shell: "sh", zsh: "zsh" };
 
 /**
- * A shell block: the code block every language gets, and Run where the conversation has a terminal on this Mac. Run
- * opens that terminal, in the conversation's folder, and hands the block to its shell as a script.
+ * A shell block: the code block every language gets, and Run where the conversation has a terminal on this Mac whose
+ * shell reads such a block. Run opens that terminal, in the conversation's folder, and hands the block to a shell of
+ * its own language as a script.
  */
 function ShellBlock({ code, language, isIncomplete }: CustomRendererProps) {
   const { fileScope, commits } = useContext(MediaContext);
-  const terminal = fileScope && fileScope.kind !== "project" && !commits?.hosted ? fileScope : null;
+  const runs = useRunsScripts();
+  const terminal = runs && fileScope && fileScope.kind !== "project" && !commits?.hosted ? fileScope : null;
   const saveAs = `Download as .${shellFiles[language] ?? "sh"}`;
   return (
     <CodeBlock code={code} language={language} isIncomplete={isIncomplete} lineNumbers={false}>
       {terminal ? (
-        <button type="button" className="p-1" data-tip="Run in terminal" aria-label="Run in terminal" disabled={isIncomplete} onClick={() => runInTerminal(terminal, code, "script")}>
+        <button type="button" className="p-1" data-tip="Run in terminal" aria-label="Run in terminal" disabled={isIncomplete} onClick={() => runScriptInTerminal(terminal, code, language)}>
           <Play size={14} />
         </button>
       ) : null}
@@ -468,19 +488,6 @@ function localLinkAttribute(tagName: string | undefined): "href" | "src" | null 
   return null;
 }
 
-function imageViewingLabel(status: string): string {
-  if (status === "running") return "Viewing image";
-  if (status === "success") return "Viewed image";
-  if (status === "error") return "Image viewing failed";
-  return "Image viewing interrupted";
-}
-
-function imageGenerationLabel(status: string): string {
-  if (status === "running") return "Generating image";
-  if (status === "success") return "Generated image";
-  if (status === "error") return "Image generation failed";
-  return "Image generation interrupted";
-}
 /** A link to a file this Mac cannot open: its words, the path on hover. */
 function cite(node: MarkdownNode, url: string): void {
   node.tagName = "span";
@@ -523,7 +530,7 @@ export function ImageViewRow({ block }: { block: Extract<Block, { kind: "activit
   const detail = block.detail as { path?: unknown } | undefined;
   const path = typeof detail?.path === "string" ? detail.path : "";
   const filename = path.split(/[\\/]/).pop();
-  const label = imageViewingLabel(block.status);
+  const label = imageViewWords(block.status);
   return (
     <section aria-label="Image viewing">
       <button type="button" data-state={block.status} aria-expanded={open} onClick={() => setOpen((value) => !value)} className={cn("tool-row group", block.status === "error" && "text-bad")}>
@@ -539,7 +546,11 @@ export function ImageViewRow({ block }: { block: Extract<Block, { kind: "activit
       </button>
       {open ? (
         <div className="ml-6 min-w-0">
-          {path ? <ThreadImage key={path} src={path} alt={filename || "Viewed image"} /> : <p className="my-2 text-sm text-ink-3">Image preview unavailable · No image path was recorded.</p>}
+          {path ? (
+            <ThreadImage key={path} src={path} alt={filename || "Viewed image"} named={false} />
+          ) : (
+            <p className="my-2 text-sm text-ink-3">Image preview unavailable · No image path was recorded.</p>
+          )}
           {path ? <p className="mb-2 break-all text-xs text-ink-3">{path}</p> : null}
           {block.status === "error" && block.text && block.text !== path ? <p className="my-1 whitespace-pre-wrap break-words text-sm text-bad">{block.text}</p> : null}
         </div>
@@ -549,30 +560,39 @@ export function ImageViewRow({ block }: { block: Extract<Block, { kind: "activit
 }
 
 export function ImageGenerationRow({ block }: { block: Extract<Block, { kind: "activity" }> }) {
-  const detail = block.detail as { savedPath?: unknown; revisedPrompt?: unknown } | undefined;
+  const detail = block.detail as { savedPath?: unknown } | undefined;
   const path = block.imagePath ?? (typeof detail?.savedPath === "string" ? detail.savedPath : null);
   const running = block.status === "running";
-  const label = imageGenerationLabel(block.status);
+  const label = imageGenerationWords(block.status);
+  const prompt = imagePrompt(block);
+  // A long prompt scrolls in its room, fading at an edge with more past it, as every scroller does.
+  const promptEdges = useScrollEdges("y");
   return (
     <section aria-label="Image generation">
-      <div data-state={block.status} role="status" className="flex min-h-7.5 items-center gap-2 text-base text-ink-4">
-        <Image size={14} />
-        <span>{label}</span>
-        {running ? <WorkingMark size={14} /> : null}
-      </div>
+      {running || block.status === "error" ? (
+        <div data-state={block.status} role="status" className="flex min-h-7.5 items-center gap-2 text-sm text-ink-4">
+          <span>{label}</span>
+          {running ? <WorkingMark size={14} /> : null}
+        </div>
+      ) : null}
       {running ? (
         <div className="mt-2 grid h-40 w-64 max-w-full place-content-center gap-2 rounded-xl bg-surface-2 text-center text-xs text-ink-3">
           <Image size={28} className="mx-auto motion-safe:animate-pulse" />
           Creating your image…
         </div>
       ) : null}
-      {block.status === "success" && path && isImagePath(path) ? <ThreadImage src={path} alt={path.split(/[\\/]/).pop()} /> : null}
+      {block.status === "success" && path && isImagePath(path) ? <ThreadImage src={path} alt={path.split(/[\\/]/).pop()} named={false} /> : null}
       {block.status === "success" && !path ? <p className="mt-1 text-xs text-ink-3">Generation completed without a saved image preview.</p> : null}
       {block.status === "error" && block.text ? <p className="mt-1 text-sm text-bad whitespace-pre-wrap break-words">{block.text}</p> : null}
-      {typeof detail?.revisedPrompt === "string" ? (
-        <details className="mt-1 text-xs text-ink-3">
-          <summary>Image prompt</summary>
-          <p className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words">{detail.revisedPrompt}</p>
+      {prompt ? (
+        <details className="motion-disclosure group mt-1 text-sm text-ink-4">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 hover:text-ink-2 group-open:text-ink-2">
+            Image prompt
+            <ChevronRight size={12} className="work-chevron group-open:rotate-90" />
+          </summary>
+          <p {...promptEdges} className="scroll-edges mt-1 max-h-48 whitespace-pre-wrap break-words text-ink-3">
+            {prompt}
+          </p>
         </details>
       ) : null}
     </section>

@@ -155,7 +155,7 @@ function ConversationPane({ chat, ...props }: PaneProps & { chat: OrclingChatSum
 function useOpenThread(id: string) {
   const threadQuery = useRpc("threads.get", { id });
   const held = threadQuery.data?.teamInstanceId ? null : (threadQuery.data ?? null);
-  const start = useThreadStart(starts, id);
+  const start = useThreadStart(starts, id, Boolean(threadQuery.data));
   const starting = held ? null : start;
   const thread = held ?? starting?.thread ?? null;
   const runsQuery = useRpc("runs.listForThread", { threadId: id }, { enabled: !starting?.failed });

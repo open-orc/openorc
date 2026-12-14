@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -140,6 +140,17 @@ it.each(["omp", "cursor", "pi", "antigravity"] as const)("lets %s participate in
   const next = await response(follow.id);
   expect(sessions.get(next.runId!)!.spec.resumeSessionId).toBe(sessionId);
   await finish(next.runId!);
+});
+
+it("answers a task a pull request review made in the review's copy, guarded as someone else's code", async () => {
+  const copy = await realpath(await mkdtemp(path.join(dataRoot, "review-copy-")));
+  const review = threads.insert(core.db, { projectId: tasks.get(core.db, taskId)!.projectId, title: "Review #7", agent: "claude", model: null, mode: "act", permissionMode: "autonomous" });
+  threads.update(core.db, review.id, { worktreePath: copy, baseSha: "a".repeat(40) });
+  tasks.update(core.db, taskId, { threadId: review.id });
+  const c = await post("How would you implement this?");
+  const { spec } = sessions.get((await response(c.id)).runId!)!;
+  expect(spec.cwd).toBe(copy);
+  expect(spec.untrustedCheckout).toBe(true);
 });
 
 it("explains an unsupported discussion mode before saving a comment or launching an agent", async () => {

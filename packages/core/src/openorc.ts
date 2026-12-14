@@ -2,10 +2,11 @@ import { captureLaunchEnvironment, claudeConfigDir, recoverAgentProcesses } from
 import { claudeAccounts as storedClaudeAccounts, cloudMoves as moveJournal, Db, LedgerWriter, plans, redact, settings as storedSettings } from "@openorc/db";
 import type { Hosted, HostedThreads, OwnSkills } from "@openorc/hosted";
 import type { OpenOrcMcpServer } from "@openorc/mcp";
-import { computerNames, harnessAvailability, harnessInfo, isSuperseded, rpcParams, type CloudSessionGrant, type CloudSessionOwner, type RpcMethod, type RpcRequest } from "@openorc/protocol";
+import { computerNames, harnessAvailability, isSuperseded, rpcParams, type CloudSessionGrant, type CloudSessionOwner, type RpcMethod, type RpcRequest } from "@openorc/protocol";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { busyReason, fenceForSwitch, fenceForUpdate, type BusyReason } from "./activity.js";
 import { BenchGenerator } from "./bench.js";
 import { ComputerService } from "./computer/service.js";
@@ -83,6 +84,7 @@ import { DATABASE_FILE, PROVIDER_LOGS } from "./data-dir.js";
 import { phoneCloudPlace } from "./remote/cloud-policy.js";
 import { NO_CLOUD_SESSION, RemoteAccess } from "./remote/remote-access.js";
 import { requestOrigin, type RequestOrigin } from "./request-origin.js";
+import { coreRunHooks } from "./run-hooks.js";
 import { AgentUpdateService } from "./services/agent-updates.js";
 import { AttachmentService } from "./services/attachments.js";
 import { backgroundProviders } from "./services/background-providers.js";
@@ -90,7 +92,6 @@ import { ClaudeAccountSwitch } from "./services/claude-account-switch.js";
 import { ClaudeSignInRetry } from "./services/claude-sign-in-retry.js";
 import { ClaudeAccountChecks } from "./services/claude-account-checks.js";
 import { ClaudeAccountService } from "./services/claude-accounts.js";
-import { claudeRunAccount } from "./services/claude-run-account.js";
 import { createFileService } from "./services/file-service-setup.js";
 import type { FileService } from "./services/files.js";
 import { ImportService } from "./services/imports.js";
@@ -106,10 +107,9 @@ import { ProviderLog } from "./services/provider-log.js";
 import { ProviderUsageService } from "./services/provider-usage.js";
 import { pullRequestMedia } from "./services/pull-request-media.js";
 import { PullRequestService } from "./services/pull-requests.js";
-import { inUnvettedCopy } from "./services/review-copies.js";
 import { ReviewService } from "./services/review.js";
 import { ReviewerAppService } from "./services/reviewer-app.js";
-import { RunService, type Notification, type RunHooks } from "./services/runs.js";
+import { RunService, type Notification } from "./services/runs.js";
 import { ScheduleService } from "./services/schedules.js";
 import { createTaskAutomation, type TaskAutomation } from "./services/task-automation.js";
 import { createTaskHandlers } from "./handlers/tasks.js";
@@ -130,7 +130,8 @@ import { WorkspaceWriters } from "./services/workspace-writers.js";
 import { WorktreeCleanup } from "./services/worktree-cleanup.js";
 import { WorkspaceService } from "./services/workspace.js";
 import { transportLogger, type Logger, type RpcReply } from "./transport.js";
-import { answeredEarly } from "./early-reads.js";
+import { answeredEarly, foreseenAnswer } from "./early-reads.js";
+import { keptShell, ShellForesight } from "./services/shell-foresight.js";
 import { startCoreMcp } from "./mcp-host/core-tools.js";
 
 /**
@@ -151,6 +152,8 @@ export class OpenOrc {
   private placeRouter: PlaceRouter | undefined;
   /** Settles once the login shell has answered and what launches has started (`open`). */
   started: Promise<void> = Promise.resolve();
+  /** Whether `started` has settled. */
+  private startDone = false;
   private phonePlaceRouter: PlaceRouter | undefined;
   private phonePlace: HostedThreads | undefined;
   readonly runs: RunService;
@@ -248,7 +251,12 @@ export class OpenOrc {
       cloudSession: { owner: () => this.cloudOwner(), grant: (input) => this.cloudGrant(input) },
     });
     this.settings = new AppSettingsService(db);
-    this.environment = new ShellEnvironment({ probe: options.shellProbe ?? (options.ephemeral ? inheritedProbe() : undefined), ...(options.shellEnv ? { env: options.shellEnv } : {}) });
+    this.environment = new ShellEnvironment({
+      probe: options.shellProbe ?? (options.ephemeral ? inheritedProbe() : undefined),
+      ...(options.shellEnv ? { env: options.shellEnv } : {}),
+      // Only the login shell's own answers are kept for the next start to foresee.
+      ...(options.shellProbe || options.ephemeral ? {} : { foresight: new ShellForesight(keptShell(db)) }),
+    });
     this.devices = new DeviceService({ db, dataDir: options.dataDir, environment: () => this.environment.current(), transport: options.transport, log: this.log, system: options.deviceSystem });
     this.computer = new ComputerService({ db, engine: options.computer, invalidate });
     this.canvases = new CanvasService({ db, transport: options.transport });
@@ -287,7 +295,8 @@ export class OpenOrc {
     this.textGeneration = new TextGenerationService(db, providers, invalidate);
     this.orclings = new OrclingService({ db, dataDir: options.dataDir, memory: this.memory, runs: () => this.runs, threads: () => this.threads, invalidate, log: this.log });
     this.memory.extractionOwner = (run, thread) => this.orclings.memoryOwner(run, thread);
-    this.runs = new RunService(db, this.ledger, this.frames, () => this.mcpServer(), invalidate, this.log, this.runHooks(notify), undefined, this.workspaceWriters);
+    const hooks = coreRunHooks(this, { options, toolImages: this.toolImages, accountSwitch: () => this.claudeAccountSwitch, signInRetry: () => this.claudeSignInRetry, notify });
+    this.runs = new RunService(db, this.ledger, this.frames, () => this.mcpServer(), invalidate, this.log, hooks, undefined, this.workspaceWriters);
     this.threads = new ThreadService(
       db,
       this.runs,
@@ -312,10 +321,6 @@ export class OpenOrc {
     this.lifecycle = new LifecycleService(db, invalidate, this.log);
     const updating = (agent: string) => this.runs.agentUpdating(agent);
     this.schedules = new ScheduleService(db, this.threads, invalidate, notify, this.log, { updating });
-    this.taskAutomation = createTaskAutomation({ db, options, threads: this.threads, account: () => this.account, invalidate, notify, log: this.log });
-    this.orclingWakes = new OrclingWakeService({ db, activity: (id) => this.runs.threadActivity(id), threads: this.threads, log: this.log, updating });
-    this.files = createFileService({ options, writers: this.workspaceWriters, invalidate, environment: () => this.environment.current() });
-    this.imports = new ImportService(db, this.ledger, invalidate, this.log, this.toolImages);
     this.reviewerApp = new ReviewerAppService(db, { secrets: options.githubSecrets, invalidate });
     this.pullRequests = new PullRequestService(db, {
       dataDir: options.dataDir,
@@ -328,7 +333,22 @@ export class OpenOrc {
       cloudProject: (projectId) => this.account?.threads?.project(projectId) ?? null,
       cloudReviews: () => this.account?.pullReviews ?? null,
       invalidate,
+      notify,
     });
+    this.taskAutomation = createTaskAutomation({
+      db,
+      options,
+      threads: this.threads,
+      reviews: this.pullRequests,
+      account: () => this.account,
+      activity: (id) => this.runs.threadActivity(id),
+      invalidate,
+      notify,
+      log: this.log,
+    });
+    this.orclingWakes = new OrclingWakeService({ db, activity: (id) => this.runs.threadActivity(id), threads: this.threads, log: this.log, updating });
+    this.files = createFileService({ options, writers: this.workspaceWriters, invalidate, environment: () => this.environment.current() });
+    this.imports = new ImportService(db, this.ledger, invalidate, this.log, this.toolImages);
     this.slack = new SlackService(this, options.slackSecrets, new AttachmentService(options.dataDir));
     this.hostedFiles = hostedFilesFor(options, () => this.account, this.windows);
     this.handlers = this.buildHandlers(invalidate);
@@ -436,66 +456,6 @@ export class OpenOrc {
     this.options.preview?.threadGone(threadId);
   }
 
-  /** What the run module asks of the rest of the app: briefs, permissions, the environment, and what to do as turns end. */
-  private runHooks(notify: (n: Omit<Notification, "type">) => void): RunHooks {
-    const { options, db } = this;
-    return {
-      browserAvailable: Boolean(options.browser),
-      computerAvailable: () => this.computer.available(),
-      enabledHarnesses: () => this.settings.enabledHarnesses(),
-      processRegistry: path.join(options.dataDir, "agent-processes"),
-      idleTimeoutMs: () => {
-        const minutes = this.settings.get().idleProcessMinutes;
-        return minutes ? minutes * 60_000 : null;
-      },
-      claudeUserMcpServers: () => this.settings.get().claudeUserMcpServers,
-      claudeConnectorsOff: () => this.settings.get().claudeConnectorsOff,
-      claudeOffLimits: (accountId) => this.claudeAccounts.offLimits(accountId),
-      orclings: this.orclings.runHooks,
-      ownSession: (thread) => this.threads.sessions.own(thread),
-      taskImages: (spec) => new AttachmentService(options.dataDir).forTask(spec),
-      inlineToolImages: (output) => this.toolImages.inline(output),
-      storeToolImages: (ev) => this.toolImages.withStoredImages(ev),
-      brief: (project, claudeAccountId) => this.memory.brief(project, claudeAccountId),
-      threadContext: (thread, mode) => this.pullRequests.brief(thread, mode),
-      untrustedCheckout: (thread) => inUnvettedCopy(db, thread),
-      memoryEnabled: () => this.memory.enabled(),
-      environment: () => this.devices.launchEnvironment(this.environment.current()),
-      claudeEnvironment: (snapshot, id) => this.claudeAccounts.environment(snapshot, id),
-      claudeAccountFor: (input) => claudeRunAccount(this.db, input),
-      claudeVersion: (snapshot, env) => (snapshot ? this.system.infoFor(snapshot, env) : this.system.info()).then((info) => harnessInfo(info, "claude").version),
-      editorSaves: (root, since) => this.files.savedSince(root, since),
-      onProviderEvent: (event) => this.providerUsage.observe(event),
-      onEvent: (event) => {
-        this.slack?.observe(event);
-        this.comments?.observe(event);
-        this.refines?.observe(event);
-      },
-      onRunFinished: (run, scope, project) => {
-        this.memory.onRunFinished(run, { task: scope.task, thread: scope.thread ?? this.threads.scopeThreadFor(scope) }, project);
-        if (scope.task) void this.threads.onTaskRunFinished(run, scope.task);
-        if (run.threadId) this.taskAutomation.team.finished(run.threadId);
-      },
-      onTurnSettled: (run, scope, _project, outcome) => {
-        this.comments?.settled(run, outcome);
-        this.refines?.settled(run, outcome);
-        if (scope.comment) return;
-        this.claudeAccountSwitch.settled(run, scope, outcome);
-        this.claudeSignInRetry.settled(run, scope, outcome);
-        this.slack?.settled(run.id, outcome);
-      },
-      onThreadTurn: (thread, exchange) => {
-        void this.threads.onTurnCompleted(thread, exchange);
-      },
-      onThreadIdle: (thread) => {
-        this.threads.onIdle(thread);
-      },
-      notify: (event) => {
-        notify(event);
-      },
-    };
-  }
-
   /** Opens and starts the core: every call is answered from here. */
   static async create(options: OpenOrcOptions): Promise<OpenOrc> {
     const core = await OpenOrc.open(options);
@@ -531,6 +491,8 @@ export class OpenOrc {
     core.refines.endRunning();
     plans.recover(db);
     core.started = core.start();
+    const done = () => (core.startDone = true);
+    void core.started.then(done, done);
     return core;
   }
 
@@ -588,12 +550,36 @@ export class OpenOrc {
   handle(request: RpcRequest, origin?: RequestOrigin): Promise<RpcReply> {
     // A thread whose window or phone made its id can be asked about before it exists: the call waits for it.
     return this.threads.pending.hold(request, async () => {
-      if (!answeredEarly(this.db, request)) await this.started;
+      if (!answeredEarly(this.db, request)) {
+        const foreseen = origin ? undefined : await this.foreseen(request);
+        if (foreseen) return foreseen;
+        await this.started;
+      }
       // A window's call may be about a thread OpenOrc Cloud holds.
       if (!origin) return this.places.handle(request);
       // A phone's stays on this Mac, unless its session shares cloud threads: then it asks what a phone may, as itself.
       return origin.cloud ? requestOrigin.run(origin, () => this.phonePlaces.handle(request)) : this.dispatch(request, origin);
     });
+  }
+
+  /**
+   * A window's call answered before the start is done, as it will be answered then (foreseenAnswer). The call runs again
+   * once started, as it would have run; an answer that turns out different has the windows read it again.
+   */
+  private async foreseen(request: RpcRequest): Promise<RpcReply | undefined> {
+    if (this.startDone) return undefined;
+    const early = await foreseenAnswer(request, {
+      systemInfo: (id) => this.claudeChecks.foreseen(id),
+      modelCatalog: (agent, id) => this.runs.keptModelCatalog(agent, id),
+    });
+    if (!early) return undefined;
+    void this.started
+      .then(() => this.places.handle(request))
+      .then((reply) => {
+        if (reply.type !== "rpc.result" || !isDeepStrictEqual(reply.result, early.result)) this.options.transport.push({ type: "invalidate", keys: [early.tag] });
+      })
+      .catch(() => undefined);
+    return { type: "rpc.result", id: request.id, result: early.result };
   }
 
   /** OpenOrc Cloud's threads first, by lookup; then this Mac. */
@@ -777,7 +763,7 @@ export class OpenOrc {
       createCodeExplanationHandlers({ db: this.db, files: this.files, textGeneration: this.textGeneration, settings: this.settings, dataDir: this.options.dataDir }),
       createWorkSuggestionHandlers({ suggestions }),
       createInstructionsHandlers({ db: this.db, files: this.files, claudeEnvironment: (id) => this.claudeAccounts.environment(this.environment.current(), id).env }),
-      createSettingsHandlers({ settings: this.settings, textGeneration: this.textGeneration, invalidate, claudeSessions: this.claudeAccounts }),
+      createSettingsHandlers({ settings: this.settings, textGeneration: this.textGeneration, invalidate, claudeSessions: this.runs }),
       createSchedulesHandlers({ schedules: this.schedules }),
       createCatalogHandlers({ runService: this.runs, invalidate }),
       createMemoryHandlers({ memory: this.memory, db: this.db, files: this.files }),

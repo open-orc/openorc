@@ -1,13 +1,11 @@
-import { audit, checkpoints, conversation, messages, plans, retiredTeams, runs as runRepo, settings, tasks, threads, type Db } from "@openorc/db";
+import { audit, checkpoints, conversation, messages, retiredTeams, runs as runRepo, tasks, threads, type Db } from "@openorc/db";
 import { diffStat, git, pinObject, switchFiles, treeHash, workspaceTransfer } from "@openorc/git";
 import {
   WORKSPACE_ID,
-  executionModeUnavailable,
   forkUnavailable,
   normalizeModelEffort,
   normalizeModelSettings,
   type ChangePreview,
-  type PermissionPreset,
   type RpcParams,
   type Run,
   type RunMode,
@@ -18,8 +16,7 @@ import {
   type ThreadSummary,
   type WorkspaceMode,
 } from "@openorc/protocol";
-import { realpath, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { realpath } from "node:fs/promises";
 import type { Logger } from "../transport.js";
 import { checkpointRefs, unpinProjectRefs } from "./checkpoint-refs.js";
 import { executionFolder } from "./conversation-folder.js";
@@ -32,6 +29,7 @@ import { ThreadMessageQueue } from "./thread-message-queue.js";
 import { nameThread } from "./thread-naming.js";
 import { ThreadMoves, fileChanges } from "./thread-moves.js";
 import { assertMutableThread } from "./thread-mutations.js";
+import { ThreadPlans } from "./thread-plans.js";
 import { applyRequestedPolicy } from "./thread-policy-requests.js";
 import { ThreadRewinds, type ThreadRewindDependencies } from "./thread-rewind.js";
 import { restoredTree, treeChanges } from "./tree-changes.js";
@@ -59,6 +57,7 @@ export class ThreadService {
   private readonly messageQueue: ThreadMessageQueue;
   private readonly taskExecution: ThreadTaskExecution;
   private readonly agentTools: ThreadAgentTools;
+  private readonly threadPlans: ThreadPlans;
   readonly sessions: ThreadSessions;
   readonly rewinds: ThreadRewinds;
   /** Threads a start named, until the start ends: calls about one wait for it. */
@@ -104,6 +103,14 @@ export class ThreadService {
       messages: (id) => this.messages(id),
       withCheckoutBranches: (rows) => this.withCheckoutBranches(rows),
       start: (input, internal) => this.start(input, internal),
+    });
+    this.threadPlans = new ThreadPlans({
+      db,
+      runs,
+      thread: (id) => this.thread(id),
+      rejectRetiredThread: (id) => this.rejectRetiredThread(id),
+      reopen: (id) => this.messageQueue.reopen(id),
+      continueThread: (id, input) => this.continueThread(id, input),
     });
     this.sessions = new ThreadSessions({ db, runs, log, claudeFolder, handoffFor: (...args) => this.agentTools.handoffFor(...args) });
     this.rewinds = new ThreadRewinds({
@@ -171,70 +178,86 @@ export class ThreadService {
     const id = newThreadId(this.db, input.id);
     const title = input.title?.trim() || titleFromPrompt(input.prompt);
     const destination = this.workspaces.threadPath({ id, title, workspaceMode, worktreePath: input.checkout?.path ?? null }, project);
-    const started = await this.writers.withLease(
-      destination,
-      `starting thread ${id}`,
-      async (workspaceLease) => {
-        let thread = this.db.transaction(() => {
-          internal?.assertCanAdmit();
-          const admitted = threads.insert(this.db, {
-            id,
-            projectId: project.id,
-            title,
-            agent: input.agent,
-            claudeAccountId: input.claudeAccountId,
-            model: input.model ?? null,
-            effort: input.effort ?? null,
-            fastMode: input.fastMode ?? false,
-            mode: input.mode,
-            permissionMode: input.permissionMode,
-            workspaceMode,
+    const started = await this.whileStarting(id, () =>
+      this.writers.withLease(
+        destination,
+        `starting thread ${id}`,
+        async (workspaceLease) => {
+          let thread = this.db.transaction(() => {
+            internal?.assertCanAdmit();
+            const admitted = threads.insert(this.db, {
+              id,
+              projectId: project.id,
+              title,
+              agent: input.agent,
+              claudeAccountId: input.claudeAccountId,
+              model: input.model ?? null,
+              effort: input.effort ?? null,
+              fastMode: input.fastMode ?? false,
+              mode: input.mode,
+              permissionMode: input.permissionMode,
+              workspaceMode,
+            });
+            audit.record(this.db, {
+              actor: "user",
+              action: "thread.create",
+              resourceType: "thread",
+              resourceId: admitted.id,
+              metadata: { projectId: project.id, agent: input.agent, workspaceMode: admitted.workspaceMode },
+            });
+            if (project.id === WORKSPACE_ID) admitted.workingDirectory = threads.update(this.db, admitted.id, { workingDirectory: project.rootPath }).workingDirectory;
+            const adopted = input.checkout ? threads.update(this.db, admitted.id, { worktreePath: input.checkout.path, baseSha: input.checkout.baseSha, branch: input.checkout.branch }) : admitted;
+            internal?.onAdmitted(adopted);
+            return adopted;
           });
-          audit.record(this.db, {
-            actor: "user",
-            action: "thread.create",
-            resourceType: "thread",
-            resourceId: admitted.id,
-            metadata: { projectId: project.id, agent: input.agent, workspaceMode: admitted.workspaceMode },
-          });
-          if (project.id === WORKSPACE_ID) admitted.workingDirectory = threads.update(this.db, admitted.id, { workingDirectory: project.rootPath }).workingDirectory;
-          const adopted = input.checkout ? threads.update(this.db, admitted.id, { worktreePath: input.checkout.path, baseSha: input.checkout.baseSha, branch: input.checkout.branch }) : admitted;
-          internal?.onAdmitted(adopted);
-          return adopted;
-        });
-        this.invalidate(["threads", `thread:${thread.id}`]);
-        try {
-          thread = await this.workspaces.prepareThread(thread, project, input.baseRef, workspaceLease);
-          const run = await this.runs.start({
-            scope: { task: null, thread },
-            project,
-            agent: input.agent,
-            model: input.model,
-            effort: input.effort,
-            fastMode: input.fastMode,
-            attachments: input.attachments,
-            mode: input.mode,
-            permissionMode: input.permissionMode,
-            prompt: input.prompt,
-            promptMessageId: input.promptMessageId,
-            ...(input.promptRole ? { promptRole: input.promptRole } : {}),
-            resume: false,
-            workspaceLease,
-          });
-          // The user is looking at what they just started.
-          threads.update(this.db, thread.id, { seenAt: Date.now() });
           this.invalidate(["threads", `thread:${thread.id}`]);
-          return { thread, run };
-        } catch (error) {
-          this.runs.recordStartFailure(thread, input, error);
-          throw error;
-        }
-      },
-      undefined,
-      { shared: true, threadId: id },
+          try {
+            thread = await this.workspaces.prepareThread(thread, project, input.baseRef, workspaceLease);
+            const run = await this.runs.start({
+              scope: { task: null, thread },
+              project,
+              agent: input.agent,
+              model: input.model,
+              effort: input.effort,
+              fastMode: input.fastMode,
+              attachments: input.attachments,
+              mode: input.mode,
+              permissionMode: input.permissionMode,
+              prompt: input.prompt,
+              promptMessageId: input.promptMessageId,
+              ...(input.promptRole ? { promptRole: input.promptRole } : {}),
+              resume: false,
+              workspaceLease,
+            });
+            // The user is looking at what they just started.
+            threads.update(this.db, thread.id, { seenAt: Date.now() });
+            this.invalidate(["threads", `thread:${thread.id}`]);
+            return { thread, run };
+          } catch (error) {
+            this.runs.recordStartFailure(thread, input, error);
+            throw error;
+          }
+        },
+        undefined,
+        { shared: true, threadId: id },
+      ),
     );
     // Delivery takes its own lease on the worktree, so it starts once this one is released.
     if (!started.run) void this.messageQueue.drainQueue(started.thread.id);
+    return started;
+  }
+
+  /**
+   * Counts the thread as starting while `start` runs, until its run starts. One that fails sends what was queued for the
+   * thread meanwhile, or fails it with the reason, rather than leave it waiting for a turn that never comes.
+   */
+  private whileStarting<T>(id: string, start: () => Promise<T>): Promise<T> {
+    const release = this.runs.holdStart(id);
+    const started = start();
+    started.then(release, () => {
+      release();
+      void this.messageQueue.drainQueue(id);
+    });
     return started;
   }
 
@@ -266,64 +289,27 @@ export class ThreadService {
     this.messageQueue.recordMessage(threadId, message);
   }
 
+  plans(...args: Parameters<ThreadPlans["list"]>) {
+    return this.threadPlans.list(...args);
+  }
+  implementPlan(...args: Parameters<ThreadPlans["implement"]>) {
+    return this.threadPlans.implement(...args);
+  }
+  exportPlan(...args: Parameters<ThreadPlans["export"]>) {
+    return this.threadPlans.export(...args);
+  }
+
   /**
    * A follow-up turn on a thread. Switching provider mid-thread hands the new
    * agent a brief of the conversation so far, since it cannot read the other
    * provider's session. The thread remembers the last agent, model, and
    * effort so its tasks inherit them.
    */
-  plans(id: string) {
-    this.thread(id);
-    return plans.list(this.db, id);
+  continueThread(id: string, input: ContinueThreadInput): Promise<Run> {
+    return this.whileStarting(id, () => this.continueHeld(id, input));
   }
 
-  async implementPlan(id: string, planId: string, permissionMode: PermissionPreset): Promise<Run> {
-    this.rejectRetiredThread(id);
-    const thread = this.thread(id);
-    const unavailable = executionModeUnavailable(thread.agent, permissionMode);
-    if (unavailable) throw new Error(unavailable);
-    const receipt = `plan.implementation:${id}:${planId}`;
-    const saved = settings.get(this.db, receipt);
-    if (saved) {
-      const prior = JSON.parse(saved) as { permissionMode: PermissionPreset; runId?: string };
-      if (prior.permissionMode !== permissionMode) throw new Error("This plan revision already has an implementation with a different mode.");
-      const run = prior.runId ? runRepo.get(this.db, prior.runId) : null;
-      if (run) return run;
-      throw new Error("Implementation was already requested. Check this conversation before retrying; it will not be run twice.");
-    }
-    const plan = plans.list(this.db, id)[0];
-    if (!plan || plan.id !== planId || plan.state !== "ready" || !plan.text.trim()) throw new Error("The plan changed or is unfinished. Review the latest completed revision first.");
-    if (this.runs.threadActivity(id) !== "idle") throw new Error("Wait for this turn to finish before implementing the plan.");
-    if (thread.archivedAt) this.messageQueue.reopen(id);
-    // Reserve before any await. An uncertain launch never silently replays an implementation.
-    settings.set(this.db, receipt, JSON.stringify({ permissionMode }));
-    const run = await this.continueThread(id, {
-      agent: thread.agent,
-      model: thread.model ?? undefined,
-      effort: thread.effort ?? undefined,
-      fastMode: thread.fastMode,
-      mode: "act",
-      permissionMode,
-      attachments: undefined,
-      prompt: `Implement the approved plan, revision ${plan.revision} (${plan.id}). Follow the selected execution mode.\n\n${plan.text}`,
-    });
-    settings.set(this.db, receipt, JSON.stringify({ permissionMode, runId: run.id }));
-    audit.record(this.db, { actor: "user", action: "plan.implement", resourceType: "thread", resourceId: id, metadata: { planId, revision: plan.revision, permissionMode, runId: run.id } });
-    return run;
-  }
-
-  async exportPlan(id: string, planId: string, filename: string): Promise<{ path: string }> {
-    const thread = this.thread(id);
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$/.test(filename) || filename.length > 120) throw new Error("Choose a Markdown filename without directories.");
-    const plan = plans.list(this.db, id).find((p) => p.id === planId);
-    if (!plan || plan.state !== "ready") throw new Error("Only completed plan revisions can be exported.");
-    const file = path.join(executionFolder({ thread, task: null }, executionProject(this.db, thread)), filename);
-    await writeFile(file, plan.text + "\n", { flag: "wx" });
-    audit.record(this.db, { actor: "user", action: "plan.export", resourceType: "thread", resourceId: id, metadata: { planId, file } });
-    return { path: file };
-  }
-
-  async continueThread(id: string, input: ContinueThreadInput): Promise<Run> {
+  private async continueHeld(id: string, input: ContinueThreadInput): Promise<Run> {
     const arrived = this.rewinds.arrive(id);
     try {
       input = normalizeModelSettings(input);
@@ -347,23 +333,7 @@ export class ThreadService {
           this.rejectRetiredThread(id);
           input.assertCanStart?.();
           if (folderChanged) threads.update(this.db, id, { workingDirectory: nextDirectory });
-          if (
-            thread.agent !== input.agent ||
-            thread.model !== (input.model ?? null) ||
-            thread.effort !== (input.effort ?? null) ||
-            thread.fastMode !== (input.fastMode ?? false) ||
-            thread.mode !== input.mode ||
-            thread.permissionMode !== input.permissionMode
-          ) {
-            threads.update(this.db, thread.id, {
-              agent: input.agent,
-              model: input.model ?? null,
-              effort: input.effort ?? null,
-              fastMode: input.fastMode ?? false,
-              mode: input.mode,
-              permissionMode: input.permissionMode,
-            });
-          }
+          this.rememberSettings(thread, input);
           if (thread.snoozedUntil) threads.update(this.db, thread.id, { snoozedUntil: null });
           // Task-opened local conversations need initial Git metadata too; missing worktrees are re-created before starting.
           const fresh = await this.workspaces.prepareThread(this.thread(id), project, this.worktreeBase(thread, input.baseRef), workspaceLease);
@@ -396,6 +366,27 @@ export class ThreadService {
       );
     } finally {
       arrived();
+    }
+  }
+
+  /** The thread keeps the agent, model, effort and modes of its last turn, so its tasks inherit them. */
+  private rememberSettings(thread: Thread, input: ContinueThreadInput): void {
+    if (
+      thread.agent !== input.agent ||
+      thread.model !== (input.model ?? null) ||
+      thread.effort !== (input.effort ?? null) ||
+      thread.fastMode !== (input.fastMode ?? false) ||
+      thread.mode !== input.mode ||
+      thread.permissionMode !== input.permissionMode
+    ) {
+      threads.update(this.db, thread.id, {
+        agent: input.agent,
+        model: input.model ?? null,
+        effort: input.effort ?? null,
+        fastMode: input.fastMode ?? false,
+        mode: input.mode,
+        permissionMode: input.permissionMode,
+      });
     }
   }
 

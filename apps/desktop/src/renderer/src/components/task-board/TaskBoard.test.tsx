@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { BoardColumn } from "@openorc/protocol";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -54,4 +54,36 @@ it("offers an admin the column settings and Add column", async () => {
   show();
   await waitFor(() => expect(screen.getByRole("button", { name: "Add column" })).toBeTruthy());
   expect(screen.getByRole("button", { name: "Build settings" })).toBeTruthy();
+});
+
+it("keeps a rename and the stage picked straight after it on a shared board, with no word of the board having changed", async () => {
+  mayEdit = true;
+  let board = { revision: 1, columns: [column("backlog", "Backlog", "backlog"), column("build", "Build", "in_progress")], mayEdit };
+  const saves: { ifRevision: number; columns: { name: string; stage: string }[] }[] = [];
+  vi.mocked(core.call).mockImplementation(async (method: string, input: unknown) => {
+    if (method === "spaces.status" || method === "spaces.refresh") return taskAccess();
+    if (method === "tasks.online.board") return board;
+    if (method !== "tasks.online.saveBoard") throw new Error(`Unexpected board RPC: ${method}`);
+    const save = input as (typeof saves)[number];
+    saves.push(save);
+    // The server answers after the person's next press.
+    await new Promise((answer) => setTimeout(answer, 20));
+    if (save.ifRevision !== board.revision) return { state: "conflict", ...board };
+    board = { revision: board.revision + 1, columns: save.columns.map((each, index) => ({ ...board.columns[index]!, name: each.name, stage: each.stage as BoardColumn["stage"] })), mayEdit };
+    return { state: "saved", ...board };
+  });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Build settings" }));
+  const name = await screen.findByRole("textbox", { name: "Column name" });
+  fireEvent.change(name, { target: { value: "Building" } });
+  fireEvent.blur(name);
+  fireEvent.click(screen.getByRole("radio", { name: "Needs you" }));
+  await waitFor(() => expect(saves).toHaveLength(2));
+  await screen.findByRole("heading", { name: "Building" });
+  expect(saves.map((save) => [save.ifRevision, save.columns[1]])).toEqual([
+    [1, expect.objectContaining({ name: "Building", stage: "in_progress" })],
+    [2, expect.objectContaining({ name: "Building", stage: "review" })],
+  ]);
+  await waitFor(() => expect(board.columns[1]).toMatchObject({ name: "Building", stage: "review" }));
+  expect(screen.queryByText(/This board changed while you were editing it/)).toBeNull();
 });

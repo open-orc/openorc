@@ -99,10 +99,19 @@ export function asksForRunner(record: TaskRecord, column: TaskBoardColumn, runs:
   return runs && record.kind === "online" && !record.task.assignee && Boolean(column.job);
 }
 
-/** What a card dropped on `column` saves: the column, when the board keeps it for the card's kind of task, else its stage. */
-export function boardMove(record: TaskRecord, column: TaskBoardColumn, keeper: BoardKeeper): { columnId: string } | { status: TaskStatus } {
+type ColumnMove = { columnId: string } | { status: TaskStatus };
+
+/**
+ * What a card dropped on `column` saves: the column, when the board keeps it for the card's kind of task, else its
+ * stage. This computer's card on an organization's board takes the stage and none of its project's own columns, which
+ * that board does not show, so none of their agents starts.
+ */
+export function boardMove(record: Extract<TaskRecord, { kind: "online" }>, column: TaskBoardColumn, keeper: BoardKeeper): ColumnMove;
+export function boardMove(record: TaskRecord, column: TaskBoardColumn, keeper: BoardKeeper): ColumnMove | { status: TaskStatus; columnId: null };
+export function boardMove(record: TaskRecord, column: TaskBoardColumn, keeper: BoardKeeper): ColumnMove | { status: TaskStatus; columnId: null } {
   // On a board of all projects a card goes to its own project's column of that name, else to its project's first column of that stage.
   const own = column.members && record.kind === keeper ? column.members.get(record.task.projectId) : null;
   if (own) return { columnId: own };
-  return column.kept && record.kind === keeper ? { columnId: column.kept.id } : { status: column.stage };
+  if (column.kept && record.kind === keeper) return { columnId: column.kept.id };
+  return record.kind === "local" && keeper === "online" ? { status: column.stage, columnId: null } : { status: column.stage };
 }

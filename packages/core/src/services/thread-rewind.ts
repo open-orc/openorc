@@ -84,8 +84,9 @@ export class ThreadRewinds {
 
   /**
    * All or nothing: the conversation's cut is found, and the backups of files outside the folder are read and each of
-   * those files checked to be writable, before anything changes, and the files go back before the conversation does, so
-   * a failure in either leaves both as they were. Commands the agent left running stop first.
+   * those files checked to be writable, before anything changes. Every check that can refuse runs before the files go
+   * back, and the files go back before the conversation does, so a failure in either leaves both as they were.
+   * Commands the agent left running stop first.
    */
   rewind(params: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
     return this.alone(params.id, BUSY, () => this.rewindNow(params));
@@ -101,10 +102,10 @@ export class ThreadRewinds {
     const outside = restore === "conversation" ? [] : await readOutside((await this.outsideFiles(thread, this.folder(thread), message, messageId)).files);
     if (restore !== "conversation" && !checkpoint && !outside.length) throw new Error(NO_CHECKPOINT);
     await this.stopAgent(id, said);
+    if (conversation) this.assertUntouched(id, said);
     if (checkpoint) await this.restoreFiles(id, checkpoint.id, own);
     await writeOutside(outside);
     if (!conversation) return { draft: null };
-    this.assertUntouched(id, said);
     const fork = "fresh" in conversation ? null : conversation;
     const queued = this.deps.db.transaction(() => {
       rewinds.rewind(this.deps.db, {

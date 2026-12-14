@@ -1,5 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { WORKSPACE_ID, type AgentKind, type Automation, type AutomationAction, type AutomationDraft, type AutomationTrigger, type Task, type Thread } from "@openorc/protocol";
+import {
+  WORKSPACE_ID,
+  type AgentKind,
+  type Automation,
+  type AutomationAction,
+  type AutomationDraft,
+  type AutomationRun,
+  type AutomationTrigger,
+  type DescribedAutomation,
+  type PullRequestReviewEvent,
+  type Task,
+  type Thread,
+} from "@openorc/protocol";
 import type { Db } from "./database.js";
 import { tasks, threads } from "./repos.js";
 import { retiredTaskIds } from "./retired-teams.js";
@@ -39,6 +51,25 @@ CREATE TABLE automation_firings (
 CREATE INDEX automation_firings_thread ON automation_firings(thread_id) WHERE thread_id IS NOT NULL;
 `;
 
+/**
+ * A run as the person reads it: what happened and the pull request it was about, why acting on it failed, and the
+ * verdict a review it started posted with. Drafts are automations a person described, while the thread drafting each
+ * has written none yet.
+ */
+export const automationRunsMigration = `
+ALTER TABLE automation_firings ADD COLUMN title TEXT;
+ALTER TABLE automation_firings ADD COLUMN pull INTEGER;
+ALTER TABLE automation_firings ADD COLUMN problem TEXT;
+ALTER TABLE automation_firings ADD COLUMN verdict TEXT CHECK (verdict IN ('comment', 'approve', 'request_changes'));
+CREATE INDEX automation_firings_runs ON automation_firings(automation_id, at) WHERE acted = 1 OR problem IS NOT NULL;
+CREATE TABLE automation_drafts (
+ thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ words TEXT NOT NULL,
+ created_at INTEGER NOT NULL
+);
+`;
+
 interface AutomationRow {
   id: string;
   project_id: string;
@@ -54,14 +85,20 @@ interface AutomationRow {
   watching_since: number | null;
   looked_at: number | null;
   problem: string | null;
-  last_fired_at: number | null;
+  last_run: string | null;
   created_at: number;
 }
 
 /** An automation with what its engine keeps on it: since when it acts, and when it last looked. Never looked, its next look only notes what is there. */
 export type WatchedAutomation = Automation & { watchingSince: number; lookedAt: number | null };
 
-const SELECT = `SELECT a.*, t.title AS made_by_title, (SELECT max(f.at) FROM automation_firings f WHERE f.automation_id = a.id AND f.acted = 1) AS last_fired_at
+/** A run is a firing it acted on, or failed to: what it only noted, on the look after it was switched on, is none. */
+const RUN = "(acted = 1 OR problem IS NOT NULL)";
+const RUN_FIELDS = "key, at, title, thread_id AS threadId, pull, problem, verdict";
+
+const SELECT = `SELECT a.*, t.title AS made_by_title,
+ (SELECT json_object('key', f.key, 'at', f.at, 'title', f.title, 'threadId', f.thread_id, 'pull', f.pull, 'problem', f.problem, 'verdict', f.verdict)
+   FROM automation_firings f WHERE f.automation_id = a.id AND (f.acted = 1 OR f.problem IS NOT NULL) ORDER BY f.at DESC LIMIT 1) AS last_run
  FROM automations a LEFT JOIN threads t ON t.id = a.made_by_thread_id`;
 
 const fromRow = (row: AutomationRow): WatchedAutomation => ({
@@ -75,14 +112,14 @@ const fromRow = (row: AutomationRow): WatchedAutomation => ({
   proposed: row.proposed === 1,
   // A thread that is gone leaves the agent that wrote it.
   madeBy: row.made_by_agent ? { agent: row.made_by_agent, threadId: row.made_by_title === null ? null : row.made_by_thread_id, threadTitle: row.made_by_title } : null,
-  lastFiredAt: row.last_fired_at,
+  lastRun: row.last_run ? (JSON.parse(row.last_run) as AutomationRun) : null,
   problem: row.problem,
   createdAt: row.created_at,
   watchingSince: row.watching_since ?? row.created_at,
   lookedAt: row.looked_at,
 });
 
-const publicOf = ({ watchingSince: _since, lookedAt: _looked, ...automation }: WatchedAutomation): Automation => automation;
+const publicOf = ({ lookedAt: _looked, ...automation }: WatchedAutomation): Automation => ({ ...automation, watchingSince: automation.enabled ? automation.watchingSince : null });
 
 /** What a pull request belongs to here: the thread that opened it, and the task that thread works on. */
 export const pullRequestOwners = {
@@ -158,7 +195,7 @@ export const automations = {
         now,
         id,
       );
-      db.stmt("DELETE FROM automation_firings WHERE automation_id = ? AND acted = 0").run(id);
+      db.stmt(`DELETE FROM automation_firings WHERE automation_id = ? AND NOT ${RUN}`).run(id);
     });
     return automations.get(db, id) as Automation;
   },
@@ -168,15 +205,18 @@ export const automations = {
     if (!enabled) return void db.stmt("UPDATE automations SET enabled = 0, updated_at = ? WHERE id = ?").run(now, id);
     db.transaction(() => {
       db.stmt("UPDATE automations SET enabled = 1, proposed = 0, watching_since = ?, looked_at = NULL, problem = NULL, updated_at = ? WHERE id = ?").run(now, now, id);
-      db.stmt("DELETE FROM automation_firings WHERE automation_id = ? AND acted = 0").run(id);
+      db.stmt(`DELETE FROM automation_firings WHERE automation_id = ? AND NOT ${RUN}`).run(id);
     });
   },
   remove(db: Db, id: string): void {
     db.stmt("DELETE FROM automations WHERE id = ?").run(id);
   },
-  /** A look done: when, and what went wrong with it, if anything did. */
+  /**
+   * A look done: when, and what went wrong with it, if anything did. One that fails before any has worked leaves it
+   * never looked, so its first look that works still only notes what is there.
+   */
   looked(db: Db, id: string, problem: string | null): void {
-    db.stmt("UPDATE automations SET looked_at = ?, problem = ? WHERE id = ?").run(Date.now(), problem, id);
+    db.stmt("UPDATE automations SET looked_at = CASE WHEN ?2 IS NULL OR looked_at IS NOT NULL THEN ?1 END, problem = ?2 WHERE id = ?3").run(Date.now(), problem, id);
   },
   /** Switched off by the app itself, with why. */
   halt(db: Db, id: string, problem: string): void {
@@ -191,15 +231,40 @@ export const automationFirings = {
     const rows = db.stmt("SELECT key FROM automation_firings WHERE automation_id = ? AND key IN (SELECT value FROM json_each(?))").all(automationId, JSON.stringify(keys));
     return new Set((rows as unknown as { key: string }[]).map((row) => row.key));
   },
-  /** One thing that happened, noted so it is not answered to again. `acted` is false for what was only noted. */
-  record(db: Db, automationId: string, key: string, outcome: { acted: boolean; threadId?: string | null }): void {
-    db.stmt("INSERT OR REPLACE INTO automation_firings (automation_id, key, at, acted, thread_id) VALUES (?, ?, ?, ?, ?)").run(
+  /**
+   * One thing that happened, noted so it is not answered to again: what it was, and the thread its steps work in, or
+   * why acting on it failed. `acted` is false for what was only noted, and for what failed.
+   */
+  record(db: Db, automationId: string, key: string, outcome: { acted: boolean; title?: string; pull?: number | undefined; threadId?: string | null; problem?: string }): void {
+    db.stmt("INSERT OR REPLACE INTO automation_firings (automation_id, key, at, acted, title, pull, thread_id, problem) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
       automationId,
       key,
       Date.now(),
       Number(outcome.acted),
+      outcome.title ?? null,
+      outcome.pull ?? null,
       outcome.threadId ?? null,
+      outcome.problem ?? null,
     );
+  },
+  /** Its newest runs, newest first. */
+  runs(db: Db, automationId: string, limit: number): AutomationRun[] {
+    return db.stmt(`SELECT ${RUN_FIELDS} FROM automation_firings WHERE automation_id = ? AND ${RUN} ORDER BY at DESC LIMIT ?`).all(automationId, limit) as unknown as AutomationRun[];
+  },
+  /** When each of its runs since then was, and whether it failed. */
+  history(db: Db, automationId: string, since: number): { at: number; failed: boolean }[] {
+    const rows = db.stmt(`SELECT at, problem IS NOT NULL AS failed FROM automation_firings WHERE automation_id = ? AND ${RUN} AND at >= ? ORDER BY at`).all(automationId, since);
+    return (rows as unknown as { at: number; failed: number }[]).map((row) => ({ at: row.at, failed: row.failed === 1 }));
+  },
+  /** How the review the newest run working in this thread started went: the verdict it posted with, or why it did not post. False when no run works there. */
+  settle(db: Db, threadId: string, outcome: { verdict: PullRequestReviewEvent; problem: null } | { verdict: null; problem: string }): boolean {
+    const settled = db
+      .stmt(
+        `UPDATE automation_firings SET verdict = ?, problem = ?
+          WHERE (automation_id, key) = (SELECT automation_id, key FROM automation_firings WHERE thread_id = ? AND acted = 1 ORDER BY at DESC LIMIT 1)`,
+      )
+      .run(outcome.verdict, outcome.problem, threadId);
+    return Number(settled.changes) > 0;
   },
   actedSince(db: Db, automationId: string, since: number): number {
     const row = db.stmt("SELECT count(*) AS n FROM automation_firings WHERE automation_id = ? AND acted = 1 AND at >= ?").get(automationId, since);
@@ -208,5 +273,25 @@ export const automationFirings = {
   /** Whether an automation started this thread, so what the thread makes does not set automations off in turn. */
   startedThread(db: Db, threadId: string): boolean {
     return Boolean(db.stmt("SELECT 1 FROM automation_firings WHERE thread_id = ? LIMIT 1").get(threadId));
+  },
+};
+
+/** What a person described for an agent to write as an automation, kept while the thread it is written in has written none. */
+export const automationDrafts = {
+  insert(db: Db, draft: Omit<DescribedAutomation, "createdAt">): void {
+    db.stmt("INSERT INTO automation_drafts (thread_id, project_id, words, created_at) VALUES (?, ?, ?, ?)").run(draft.threadId, draft.projectId, draft.words, Date.now());
+  },
+  list(db: Db, projectId?: string): DescribedAutomation[] {
+    const rows = db
+      .stmt(
+        `SELECT thread_id AS threadId, project_id AS projectId, words, created_at AS createdAt FROM automation_drafts
+          WHERE (?1 IS NULL OR project_id = ?1) AND thread_id IN (SELECT id FROM threads WHERE ${VISIBLE}) ORDER BY created_at DESC`,
+      )
+      .all(projectId ?? null);
+    return rows as unknown as DescribedAutomation[];
+  },
+  /** No longer waited for: its thread wrote the automation, or the person let it go. */
+  remove(db: Db, threadId: string): boolean {
+    return Number(db.stmt("DELETE FROM automation_drafts WHERE thread_id = ?").run(threadId).changes) > 0;
   },
 };
