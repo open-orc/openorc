@@ -5,6 +5,7 @@ import type { Block } from "./transcript.js";
 import { patchStat } from "./diff-stat.js";
 import { toolCallPresentation } from "./tool-presentation.js";
 import { urlHost } from "./url-host.js";
+import { imageViewPath, isImageView } from "./image-activity.js";
 
 /** What a chip stands for, which decides its icon and whether it opens anything. */
 export type ChipKind = "file" | "edit" | "folder" | "query" | "command" | "intent" | "web" | "tool" | "agent" | "memory";
@@ -217,11 +218,19 @@ function presentedParts(block: ToolBlock): CallPart[] {
   return [{ section: known?.section ?? verb, chip: { key: label, label, title: object, kind: known?.kind ?? "tool" } }];
 }
 
+/** A picture the agent looked at, by its file's name. */
+export function imageChip(block: Block): Omit<WorkChip, "blocks"> {
+  const path = imageViewPath(block);
+  const label = path.split(/[\\/]/).pop() || "an image";
+  return { key: path || block.id, label, title: path || label, kind: "file", ...(path && { path }) };
+}
+
 /**
  * Which sections a call belongs to and what it adds to each. Every call lands in at least one section. A shell call
  * reads as what its command did, so a `sed -n` lands under Read even when the agent described it.
  */
 export function callParts(block: Block): CallPart[] {
+  if (isImageView(block)) return [{ section: "Viewed", chip: imageChip(block) }];
   if (block.kind === "activity") return [{ section: block.label, chip: null }];
   if (block.kind !== "tool") return [{ section: block.kind, chip: null }];
   const intent = toolIntent(block);

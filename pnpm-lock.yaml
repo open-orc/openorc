@@ -14,9 +14,10 @@ packageExtensionsChecksum: sha256-mJCZEdqpXKBp91GaB1nkbY/Bt9hEBgZQiSqUQ/pNmXo=
 patchedDependencies:
   '@legendapp/list@3.6.0': 324ae8ddb7849b097e234208082315ea13f775367ad83326c4a814241544d409
   '@pierre/diffs@1.4.2': e54d4018d404c3c60c355ef7102c2a9071d6962a913f29e1f9627d12f91fd247
+  '@streamdown/code@1.1.1': 2077b7a8d6f18b47267b541e323cbe63321ea7df3ddeefb876412ec9d8d4cbed
   expo-speech-recognition@58.0.1: 82518befdd9f9ced83b9522ae5a270c1364bdfdabda3e230584302fa2df84eea
   fastembed@2.1.0: fd226f3b860b9f30c87a0a66ce6bd63cdbce457d46844e0e2e9f1a5e3e2e7161
-  react-native-enriched-markdown@1.1.1: e2f1e5e567f694484ff1f6de5960c100a878d93013b04ca5d66edd3dce4f4fa2
+  react-native-enriched-markdown@1.1.1: 353b82b9414382c0c9b7fb01adc39a7a61a3a0fd2eb87b0bd25b6b1fb9e5b049
   react-native-webview@14.0.1: 25a14c9bf230036dd19079e4320ffb50b0cc4b0c412a3cc26d8b6b5db99fa630
 
 importers:
@@ -136,7 +137,7 @@ importers:
         version: 2.42.1
       '@streamdown/code':
         specifier: ^1.1.1
-        version: 1.1.1(react@19.3.0)
+        version: 1.1.1(patch_hash=2077b7a8d6f18b47267b541e323cbe63321ea7df3ddeefb876412ec9d8d4cbed)(react@19.3.0)
       '@streamdown/math':
         specifier: ^1.0.2
         version: 1.0.2(react@19.3.0)(supports-color@8.1.1)
@@ -440,7 +441,7 @@ importers:
         version: 0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: ^1.1.1
-        version: 1.1.1(patch_hash=e2f1e5e567f694484ff1f6de5960c100a878d93013b04ca5d66edd3dce4f4fa2)(katex@0.18.7)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 1.1.1(patch_hash=353b82b9414382c0c9b7fb01adc39a7a61a3a0fd2eb87b0bd25b6b1fb9e5b049)(katex@0.18.7)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-gesture-handler:
         specifier: ~3.3.0
         version: 3.3.0(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -12759,7 +12760,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@streamdown/code@1.1.1(react@19.3.0)':
+  '@streamdown/code@1.1.1(patch_hash=2077b7a8d6f18b47267b541e323cbe63321ea7df3ddeefb876412ec9d8d4cbed)(react@19.3.0)':
     dependencies:
       react: 19.3.0
       shiki: 3.23.0
@@ -17709,7 +17710,7 @@ snapshots:
       react-native-reanimated: 4.7.1(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       use-latest-callback: 0.2.6(react@19.3.0)
 
-  react-native-enriched-markdown@1.1.1(patch_hash=e2f1e5e567f694484ff1f6de5960c100a878d93013b04ca5d66edd3dce4f4fa2)(katex@0.18.7)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
+  react-native-enriched-markdown@1.1.1(patch_hash=353b82b9414382c0c9b7fb01adc39a7a61a3a0fd2eb87b0bd25b6b1fb9e5b049)(katex@0.18.7)(react-native@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-native: 0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)

@@ -109,7 +109,7 @@ function checkItems(blocks: Block[], objects: WorkObject[]): ReceiptItem[] {
   const outcome = tests ? objectOutcome(tests) : null;
   const items: ReceiptItem[] = outcome ? [{ kind: "tests", label: outcome.text, failed: outcome.failed }] : [];
   const counted = outcome && check?.startsWith("tests");
-  if (check && !counted && (!outcome || check.endsWith("failed"))) items.push({ kind: "check", label: check, failed: check.endsWith("failed") });
+  if (check && !counted && (!outcome || check.endsWith("failed"))) items.push({ kind: "check", label: `${check.charAt(0).toUpperCase()}${check.slice(1)}`, failed: check.endsWith("failed") });
   return items;
 }
 

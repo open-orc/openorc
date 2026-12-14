@@ -73,7 +73,7 @@ export {
   type PublishView,
   type PullRequestStep,
 } from "./git-actions.js";
-export { isImageGeneration, isImageView } from "./image-activity.js";
+export { imageGenerationWords, imagePrompt, imageViewWords, isImageGeneration, isImageView } from "./image-activity.js";
 export {
   agentDefaultChoice,
   browserModels,
@@ -225,9 +225,10 @@ export {
 export { formatBytes, formatTokens, relativeTime, shortSha, untilTime } from "./time.js";
 export { liveVerb, stateLabel, toolCallPresentation, type Tone, type ToolIconName } from "./tool-presentation.js";
 export { toolResult, toolResultDetails, type ToolResultMedia } from "./tool-result.js";
-export { languageFor, type ChangeStatus, type ChangedFile, type MatchGroup, type MatchLine, type TestTally } from "./tool-text.js";
+export { languageFor, type ChangeStatus, type ChangedFile, type MatchGroup, type MatchLine } from "./tool-text.js";
 export {
   actLines,
+  failedRows,
   firstThought,
   foundCount,
   lineCall,
@@ -235,21 +236,26 @@ export {
   lineFile,
   lineMark,
   lineOpens,
+  showsLive,
   lineState,
   lineWords,
+  noticeWords,
   objectVerb,
   printedBy,
-  stepCounts,
+  rolledLines,
   stepLines,
   stepRows,
+  stepSentence,
   stepThoughts,
   stepTitle,
   stepWaiting,
   type ActLine,
+  type StepSentence,
   type StepThoughts,
   type LineMark,
   type LineResult,
   type LineWords,
+  type NoticeWords,
 } from "./work-lines.js";
 export {
   foldsWords,
@@ -267,12 +273,12 @@ export {
   type ThreadRow,
 } from "./own-tools.js";
 export { testReport, type TestCaseFailure, type TestFile, type TestFrame } from "./test-report.js";
-export { fieldLabel, joinPath, toolInputView, toolOutputView, type CommandStep, type Field, type InputView, type OutputView } from "./tool-view.js";
-export { readStep, type StepReading } from "./command-steps.js";
+export { commandScript, fieldLabel, joinPath, toolInputView, toolOutputView, type CommandStep, type Field, type InputView, type OutputView } from "./tool-view.js";
+export { commandRuns, readStep, type CommandRun, type CommandTone, type StepReading } from "./command-steps.js";
 export { printedOutput, type FileRef, type PrintedLine, type PrintedOutput, type PrintedTone } from "./printed-output.js";
-export { subagentGroups, subagentStatusLabel, type SubagentCard } from "./transcript-subagents.js";
+export { subagentGroups, subagentLine, subagentStatusLabel, type SubagentCard } from "./transcript-subagents.js";
 export { activityBlockId, activityIdOf, emptyRun, type Block, type RunTranscript } from "./transcript.js";
-export { turnReply, turnStatus, turnStatusWords, useTicking, useTurnModel, type TurnStatus } from "./turn-model.js";
+export { turnAsking, turnEndFace, turnReply, turnStatus, turnStatusParts, turnStatusWords, useTicking, useTurnModel, type TurnAsk, type TurnEndFace, type TurnStatus } from "./turn-model.js";
 export { turnShowsSender, turnShowsVoice, type TurnVoice } from "./turn-voice.js";
 export { compareVersions, whatsNewDue } from "./whats-new.js";
 export {
@@ -308,13 +314,17 @@ export {
 } from "./turn-proof.js";
 export {
   blockDigest,
+  changeHunks,
   objectState,
   workObjects,
   type CommandObject,
   type EditLine,
   type EditObject,
+  type DiffRow,
   type FetchObject,
+  type FileChange,
   type GitObject,
+  type ImageObject,
   type MadeCommit,
   type ObjectState,
   type PullRequestWork,
@@ -328,7 +338,8 @@ export {
   type WorkObject,
 } from "./work-objects.js";
 export { hitFiles, hitTerms, hitText, samePath, type HitFile, type HitText } from "./search-results.js";
-export { commandWords, outputLines, shortPath, type CommandWords, type OutputLine } from "./command-words.js";
+export { commandWords, outputLines, shortFolder, shortPath, type CommandWords, type OutputLine } from "./command-words.js";
+export { codeSpans, type CodeSpan } from "./inline-code.js";
 export { workTimeline, type StepMark, type Timeline, type TimelineLane, type TimelineStep } from "./work-timeline.js";
 export { taskTimeline, type TaskLine, type TaskLineLead, type TaskLineUpdate, type TaskLineWord } from "./task-timeline.js";
 export { actionWords, everyWords, placeWords, stepsWords, triggerWords } from "./automation-words.js";

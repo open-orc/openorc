@@ -111,7 +111,6 @@ function TranscriptPane({ threadId, thread, runs, loading, failed, retry, onActi
     <Transcript
       blocks={blocks}
       live={Boolean(working || sent || merged.turnOpen)}
-      working={working || sent}
       runId={merged.runId}
       hasOlder={hasOlder}
       loadOlder={loadOlder}
@@ -261,6 +260,11 @@ function ThreadProviders({ contexts, children }: { contexts: ThreadContexts; chi
   );
 }
 
+/** Where the conversation would be, with no thread to show: still being read, or not there. */
+function NoThread({ loading }: { loading: boolean }) {
+  return <View className="flex-1 items-center justify-center">{loading ? <WorkingMark /> : <Text className="text-ink-4">Thread not found</Text>}</View>;
+}
+
 /** What the header offers on its thread: nothing on one whose start the Mac refused, as nothing acts on a thread the Mac lacks. */
 function headerActions(starting: ThreadStart | null, menu: ReactElement | null, rename: () => void) {
   return starting?.failed ? { menu: null, rename: undefined } : { menu, rename };
@@ -329,7 +333,7 @@ function ThreadContents({ id, opened, canCompose }: { id: string; opened: Return
             followKey={room.sends}
           />
         ) : (
-          <View className="flex-1 items-center justify-center">{threadQuery.isLoading ? <WorkingMark /> : <Text className="text-ink-4">Thread not found</Text>}</View>
+          <NoThread loading={threadQuery.isLoading} />
         )}
       </ThreadProviders>
       {perfEnabled() ? <PerfProbe /> : null}
