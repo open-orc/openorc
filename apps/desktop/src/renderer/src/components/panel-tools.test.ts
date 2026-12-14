@@ -28,7 +28,7 @@ describe("a thread's own tools", () => {
   it("leaves them out where the project is not on GitHub, and puts them last where the thread has no commits of its own", () => {
     expect(tabsFor({ kind: "thread", thread: summary, project: { ...project, gitRemote: null } })).not.toContain("pulls");
     const detached = tabsFor({ kind: "thread", thread: { ...summary, worktreePath: "/w/pr-7" }, project: { ...project, gitRemote: "https://github.com/acme/studio" } });
-    expect(detached.slice(-2)).toEqual(["pulls", "device"]);
+    expect(detached.slice(-3)).toEqual(["pulls", "canvas", "device"]);
   });
 });
 
@@ -40,10 +40,13 @@ describe("a thread's New tab page", () => {
   });
 
   it("leads with the tools always at hand, and keeps the rest under More until the thread has something in them", () => {
-    expect(arrangeTools(tools, {})).toEqual({ shown: ["overview", "terminal", "file"], more: ["changes", "plan", "tasks", "checkpoints", "commits", "pulls", "memory", "instructions", "device"] });
+    expect(arrangeTools(tools, {})).toEqual({
+      shown: ["overview", "terminal", "file"],
+      more: ["changes", "plan", "tasks", "checkpoints", "commits", "pulls", "memory", "instructions", "canvas", "device"],
+    });
     const busy = arrangeTools(tools, { changes: 4, plan: 0, tasks: 2, commits: 1, pulls: 0 });
     expect(busy.shown).toEqual(["overview", "terminal", "file", "changes", "tasks", "commits"]);
-    expect(busy.more).toEqual(["plan", "checkpoints", "pulls", "memory", "instructions", "device"]);
+    expect(busy.more).toEqual(["plan", "checkpoints", "pulls", "memory", "instructions", "canvas", "device"]);
   });
 
   it("says how much Changes, Tasks and Pull requests hold", () => {

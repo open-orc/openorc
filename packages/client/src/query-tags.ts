@@ -160,6 +160,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "orclings.groups.list": ["orclings", "orcling-groups", "threads"],
   // The Device panel's status and device list. The core invalidates "devices" whenever either changes.
   "devices.status": ["devices"],
+  // A project's canvases. An open canvas follows its own edits as the core pushes them.
+  "canvas.list": ["canvases"],
   "devices.list": ["devices"],
   // The core invalidates "computer" when the switch or what the system allows changes.
   "computer.status": ["computer"],
@@ -282,6 +284,10 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "computer.settings.set": ["computer"],
   "computer.permissions.request": ["computer"],
   "devices.boot": ["devices"],
+  "canvas.create": ["canvases"],
+  "canvas.rename": ["canvases"],
+  "canvas.delete": ["canvases"],
+  "canvas.import": ["canvases"],
   "devices.shutdown": ["devices"],
   "claude.accounts.list": ["claude-accounts", "system", "models", "provider-usage"],
   "claude.accounts.add": ["claude-accounts"],

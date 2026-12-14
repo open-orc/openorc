@@ -14,7 +14,7 @@ import { cloudRemoteRpcParams, type CloudRemoteRpcResults } from "./cloud-remote
 import { UsageHistoryParams } from "./usage-history.js";
 import { ThreadUpdateParams } from "./thread-update.js";
 import { ProjectActivityParams, ProjectsActivityParams } from "./project-activity.js";
-import type { AgentUpdates } from "./agent-updates.js";
+import { agentUpdateRpcParams, type AgentUpdateRpcResults } from "./agent-updates.js";
 import { accountRpcParams, type AccountRpcResults } from "./account.js";
 import { organizationSetupParams } from "./organization-setup.js";
 import { organizationInvitationParams } from "./organization-invitations.js";
@@ -30,6 +30,7 @@ import { codeExplanationRpcParams, type CodeExplanationRpcResults } from "./code
 import { editorRpcParams, type EditorRpcResults } from "./code-intelligence.js";
 import { computerRpcParams, type ComputerRpcResults } from "./computer.js";
 import { DevicePanelPush, devicePanelRpcParams, type DevicePanelRpcResults } from "./devices.js";
+import { CanvasChangePush, CanvasPanelPush, canvasRpcParams, type CanvasRpcResults } from "./canvas.js";
 import {
   AgentSkill,
   AppSettings,
@@ -141,6 +142,7 @@ export const rpcParams = {
   ...remoteRpcParams,
   ...cloudRpcParams,
   ...devicePanelRpcParams,
+  ...canvasRpcParams,
   ...computerRpcParams,
   ...previewRpcParams,
   ...workspaceChangeRpcParams,
@@ -162,11 +164,7 @@ export const rpcParams = {
   "system.info": z.object({ refresh: z.boolean().optional(), claudeAccountId: ClaudeAccountId.optional() }),
   /** Whether gh is installed, without system.info's paths and harness checks. */
   "system.gh": z.object({}).strict(),
-  "agents.updates.get": z.object({}),
-  "agents.updates.check": z.object({}),
-  "agents.updates.install": z.object({ ids: z.array(HarnessId).min(1).max(HarnessId.options.length) }).strict(),
-  "agents.updates.cancel": z.object({}),
-  "agents.updates.configure": z.object({ automatic: z.boolean().optional(), dismissed: z.string().max(300).optional() }).strict(),
+  ...agentUpdateRpcParams,
   "providers.usage": z.object({
     provider: z.enum([...HarnessId.options, "anthropic-api"]),
     claudeAccountId: ClaudeAccountId.optional(),
@@ -599,6 +597,8 @@ export interface RpcResults
     TaskRpcResults,
     RemoteRpcResults,
     DevicePanelRpcResults,
+    CanvasRpcResults,
+    AgentUpdateRpcResults,
     ComputerRpcResults,
     PreviewRpcResults,
     WorktreeRpcResults,
@@ -610,11 +610,6 @@ export interface RpcResults
   "tasks.comments.execute": null;
   "system.info": SystemInfo;
   "system.gh": { installed: boolean };
-  "agents.updates.get": AgentUpdates;
-  "agents.updates.check": AgentUpdates;
-  "agents.updates.install": AgentUpdates;
-  "agents.updates.cancel": AgentUpdates;
-  "agents.updates.configure": AgentUpdates;
   "providers.usage": import("./provider-usage.js").ProviderUsage;
   "providers.limits": import("./provider-usage.js").PlanLimits[];
   "usage.history": import("./usage-history.js").UsageHistory;
@@ -771,6 +766,8 @@ export const CorePush = z.discriminatedUnion("type", [
   /** These runs need a fresh snapshot: events were missed or their live state changed without an event. */
   z.object({ type: z.literal("gap"), runIds: z.array(z.string()) }),
   DevicePanelPush,
+  CanvasChangePush,
+  CanvasPanelPush,
   HostedTerminalPush,
   /** Something worth telling the user about when they are looking elsewhere. */
   z.object({

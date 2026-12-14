@@ -5,6 +5,7 @@ import { taskThreadsMigration } from "./task-threads-schema.js";
 import { boardColumnJobSwitchMigration, boardColumnJobsMigration, boardColumnOwnJobMigration, boardColumnsMigration, taskChoiceMigration } from "./board-schema.js";
 import { taskEventsMigration } from "./task-events.js";
 import { automationsMigration } from "./automations.js";
+import { canvasesMigration } from "./canvases.js";
 import { teamTaskRunMigration, teamTaskThreadsMigration } from "./team-task-threads.js";
 import type { DatabaseSync } from "node:sqlite";
 import { teamTaskMigration } from "./team-task-schema.js";
@@ -765,4 +766,5 @@ export const migrations: Migration[] = [
     WHERE m.role = 'user' AND m.message_id IS NOT NULL AND (r.thread_id IS NOT NULL OR r.task_id IS NOT NULL);`,
   workSuggestionsMigration,
   workSuggestionsLookedMigration,
+  canvasesMigration,
 ];

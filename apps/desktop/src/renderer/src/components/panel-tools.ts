@@ -4,7 +4,7 @@ import type { FileSelection, PanelTab } from "../lib/layout";
 import { pageType, type PanelPage } from "../lib/panel-tabs";
 import { onGitHub } from "../lib/pull-requests";
 import { fileIcon } from "./FileGlyph";
-import { BookText, Brain, FileDiff, FileText, Folder, GitCommitHorizontal, GitPullRequest, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
+import { BookText, Brain, Canvas, FileDiff, FileText, Folder, GitCommitHorizontal, GitPullRequest, Globe, History, ListTodo, Orcling, Pulse, SlidersHorizontal, Smartphone, Terminal } from "./icons";
 
 export type PanelContext =
   | { kind: "thread"; thread: ThreadSummary; project: Project; task?: Task }
@@ -30,6 +30,7 @@ export const panelTools = {
   instructions: { label: panelToolLabels.instructions, icon: BookText },
   orcling: { label: panelToolLabels.orcling, icon: Orcling },
   device: { label: "Device", icon: Smartphone },
+  canvas: { label: "Canvas", icon: Canvas },
 } satisfies Record<PanelTab, { label: string; icon: typeof Globe }>;
 
 export function panelScope(context: PanelContext): string {
@@ -70,18 +71,22 @@ function withPullRequests(tools: PanelTab[]): PanelTab[] {
   return [...tools.slice(0, at), "pulls", ...tools.slice(at)];
 }
 
+/** The project's canvases are kept on this computer, so a cloud thread has none at hand. */
+const drawsHere = (context: PanelContext) => context.kind !== "thread" || context.thread.owner?.brain !== "hosted";
+
 /**
  * Available tools are launchers, never tabs opened on the user's behalf. Overview, a thread's facts on one page, the
- * pull requests of a project on GitHub, and the Device panel are the desktop's own.
+ * pull requests of a project on GitHub, the project's canvases and the Device panel are the desktop's own.
  */
 export function tabsFor(context: PanelContext): PanelTab[] {
   const tools: PanelTab[] = sharedTabsFor(context);
-  if (context.kind === "thread") return ["overview", ...(onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools), "device"];
-  return context.kind === "task" ? [...tools, "device"] : tools;
+  const own: PanelTab[] = drawsHere(context) ? ["canvas", "device"] : ["device"];
+  if (context.kind === "thread") return ["overview", ...(onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools), ...own];
+  return context.kind === "task" ? [...tools, ...own] : tools;
 }
 
 /** The tools that can stand empty. */
-const countedTools = ["changes", "plan", "tasks", "commits", "pulls", "device"] as const satisfies readonly PanelTab[];
+const countedTools = ["changes", "plan", "tasks", "commits", "pulls", "device", "canvas"] as const satisfies readonly PanelTab[];
 type CountedTool = (typeof countedTools)[number];
 const counted = (tool: PanelTab): tool is CountedTool => countedTools.some((each) => each === tool);
 
@@ -117,6 +122,7 @@ export function tabLabel(page: PanelPage): string {
   if (page.kind === "tool" && page.shell) return `${panelTools.terminal.label} ${page.shell.number}`;
   if (page.kind === "file" && page.selection) return page.selection.path.split(/[\\/]/).pop() ?? page.selection.path;
   if (page.kind === "device" && page.deviceId) return page.name;
+  if (page.kind === "canvas" && page.canvasId) return page.name;
   return panelTools[page.kind === "tool" ? page.tool : page.kind].label;
 }
 
