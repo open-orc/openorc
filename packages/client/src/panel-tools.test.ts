@@ -20,8 +20,10 @@ describe("a side panel's tools", () => {
     expect(tabsFor({ kind: "task", project })).toEqual(["changes", "terminal", "file", "task", "commits", "memory"]);
     expect(tabsFor({ kind: "task", project: { id: WORKSPACE_ID } })).toEqual(["terminal", "file", "task", "memory"]);
     expect(tabsFor({ kind: "project", project })).toEqual(["changes", "file"]);
-    expect(tabsFor({ kind: "newthread", project, changes: true })).toEqual(["changes", "terminal", "file", "commits", "memory"]);
-    expect(tabsFor({ kind: "newthread", project, changes: false })).toEqual(["terminal", "file", "memory"]);
+    expect(tabsFor({ kind: "newthread", project, changes: true, agent: "claude" })).toEqual(["changes", "terminal", "file", "commits", "memory", "instructions"]);
+    expect(tabsFor({ kind: "newthread", project, changes: false, agent: "codex" })).toEqual(["terminal", "file", "memory", "instructions"]);
+    // Starting on OpenOrc Cloud, the agent runs on its machine, so this Mac has no instruction files of its to show.
+    expect(tabsFor({ kind: "newthread", project, changes: false, agent: null })).toEqual(["terminal", "file", "memory"]);
   });
 
   it("names each tool as the desktop does", () => {

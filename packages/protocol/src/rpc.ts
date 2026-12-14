@@ -69,7 +69,7 @@ import {
 } from "./domain.js";
 import { AgentEvent, AgentKind, ApprovalDecision, Frame } from "./events.js";
 import type { ConversationPlan } from "./execution-mode.js";
-import { FileScope, fileRpcParams, type FileRpcResults } from "./files.js";
+import { FileScope, ProjectScope, fileRpcParams, type FileRpcResults } from "./files.js";
 import { type HarnessAvailability, HarnessId, type HarnessInfo } from "./harness.js";
 import type { McpAppOpenResult } from "./mcp-apps.js";
 import { ExecutionTarget } from "./execution-target.js";
@@ -97,6 +97,9 @@ import { worktreeRpcParams, type WorktreeRpcResults } from "./worktrees.js";
  * Renderer to core RPC. Params are validated in the core; results are typed
  * but trusted. One method map keeps both sides honest.
  */
+
+/** A thread's instruction files, or, before its thread starts, those the chosen agent would read in the project's folder. */
+const InstructionsOf = z.union([z.object({ threadId: z.string() }), z.object({ threadId: z.null(), project: ProjectScope, agent: AgentKind, claudeAccountId: ClaudeAccountId.optional() })]);
 
 const reviewCommentScope = { threadId: z.string().min(1).optional(), taskId: z.string().min(1).optional() };
 const hasReviewScope = (scope: { threadId?: string; taskId?: string }) => Boolean(scope.threadId || scope.taskId);
@@ -336,9 +339,9 @@ export const rpcParams = {
   "git.threadPushState": z.object({ threadId: z.string() }),
   "review.threadPrTemplate": z.object({ threadId: z.string() }),
   /** The instruction files the thread's agent reads, AGENTS.md first and its personal file last. */
-  "instructions.list": z.object({ threadId: z.string() }),
+  "instructions.list": InstructionsOf,
   /** Saves one of them. `version` is the one the edit started from, null for a new file; a file changed since then is refused. */
-  "instructions.save": z.object({ threadId: z.string(), path: z.string().min(1), content: z.string().max(2 * 1024 * 1024), version: z.string().nullable() }),
+  "instructions.save": z.intersection(InstructionsOf, z.object({ path: z.string().min(1), content: z.string().max(2 * 1024 * 1024), version: z.string().nullable() })),
   "app.settings.get": z.object({}),
   "app.settings.set": AppSettings.partial(),
   "schedules.list": z.object({ projectId: z.string().optional() }),

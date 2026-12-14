@@ -151,6 +151,9 @@ function reopenNewThread({ threadId, projectId }: TakenBack<SentDraft>): void {
   newThread(projectId);
 }
 
+/** The agent a thread not started yet would run, which its panel reads instructions for; none on OpenOrc Cloud. */
+const startingAgent = <Agent,>(onCloud: boolean, choice: { agent: Agent } | null | undefined): Agent | null => (onCloud ? null : (choice?.agent ?? null));
+
 function NewThreadProject({
   projectId,
   projects,
@@ -262,7 +265,14 @@ function NewThreadProject({
 
   const panelContext =
     selected && !cloudOnly
-      ? { kind: "newthread" as const, project: selected, workingDirectory: draft.workingDirectory ?? selected.rootPath, changes: git.tracks && workspaceMode === "current" }
+      ? {
+          kind: "newthread" as const,
+          project: selected,
+          workingDirectory: draft.workingDirectory ?? selected.rootPath,
+          changes: git.tracks && workspaceMode === "current",
+          agent: startingAgent(onCloud, choice),
+          claudeAccountId,
+        }
       : null;
 
   return (
