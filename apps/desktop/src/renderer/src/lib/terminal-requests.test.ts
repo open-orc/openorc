@@ -13,13 +13,18 @@ function typedInto(shell: string, request: TerminalRequest): string {
   return spawnSync(shell, ["-c", `${typed}${after}`], { encoding: "utf8" }).stdout;
 }
 
-describe.skipIf(process.platform === "win32")("a script in a real shell", () => {
-  it.each(["zsh", "bash"])("leaves a %s panel shell running and as it was, whatever the script sets or however it ends", (shell) => {
-    expect(typedInto(shell, { kind: "script", language: "bash", text: "set -euo pipefail\necho ran\nexit 1\necho not this" })).toBe("ran\nas it was\n");
-    expect(typedInto(shell, { kind: "script", language: "bash", text: "set -euo pipefail\n# a comment; echo not this\necho done" })).toBe("done\nas it was\n");
-  });
+/** Whether this machine has the shell: a Linux runner comes without zsh. */
+const installed = (shell: string) => spawnSync(shell, ["-c", "exit 0"]).status === 0;
 
-  it("runs each block in a shell of its own language, and one that names none in a shell of the panel's kind", () => {
+describe.skipIf(process.platform === "win32")("a script in a real shell", () => {
+  for (const shell of ["zsh", "bash"]) {
+    it.skipIf(!installed(shell))(`leaves a ${shell} panel shell running and as it was, whatever the script sets or however it ends`, () => {
+      expect(typedInto(shell, { kind: "script", language: "bash", text: "set -euo pipefail\necho ran\nexit 1\necho not this" })).toBe("ran\nas it was\n");
+      expect(typedInto(shell, { kind: "script", language: "bash", text: "set -euo pipefail\n# a comment; echo not this\necho done" })).toBe("done\nas it was\n");
+    });
+  }
+
+  it.skipIf(!installed("zsh"))("runs each block in a shell of its own language, and one that names none in a shell of the panel's kind", () => {
     const named = 'echo "${ZSH_VERSION:+zsh}${BASH_VERSION:+bash}"';
     expect(typedInto("zsh", { kind: "script", language: "bash", text: named })).toBe("bash\nas it was\n");
     expect(typedInto("bash", { kind: "script", language: "zsh", text: named })).toBe("zsh\nas it was\n");
