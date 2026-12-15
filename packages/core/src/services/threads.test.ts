@@ -54,19 +54,6 @@ function planThread(): Thread {
   return threads.insert(core.db, { projectId: project.id, title: "Plan the export", agent: "codex", model: null, mode: "plan", permissionMode: "trusted" });
 }
 
-/** The thread service with a canned namer, so naming can be tested without a model. */
-function serviceNaming(title: string | null): ThreadService {
-  const quiet = { info() {}, warn() {}, error() {} };
-  return new ThreadService(
-    core.db,
-    core.runs,
-    core.workspaces,
-    () => {},
-    quiet,
-    async () => title,
-  );
-}
-
 describe("commands left running in the background", () => {
   it("ends the turn, sends what was queued, and stops the command when asked", async () => {
     const thread = threads.insert(core.db, { projectId: project.id, title: "Preview the site", agent: "claude", model: null, mode: "act", permissionMode: "trusted" });
@@ -670,37 +657,10 @@ describe("MCP backlog capture", () => {
 });
 
 describe("threads", () => {
-  it("routes real thread naming to text generation even with memory turned off", async () => {
-    await core.memory.updateSettings({ provider: "off" });
-    const title = vi.spyOn(core.textGeneration, "title").mockResolvedValue("Independent title settings");
-    const memory = vi.spyOn(core.memory, "extractor");
-    const prompt = "Separate our title configuration";
-    const thread = threads.insert(core.db, { projectId: project.id, title: titleFromPrompt(prompt), agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
-    try {
-      await core.threads.onTurnCompleted(thread, { prompt, reply: "Done" });
-      expect(threads.get(core.db, thread.id)?.title).toBe("Independent title settings");
-      expect(title).toHaveBeenCalledWith({ request: prompt, reply: "Done" }, "codex", "claude-cli");
-      expect(memory).not.toHaveBeenCalled();
-    } finally {
-      title.mockRestore();
-      memory.mockRestore();
-    }
-  });
-
   it("titles a thread from its prompt's first line, cut between characters, never through an emoji or a secret", () => {
     expect(titleFromPrompt(`${"a".repeat(70)}🚀🚀`)).toBe(`${"a".repeat(70)}🚀🚀`);
     expect(titleFromPrompt(`${"a".repeat(70)}🚀🚀 and more`)).toBe(`${"a".repeat(70)}🚀…`);
     expect(titleFromPrompt(`${"a".repeat(50)} ghp_${"b".repeat(36)} to push`)).toBe(`${"a".repeat(50)} [redacted:github-tok…`);
-  });
-
-  it("names a thread from its first exchange while the title is still the prompt's first line", async () => {
-    const prompt = "Add CSV export\nwith filters";
-    const thread = threads.insert(core.db, { projectId: project.id, title: titleFromPrompt(prompt), agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
-    await serviceNaming("CSV export with filters").onTurnCompleted(thread, { prompt, reply: "Done." });
-    expect(threads.get(core.db, thread.id)?.title).toBe("CSV export with filters");
-    // A later turn leaves the model's name alone, and so does a failed naming.
-    await serviceNaming("Something else").onTurnCompleted({ ...thread, title: "CSV export with filters" }, { prompt: "Now add tests", reply: null });
-    expect(threads.get(core.db, thread.id)?.title).toBe("CSV export with filters");
   });
 
   it("saves task records in Plan without starting work", async () => {

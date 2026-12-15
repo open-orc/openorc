@@ -704,7 +704,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     await service.start({ scope: { task: null, thread }, project, agent: "codex", model: "fixture", mode: "act", permissionMode: "trusted", prompt: "Keep working", resume: false });
 
     await settled;
-    expect(hooks.onThreadTurn).toHaveBeenCalledWith(thread, { prompt: "Keep working", reply: "Parent done" });
+    expect(hooks.onThreadTurn).toHaveBeenCalledWith(thread);
     expect(hooks.onThreadTurn).toHaveBeenCalledOnce();
     expect(hooks.notify).toHaveBeenCalledExactlyOnceWith({ kind: "finished", threadId: thread.id, taskId: null, title: "Parent", body: "Parent done" });
     expect(checkpoints.listForThread(db, thread.id)).toHaveLength(1);

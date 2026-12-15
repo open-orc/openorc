@@ -22,8 +22,7 @@ afterEach(async () => {
   for (const hosted of hosts.splice(0)) hosted.close();
   await stand.close();
 });
-const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, input) =>
-  thread.title === titleFromPrompt(input.prompt ?? "") ? { title: "CSV export with filters", expectedTitle: thread.title } : null;
+const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, prompt) => (thread.title === titleFromPrompt(prompt) ? { title: "CSV export with filters", expectedTitle: thread.title } : null);
 async function app(device = newDevice(), overrides: Partial<HostedDeps> = {}) {
   const { deps, browser } = hostDeps(stand, device, { nameThread: proposal, ...overrides });
   const hosted = createHosted(deps);

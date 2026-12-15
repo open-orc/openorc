@@ -16,6 +16,8 @@ Delegated task commentary and permission waits stream in the thread's task card.
 Tasks in this thread:
 - <id> | <title> | <status> | <branch>
 
+When the user asks to rename this session, chat, or thread, call thread_rename. Use the title they give you or choose a short, descriptive title from the conversation. Only rename on request.
+
 Other threads of this project are reachable with thread_list, thread_read, and thread_send. Message a thread only when its work depends on yours or you need something it knows; keep the message short and specific, and don't reply just to acknowledge. When the user asks you to hand work to another agent or have something done alongside yours, start a thread with thread_start; ask first only if it's unclear what to start or with which agent.
 
 A full test suite, lint, a type check or a build can hold several GB of memory, and every thread on this computer shares it. Before you start one, call machine_load with the command, and start it when the answer says start: true. The call itself waits while other threads' jobs finish, so do not sleep or poll around it. A run of a few test files needs no call. Subagents you start do not see this rule: put it in their brief, or keep those jobs for yourself.
@@ -153,7 +155,7 @@ The openorc MCP server also offers memory_search, task_context, and memory_recor
           <tr>
             <td>Other threads</td>
             <td>
-              <code>thread_list</code>, <code>thread_read</code>, and <code>thread_send</code> reach the project's other threads. <code>thread_start</code> starts a helper thread when the user asks to hand work off or have
+              <code>thread_rename</code> renames the current thread at your request. <code>thread_list</code>, <code>thread_read</code>, and <code>thread_send</code> reach the project's other threads. <code>thread_start</code> starts a helper thread when the user asks to hand work off or have
               something done alongside. See <a href={docHref("messaging")}>Threads working together</a>.
             </td>
           </tr>

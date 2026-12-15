@@ -104,7 +104,7 @@ export class RunTurns {
   private async sendExisting(entry: LiveRun, text: string, options: SendOptions): Promise<void> {
     const { role = "user", attachments, recordPrompt = true } = options;
     const runId = entry.run.id;
-    const previous = { busy: entry.busy, prompt: entry.prompt, reply: entry.reply, turns: entry.turns, questionsInterrupted: entry.questionsInterrupted, unprompted: entry.unprompted };
+    const previous = { busy: entry.busy, reply: entry.reply, turns: entry.turns, questionsInterrupted: entry.questionsInterrupted, unprompted: entry.unprompted };
     // Only a message to a resting process starts a turn. One to a busy process steers the running turn, and one
     // during background work joins work the agent has in hand, so neither captures the folder.
     const startsTurn = !working(entry);
@@ -112,7 +112,6 @@ export class RunTurns {
     entry.busy = true;
     if (!previous.busy) entry.questionsInterrupted = false;
     if (role === "user") {
-      entry.prompt = text;
       entry.reply = null;
     }
     markUnprompted(entry, startsTurn, options.unprompted);
@@ -154,17 +153,13 @@ export class RunTurns {
     return this.deps.turnStarts.capture({ thread, project: executionProject(this.deps.db, thread), cwd: entry.workspaceLease.paths[0]! });
   }
 
-  private restoreRejectedSend(
-    entry: LiveRun,
-    previous: { busy: boolean; prompt: string | null; reply: string | null; turns: number; questionsInterrupted?: boolean; unprompted?: boolean | undefined },
-  ): void {
+  private restoreRejectedSend(entry: LiveRun, previous: { busy: boolean; reply: string | null; turns: number; questionsInterrupted?: boolean; unprompted?: boolean | undefined }): void {
     // A rejected steer is not a delivered message or a new working turn.
     if (entry.turns === previous.turns) {
       entry.busy = previous.busy;
       entry.questionsInterrupted = previous.questionsInterrupted;
     }
     if (!entry.busy) this.deps.armIdle(entry);
-    entry.prompt = previous.prompt;
     entry.reply = previous.reply;
     entry.unprompted = previous.unprompted;
     this.deps.invalidate(this.deps.keysFor(entry.scope));
