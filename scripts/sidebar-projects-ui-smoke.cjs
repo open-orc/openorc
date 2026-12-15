@@ -11,7 +11,7 @@ async function build() {
   await require("./build-transcript-fixture.cjs")(dir, "sidebar-projects-ui.tsx");
   const env = { ...process.env, OPENORC_SIDEBAR_FIXTURE: dir };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(require(require.resolve("electron", { paths: [desktop] })), [__filename], { env, stdio: "inherit" });
+  const child = spawn(require(require.resolve("electron", { paths: [desktop] })), [__filename, ...process.argv.slice(2)], { env, stdio: "inherit" });
   child.on("exit", (code) => {
     process.exitCode = code ?? 1;
   });
@@ -21,7 +21,7 @@ async function check() {
   const dir = process.env.OPENORC_SIDEBAR_FIXTURE;
   app.setPath("userData", path.join(dir, "profile"));
   await app.whenReady();
-  const win = new BrowserWindow({ show: false, width: 1100, height: 900, titleBarStyle: "hiddenInset", webPreferences: { sandbox: true, contextIsolation: true } });
+  const win = new BrowserWindow({ show: false, width: 1100, height: 900, titleBarStyle: "hiddenInset", webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true } });
   win.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error("renderer:", event.message.slice(0, 600));
   });
@@ -47,10 +47,38 @@ async function check() {
     await read(`Array.from(document.querySelectorAll("button")).find(b => (b.getAttribute("aria-label") ?? b.textContent.trim()) === ${JSON.stringify(label)}).click()`);
     await pause(100);
   };
-  try {
-    await win.loadFile(path.join(dir, "index.html"));
+  const load = async (query = {}) => {
+    await win.loadFile(path.join(dir, "index.html"), { query });
     await read('window.addEventListener("error", (e) => console.error(e.error?.stack ?? e.message)), true');
     await until('document.querySelectorAll(".sidebar-project").length === 4 && document.querySelectorAll("button[draggable]").length >= 8');
+  };
+  try {
+    await load({ usageLimits: "1" });
+    assert.equal(await read(`document.querySelectorAll('.sidebar-project[aria-label="Website"] [aria-label="Failed: Claude usage limit reached"]').length`), 2);
+    const count = `document.querySelector('.sidebar-project[aria-label="Website"] .sidebar-count')`;
+    assert.equal(await read(`${count}.textContent`), "3");
+    const points = await read(`(() => {
+      const button = document.querySelector('[aria-label="New thread in Website"]');
+      const icon = button.querySelector("svg").getBoundingClientRect();
+      const head = button.closest(".sidebar-project-head").getBoundingClientRect();
+      const center = icon.left + icon.width / 2;
+      const columns = [Math.round(center), Math.ceil(center - head.height / 2), Math.floor(center + head.height / 2) - 1];
+      const rows = [Math.round(icon.top + icon.height / 2), Math.ceil(head.top), Math.floor(head.bottom) - 1];
+      return rows.flatMap(y => columns.map(x => ({ x, y })));
+    })()`);
+    for (const point of points) {
+      await read('sidebarSmoke.navigate("openorc-0")');
+      win.webContents.sendInputEvent({ type: "mouseMove", ...point });
+      await until(`getComputedStyle(${count}).opacity === "0" && getComputedStyle(document.querySelector('[aria-label="New thread in Website"]')).opacity === "1"`);
+      win.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+      win.webContents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
+      await pause(100);
+      assert.ok(!(await read("sidebarSmoke.collapsed()")).includes("project:site"), "New thread must leave Website expanded");
+      assert.deepEqual(await read("sidebarSmoke.route()"), { view: "newthread", projectId: "site" });
+    }
+    console.log("PASS: New thread stays visible and opens the project composer at all nine points");
+    if (process.argv.includes("--new-thread-only")) return app.exit(0);
+    await load();
     assert.deepEqual(await text("section.sidebar-project"), ["studio", "Website", "A project with a very long name that needs to truncate", "No project"]);
     assert.deepEqual(await text('nav[aria-label="Screens"] .sidebar-nav-label'), ["New thread", "Tasks", "Pull requests", "Schedules", "Orclings"]);
     assert.deepEqual(await titles(".sidebar-section:not(.sidebar-project)"), ["Redesign the sidebar"]);

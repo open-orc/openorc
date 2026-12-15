@@ -69,6 +69,7 @@ async function main() {
     "An older conversation",
     "One more conversation",
   ];
+  const limited = { status: "error", message: "Claude usage limit reached", recovery: { kind: "usage", provider: "claude" } };
   const threads = [
     ...titles.map((title, index) => ({
       id: `openorc-${index}`,
@@ -82,6 +83,12 @@ async function main() {
       activity: index === 1 ? "running" : "idle",
     })),
     { id: "workspace", projectId: WORKSPACE_ID, title: "Plan this week's work" },
+    ...(params.has("usageLimits")
+      ? [
+          { id: "site-layout", projectId: "site", title: "Adjust the layout", agent: "claude", session: limited },
+          { id: "site-links", projectId: "site", title: "Check the links", agent: "claude", session: limited },
+        ]
+      : []),
     { id: "site-1", projectId: "site", title: "Refresh the landing page", activity: "waiting" },
     { id: "site-2", projectId: "site", title: "Review homepage copy", unread: true },
     { id: "archived", projectId: "site", title: "An archived conversation", archivedAt: 1 },
