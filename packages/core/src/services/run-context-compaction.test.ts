@@ -87,7 +87,6 @@ beforeAll(async () => {
   await commitAll(root, "init");
   core = await OpenOrc.create({ dataDir, ephemeral: true, transport: { push } });
   project = await core.projects.import(root);
-  // An ended turn names its thread; a real titler would still be running when the core closes.
   vi.spyOn(core.textGeneration, "title").mockResolvedValue(null);
 });
 afterEach(async () => {

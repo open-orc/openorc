@@ -1,16 +1,23 @@
-import { Db, retiredTeams, threads } from "@openorc/db";
+import { Db, retiredTeams, runs, threads } from "@openorc/db";
 import { type McpHost } from "@openorc/mcp";
 import { reachesThread } from "../services/thread-agent-tools.js";
 import { ThreadService } from "../services/threads.js";
 import type { RunContext } from "./context.js";
 type Dependencies = {
-  threadService: Pick<ThreadService, "toolThreadList" | "toolThreadRead" | "sourceThreadFor" | "toolThreadSend" | "toolThreadStart">;
+  threadService: Pick<ThreadService, "update" | "toolThreadList" | "toolThreadRead" | "sourceThreadFor" | "toolThreadSend" | "toolThreadStart">;
   db: Db;
   assertRunAvailable: RunContext["assertRunAvailable"];
 };
 export function createThreadsHost({ threadService, db, assertRunAvailable }: Dependencies): Pick<McpHost, "threads"> {
   return {
     threads: {
+      rename: (runId, title) => {
+        assertRunAvailable(runId);
+        const run = runs.get(db, runId);
+        if (!run?.threadId || run.taskId) throw new Error("Only a thread can rename itself.");
+        const updated = threadService.update(run.threadId, { title });
+        return { title: updated.title };
+      },
       list: (runId) => {
         assertRunAvailable(runId);
         return threadService.toolThreadList(runId);

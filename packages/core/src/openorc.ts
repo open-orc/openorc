@@ -468,9 +468,7 @@ export class OpenOrc {
         this.claudeSignInRetry.settled(run, scope, outcome);
         this.slack?.settled(run.id, outcome);
       },
-      onThreadTurn: (thread, exchange) => {
-        void this.threads.onTurnCompleted(thread, exchange);
-      },
+      onThreadTurn: (thread) => this.threads.onTurnCompleted(thread),
       onThreadIdle: (thread) => {
         this.threads.onIdle(thread);
       },

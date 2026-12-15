@@ -203,6 +203,7 @@ export class ThreadService {
           return adopted;
         });
         this.invalidate(["threads", `thread:${thread.id}`]);
+        if (input.promptRole !== "system" && !input.title?.trim()) void this.nameFromPrompt(thread, input.prompt).catch((error: unknown) => this.log.warn(`Title for ${id}: ${String(error)}`));
         try {
           thread = await this.workspaces.prepareThread(thread, project, input.baseRef, workspaceLease);
           const run = await this.runs.start({
@@ -222,7 +223,7 @@ export class ThreadService {
             workspaceLease,
           });
           // The user is looking at what they just started.
-          threads.update(this.db, thread.id, { seenAt: Date.now() });
+          thread = threads.update(this.db, thread.id, { seenAt: Date.now() });
           this.invalidate(["threads", `thread:${thread.id}`]);
           return { thread, run };
         } catch (error) {
@@ -399,19 +400,17 @@ export class ThreadService {
     }
   }
 
-  /**
-   * A finished turn wakes a snoozed thread, sends the next queued message and
-   * proposes a short name through the same rule as hosted conversations.
-   */
-  async onTurnCompleted(thread: Thread, exchange: { prompt: string | null; reply: string | null }): Promise<void> {
+  onTurnCompleted(thread: Thread): void {
     if (thread.snoozedUntil) {
       threads.update(this.db, thread.id, { snoozedUntil: null });
       this.invalidate(["threads", `thread:${thread.id}`]);
     }
     void this.messageQueue.drainQueue(thread.id);
-    const named = await nameThread(thread, exchange, this.titler, this.log);
-    const fresh = threads.get(this.db, thread.id);
-    if (!named || !fresh || fresh.title !== named.expectedTitle) return;
+  }
+
+  private async nameFromPrompt(thread: Thread, prompt: string): Promise<void> {
+    const named = await nameThread(thread, prompt, this.titler, this.log);
+    if (!named || threads.get(this.db, thread.id)?.title !== named.expectedTitle) return;
     threads.update(this.db, thread.id, { title: named.title });
     this.invalidate(["threads", `thread:${thread.id}`]);
   }

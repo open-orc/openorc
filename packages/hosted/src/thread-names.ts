@@ -14,7 +14,7 @@ export const keptThreadNames = z.record(
 type Visits = z.infer<typeof keptThreadNames>;
 type Deps = Pick<HostedDeps, "nameThread" | "now" | "log"> & { on(id: string): Requests; saved(row: WireThread): void; keep(): void };
 
-/** Discover recent first exchanges serially; completed checks belong to the account's kept cache. */
+/** Discover recent opening prompts serially; completed checks belong to the account's kept cache. */
 export class ThreadNames {
   #visits: Visits = {};
   #rows = new Map<string, WireThread>();
@@ -72,7 +72,7 @@ export class ThreadNames {
     if (visit?.state === "examined" || (visit?.state === "retry" && visit.after > this.deps.now())) return false;
     if (visit?.state === "waiting" && visit.head === row.head && !this.#live.has(row.id)) return false;
     if (this.#live.has(row.id)) return true;
-    return Date.parse(row.createdAt) >= this.deps.now() - TITLE_DISCOVERY_MS && row.lastAgentSeq > 0 && !row.turn && row.status !== "working";
+    return Date.parse(row.createdAt) >= this.deps.now() - TITLE_DISCOVERY_MS && row.head > 0;
   }
 
   #drain(): void {
@@ -100,14 +100,13 @@ export class ThreadNames {
     const on = this.deps.on(row.id);
     const detail = await on.request(ROUTES.thread(row.id));
     if (generation !== this.#generation) return;
-    const end = detail.turnEnds[0];
-    if (!end) {
+    const prompt = await firstPrompt(on, row.id, detail.turnEnds[0] ?? detail.head, me);
+    if (generation !== this.#generation) return;
+    if (prompt === undefined) {
       this.#visits[row.id] = { state: "waiting", head: row.head };
       return this.deps.keep();
     }
-    const exchange = await firstExchange(on, row.id, end, me);
-    if (generation !== this.#generation) return;
-    const named = exchange && (await this.deps.nameThread?.({ id: row.id, title: detail.title, agent: row.settings.agent }, exchange));
+    const named = prompt && (await this.deps.nameThread?.({ id: row.id, title: detail.title, agent: row.settings.agent }, prompt));
     if (generation !== this.#generation) return;
     if (named) {
       const saved = await on.request(ROUTES.update(row.id), named);
@@ -122,27 +121,20 @@ export class ThreadNames {
   }
 }
 
-/** Stop at the first completion, even when several turns arrived before the catalog was read. */
-async function firstExchange(on: Requests, id: string, end: number, me: string): Promise<{ prompt: string; reply: string | null } | null> {
+/** Undefined means the opening message has not arrived yet. Null excludes another sender's turn. */
+async function firstPrompt(on: Requests, id: string, end: number, me: string): Promise<string | null | undefined> {
   let after = 0;
-  let prompt: string | null = null;
-  let reply: string | null = null;
   while (after < end) {
     const page = await on.request(ROUTES.events(id, { after }, Math.min(READ_LIMIT, end - after)));
-    if (!page.events.length) return null;
     for (const stored of page.events) {
       if (stored.seq > end) break;
       const event = toAppEvent(id, stored);
-      if (event.type === "message.completed" && event.role === "user" && prompt === null) {
-        if (stored.by !== me) return null;
-        prompt = event.text;
-      }
-      if (event.type === "message.completed" && event.role === "assistant") reply = event.text;
-      if (event.type === "turn.completed") return prompt === null ? null : { prompt, reply: event.resultText ?? reply };
+      if (event.type === "message.completed" && event.role === "user") return stored.by === me ? event.text : null;
+      if (event.type === "turn.completed") return null;
     }
-    const next = page.events.at(-1)!.seq;
-    if (next <= after) return null;
+    const next = page.events.at(-1)?.seq;
+    if (!next || next <= after) break;
     after = next;
   }
-  return null;
+  return undefined;
 }

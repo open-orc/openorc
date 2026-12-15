@@ -130,8 +130,7 @@ export class RunSettlement {
     }
     // An agent may have set up git or made the first commit, which turns on more of the project.
     this.deps.invalidate([...this.deps.keysFor(entry.scope), `checkpoints:${thread.id}`, `threaddiff:${thread.id}`, `projectgit:${project.id}`]);
-    // Still a turn's end, so a message the person queued meanwhile goes out; there is no exchange to name the thread from.
-    this.deps.hooks.onThreadTurn(thread, quiet ? { prompt: null, reply: null } : { prompt: entry.prompt, reply });
+    this.deps.hooks.onThreadTurn(thread);
     this.deps.hooks.orclings?.turnEnded?.(thread, entry.run, reply?.trim() ? reply : entry.reply, turn.status);
     if (quiet) return;
     if (turn.status === "success") this.deps.notifyFor(entry.scope, "finished", thread.title, reply ? noticeBody(reply) : "The agent finished its turn.");

@@ -45,8 +45,7 @@ function exchange(id: string, prompt = PROMPT, by = SELF) {
   stand.append(id, [{ type: "message.completed", ts: Date.now(), messageId: crypto.randomUUID(), role: "assistant", text: "Export now follows the filters." }]);
   stand.endTurn(id);
 }
-const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, input) =>
-  thread.title === titleFromPrompt(input.prompt ?? "") ? { title: "CSV export with filters", expectedTitle: thread.title } : null;
+const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, prompt) => (thread.title === titleFromPrompt(prompt) ? { title: "CSV export with filters", expectedTitle: thread.title } : null);
 
 it("shows first-line names at creation and never gives a blank row or detail", async () => {
   const { hosted } = await app();
@@ -66,7 +65,22 @@ it("shows first-line names at creation and never gives a blank row or detail", a
   await vi.waitFor(() => expect(title(hosted, empty)).toBe("A later first message"));
 });
 
-it("names only the sender's first completed exchange and shares the result live", async () => {
+it("names a newly started cloud thread before the agent sends any events", async () => {
+  const naming = vi.fn(proposal);
+  const { hosted } = await app(SELF, { nameThread: naming });
+  const { thread } = await hosted.threads.call("threads.start", {
+    projectId: `openorc-cloud:${project}`,
+    spaceId: space,
+    prompt: PROMPT,
+    agent: "codex",
+    mode: "act",
+    permissionMode: "trusted",
+  });
+  await vi.waitFor(() => expect(title(hosted, thread.id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenCalledOnce();
+});
+
+it("names only the sender's opening prompt and shares the result live", async () => {
   const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
   const naming = vi.fn(proposal);
   const strangerNaming = vi.fn(proposal);
@@ -76,7 +90,7 @@ it("names only the sender's first completed exchange and shares the result live"
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
   await vi.waitFor(() => expect(title(teammate, id)).toBe("CSV export with filters"));
   expect(naming).toHaveBeenCalledOnce();
-  expect(naming).toHaveBeenCalledWith({ id, title: "Add CSV export", agent: "codex" }, { prompt: PROMPT, reply: "Export now follows the filters." });
+  expect(naming).toHaveBeenCalledWith({ id, title: "Add CSV export", agent: "codex" }, PROMPT);
   expect(strangerNaming).not.toHaveBeenCalled();
   exchange(id, "Now add tests");
   hosted.awoke();
@@ -99,7 +113,7 @@ it("keeps an old blank cached row readable while the server is unavailable", asy
   expect(await restarted.threads.call("threads.get", { id })).toMatchObject({ title: "New thread" });
 });
 
-it("reads an already completed first exchange across page boundaries after reconnecting", async () => {
+it("uses only the opening prompt after reconnecting to a long conversation", async () => {
   const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
   stand.append(id, [{ type: "message.completed", ts: 1, messageId: "first", role: "user", text: PROMPT }], { by: `user-${SELF}` });
   stand.append(
@@ -112,7 +126,7 @@ it("reads an already completed first exchange across page boundaries after recon
   const naming = vi.fn(proposal);
   const { hosted } = await app(SELF, { nameThread: naming });
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
-  expect(naming).toHaveBeenCalledWith(expect.anything(), { prompt: PROMPT, reply: "First result" });
+  expect(naming).toHaveBeenCalledWith(expect.anything(), PROMPT);
 });
 
 it("keeps a manual rename made while the small model is answering", async () => {

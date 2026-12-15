@@ -3,8 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { standIn, type StandIn } from "@openorc/hosted/testing";
-import { WORKSPACE_ID } from "@openorc/protocol";
-import { threads } from "@openorc/db";
 import { OpenOrc } from "../openorc.js";
 import { rpcClient } from "../rpc-test-client.js";
 
@@ -60,13 +58,13 @@ function finish() {
   stand.endTurn(id);
 }
 
-it("routes hosted first exchanges through the same text-generation service as local threads", async () => {
+it("names a working cloud thread from the opening prompt before any reply", async () => {
   const title = vi.spyOn(core.textGeneration, "title").mockResolvedValue("CSV export with filters");
   await signIn();
-  finish();
+  stand.append(id, [{ type: "message.completed", ts: Date.now(), messageId: "first", role: "user", text: PROMPT }], { by: `user-${SELF}` });
   await vi.waitFor(async () => expect(await call("threads.get", { id })).toMatchObject({ title: "CSV export with filters" }));
   expect(title).toHaveBeenCalledOnce();
-  expect(title).toHaveBeenCalledWith({ request: PROMPT, reply: "Export follows the filters." }, "codex", "claude-cli");
+  expect(title).toHaveBeenCalledWith({ request: PROMPT, reply: null }, "codex", "claude-cli");
 });
 
 it("uses one eligibility rule for explicit names and failed or unavailable generation", async () => {
@@ -77,19 +75,4 @@ it("uses one eligibility rule for explicit names and failed or unavailable gener
   await vi.waitFor(async () => expect((await call("threads.get", { id }))?.activity).toBe("idle"));
   expect(title).not.toHaveBeenCalled();
   expect(await call("threads.get", { id })).toMatchObject({ title: "Quarterly export" });
-});
-
-it("preserves a local rename while the shared naming service waits", async () => {
-  let resolve = (_title: string | null) => {};
-  const pending = new Promise<string | null>((done) => {
-    resolve = done;
-  });
-  const title = vi.spyOn(core.textGeneration, "title").mockReturnValue(pending);
-  const thread = threads.insert(core.db, { projectId: WORKSPACE_ID, title: "Add CSV export", agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
-  const naming = core.threads.onTurnCompleted(thread, { prompt: PROMPT, reply: "Done" });
-  await vi.waitFor(() => expect(title).toHaveBeenCalledOnce());
-  threads.update(core.db, thread.id, { title: "Quarterly export" });
-  resolve("CSV export with filters");
-  await naming;
-  expect(threads.get(core.db, thread.id)).toMatchObject({ title: "Quarterly export" });
 });
