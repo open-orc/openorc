@@ -546,6 +546,7 @@ html[data-transparent-sidebar="true"] .sidebar-project-head:not([data-stuck]) {
   gap: 4px;
 }
 .sidebar-project-tool {
+  position: relative;
   display: grid;
   place-items: center;
   width: 24px;
@@ -557,6 +558,11 @@ html[data-transparent-sidebar="true"] .sidebar-project-head:not([data-stuck]) {
     opacity var(--duration-quick) var(--ease-out),
     background-color var(--duration-quick) var(--ease-out),
     color var(--duration-quick) var(--ease-out);
+}
+.sidebar-project-tool::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
 }
 /* The tools show while the label is hovered or anything in it has focus, and while the actions' menu is open. */
 .sidebar-project-head:is(:hover, :focus-within, :has([data-popup-open])) .sidebar-project-tool {
