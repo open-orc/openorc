@@ -38,6 +38,11 @@ interface Regex {
 /**
  * The same program in ASCII: strings, untagged templates, regular expressions and names are escaped, and comments keep
  * the escapes as text. A tagged template's raw text is the program's to read, so it stays as written.
+ *
+ * The program's own text is the one thing that reads back differently: a function's `toString()` and a pattern's
+ * `.source` hold the escapes. A pattern still matches the same, and so does one rebuilt from its `.source` with the
+ * same flags. Rebuilt without the `u` or `v` flag it was written with, an escape such as `\u{1f600}` no longer names a
+ * character.
  */
 export function toAscii(code: string): string {
   const program = parseAst(code) as unknown as Node;

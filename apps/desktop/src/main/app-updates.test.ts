@@ -87,6 +87,27 @@ describe("desktop update policy", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("loads the updater again at the next check after a load that failed", async () => {
+    const { updater, load, updates } = fixture();
+    load.mockRejectedValueOnce(new Error("EBUSY: app-update.yml"));
+    await expect(updates.load()).rejects.toThrow("EBUSY");
+    await updates.check();
+    expect(updates.state).toEqual({ phase: "available", version: "0.2.0" });
+    expect(updater).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false });
+    await updates.check();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a check whose load failed, and checks for real once the updater loads", async () => {
+    const { updater, load, updates } = fixture();
+    load.mockRejectedValueOnce(new Error("EBUSY: app-update.yml"));
+    await updates.check();
+    expect(updates.state).toEqual({ phase: "error", message: "EBUSY: app-update.yml" });
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    await updates.check();
+    expect(updates.state).toEqual({ phase: "available", version: "0.2.0" });
+  });
+
   it("coalesces checks and downloads, retains progress, and waits for a safe explicit restart", async () => {
     const { updater, prepare, updates } = fixture();
     await Promise.all([updates.check(), updates.check()]);

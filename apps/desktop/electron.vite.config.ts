@@ -68,6 +68,8 @@ export default defineConfig(({ mode }) => {
         },
       },
       plugins: [react(), tailwindcss(), asciiChunks()],
+      // A worker is bundled apart from the page, with plugins and output settings of its own.
+      worker: { plugins: () => [asciiChunks()], rollupOptions: { output: { comments } } },
       define,
       resolve: {
         alias: { "@": resolve(import.meta.dirname, "src/renderer/src") },
