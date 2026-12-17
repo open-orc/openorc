@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { DocStore, Outbox, UndoHistory, newId, type Change } from "@openorc/canvas";
-import type { CanvasNode, CanvasOp } from "@openorc/protocol";
+import { CANVAS_FULL, CANVAS_GONE, CANVAS_LIMITS, type CanvasNode, type CanvasOp } from "@openorc/protocol";
 import { core, type CanvasChangePush } from "../rpc";
 
-export type LiveState = { phase: "loading" } | { phase: "ready"; store: DocStore } | { phase: "failed"; message: string };
+/** A canvas that is gone was deleted, here or by anyone else, so reading it again cannot work. */
+export type LiveState = { phase: "loading" } | { phase: "ready"; store: DocStore } | { phase: "failed"; message: string } | { phase: "gone" };
+
+/** What a window says when the core would not keep an edit, for a reason of its own. */
+const NOT_KEPT = "That change couldn't be saved, so the canvas shows what was kept.";
 
 /** How long a canvas no tab shows stays held, so coming back to it keeps its undo history. */
 const IDLE_MS = 10 * 60_000;
@@ -21,6 +25,10 @@ export class LiveCanvas {
   /** How many ops each edit on its way sent, to tell when the core refused some of them. */
   private readonly sent = new Map<number, number>();
   private current: LiveState = { phase: "loading" };
+  /** The project the canvas belongs to, known once it is read. */
+  private projectId: string | null = null;
+  /** Why the latest edit was not kept, until the next one is. */
+  private refusal: string | null = null;
   private readonly listeners = new Set<() => void>();
   private generation = 0;
   users = 0;
@@ -37,6 +45,8 @@ export class LiveCanvas {
 
   readonly getState = (): LiveState => this.current;
 
+  readonly getRefusal = (): string | null => this.refusal;
+
   get store(): DocStore | null {
     return this.current.phase === "ready" ? this.current.store : null;
   }
@@ -49,25 +59,59 @@ export class LiveCanvas {
     this.sent.clear();
     core.call("canvas.open", { canvasId: this.canvasId }).then(
       (document) => {
-        if (generation === this.generation) this.loaded(document.nodes);
+        if (generation !== this.generation) return;
+        this.projectId = document.canvas.projectId;
+        this.loaded(document.nodes);
       },
       (error: unknown) => {
-        if (generation === this.generation) this.set({ phase: "failed", message: error instanceof Error ? error.message : String(error) });
+        if (generation !== this.generation) return;
+        const message = error instanceof Error ? error.message : String(error);
+        this.set(message === CANVAS_GONE ? { phase: "gone" } : { phase: "failed", message });
       },
     );
   }
 
-  /** Applies ops as this window's edit and sends what took effect to the core. Null while the canvas is not drawn. */
+  /** The project's canvases changed. One deleted meanwhile says so now, rather than at the next edit. */
+  recheck(): void {
+    if (this.current.phase !== "ready" || !this.projectId) return;
+    const generation = this.generation;
+    core.call("canvas.list", { projectId: this.projectId }).then(
+      (all) => {
+        if (generation === this.generation && !all.some((canvas) => canvas.id === this.canvasId)) this.set({ phase: "gone" });
+      },
+      () => undefined,
+    );
+  }
+
+  /**
+   * Applies ops as this window's edit and sends what took effect to the core. Null while the canvas is not drawn, and
+   * for an edit that would take the canvas past its layers: that one is taken back before it shows, and says why.
+   */
   edit(ops: readonly CanvasOp[]): Change | null {
     const store = this.store;
     if (!store) return null;
     const change = store.apply(ops, "local");
-    if (!change.ops.length) return change;
-    const sent = [...change.ops];
-    const seq = this.outbox.sent(sent);
-    this.sent.set(seq, sent.length);
-    core.call("canvas.apply", { canvasId: this.canvasId, client: this.client, seq, ops: sent }).catch(() => this.load());
+    if (store.size > CANVAS_LIMITS.layers) {
+      store.apply(change.inverse, "local");
+      this.refuse(CANVAS_FULL);
+      return null;
+    }
+    this.refuse(null);
+    // The core takes so many ops in one call, so a larger edit goes as several, which it applies in the order sent.
+    for (let start = 0; start < change.ops.length; start += CANVAS_LIMITS.opsPerEdit) this.send(change.ops.slice(start, start + CANVAS_LIMITS.opsPerEdit));
     return change;
+  }
+
+  private send(ops: readonly CanvasOp[]): void {
+    const client = this.client;
+    const seq = this.outbox.sent(ops);
+    this.sent.set(seq, ops.length);
+    core.call("canvas.apply", { canvasId: this.canvasId, client, seq, ops: [...ops] }).catch(() => {
+      // A canvas read again since has given up this edit already.
+      if (client !== this.client) return;
+      this.refuse(NOT_KEPT);
+      this.load();
+    });
   }
 
   /** An edit the core applied: this window's own coming back, or anyone else's. */
@@ -97,6 +141,12 @@ export class LiveCanvas {
     this.current = state;
     this.listeners.forEach((listener) => listener());
   }
+
+  private refuse(reason: string | null): void {
+    if (reason === this.refusal) return;
+    this.refusal = reason;
+    this.listeners.forEach((listener) => listener());
+  }
 }
 
 const held = new Map<string, LiveCanvas>();
@@ -111,7 +161,8 @@ function letGoLater(live: LiveCanvas): void {
 /** The window's copy of a canvas, read from the core the first time it is asked for, or again after it failed. */
 function canvasFor(canvasId: string): LiveCanvas {
   const existing = held.get(canvasId);
-  if (existing?.getState().phase === "failed") existing.load();
+  const phase = existing?.getState().phase;
+  if (phase === "failed" || phase === "gone") existing?.load();
   if (existing) return existing;
   const live = new LiveCanvas(canvasId);
   held.set(canvasId, live);
@@ -123,6 +174,7 @@ core.onCanvasChange((push) => held.get(push.canvasId)?.receive(push));
 // A core that started again may have missed edits, and has forgotten the ones on their way.
 core.onPush((push) => {
   if (push.type === "session" && push.resumed) for (const live of held.values()) live.load();
+  if (push.type === "invalidate" && push.keys.includes("canvases")) for (const live of held.values()) live.recheck();
 });
 
 /** A canvas this view draws, held while it is mounted, and its state. */

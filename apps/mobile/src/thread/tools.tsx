@@ -160,7 +160,7 @@ export const ActivityRow = memo(function ActivityRow({ block, runId }: { block: 
   return <Activity block={block} />;
 });
 
-/** An activity on a line of its own, in a step's quiet words: red when it failed, opening to what it said. */
+/** An activity on a line of its own, in a step's quiet words: red when it failed, how it was cut short at its end, opening to what it said. */
 function Activity({ block }: { block: Extract<Block, { kind: "activity" }> }) {
   const fold = useFold(`activity:${block.id}`, false);
   const live = block.status === "running";
@@ -184,6 +184,7 @@ function Activity({ block }: { block: Extract<Block, { kind: "activity" }> }) {
         className="min-h-control-row flex-row items-center gap-2 active:opacity-60"
       >
         <Text className={cn("flex-shrink text-sm text-ink-4", words.failed && "text-bad")}>{words.text}</Text>
+        {words.end ? <Text className="text-xs text-ink-4">{words.end}</Text> : null}
         {live ? <WorkingMark size={14} /> : null}
         {expandable ? <RowChevron open={fold.shown} /> : null}
       </TranscriptPressable>

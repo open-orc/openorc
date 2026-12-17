@@ -1,12 +1,15 @@
 import {
   actLines,
+  activityIdOf,
   lineCall,
   lineEnd,
   lineMark,
+  lineOpens,
   lineState,
   lineWords,
   workObjects,
   type ActLine,
+  type ImageObject,
   type LineMark,
   type LineResult,
   type LineWords,
@@ -22,6 +25,7 @@ import type { IconProps } from "../ui/icon";
 import { WorkingMark } from "../ui/StateMark";
 import { Text } from "../ui/Text";
 import { FoldBody, RowChevron, useFold, type Fold } from "./fold";
+import { ImageTile } from "./images";
 import { openLine } from "./open-sheet";
 import { PlainToolRow, toolIcons, type ToolBlock } from "./tools";
 import { TranscriptPressable } from "./TranscriptPressable";
@@ -75,13 +79,16 @@ export function End({ result }: { result: LineResult }) {
   );
 }
 
+/** The pictures a line viewed. They have no call for the sheet to read, so they open under their line. */
+const viewed = ({ object }: ActLine) => (object.kind === "image" && lineOpens(object) ? object : null);
+
 /**
  * One thing a step did, on its own line: its mark, what was done and to what, and how it came out. Tapping it opens
  * the thing in the sheet, drawn as what it is. A line that folds several, such as searches done back to back, opens
- * to a line each in place. `outlined` sets the line as a row of a finished step's outline, which groups its rows, so
- * they take no mark and end on the chevron; `divided` draws the hairline over a row that follows another. `said` reads
- * a finished step's one line as the quiet sentence a step of more lines shows. Outside the outline the chevron follows
- * the words, as a sentence's does.
+ * to a line each in place, and one that viewed pictures to those pictures. `outlined` sets the line as a row of a
+ * finished step's outline, which groups its rows, so they take no mark and end on the chevron; `divided` draws the
+ * hairline over a row that follows another. `said` reads a finished step's one line as the quiet sentence a step of
+ * more lines shows. Outside the outline the chevron follows the words, as a sentence's does.
  */
 export const LineRow = memo(function LineRow({
   line,
@@ -97,8 +104,8 @@ export const LineRow = memo(function LineRow({
   said?: boolean;
 }) {
   const words = lineWords(line);
-  const folds = line.group.length > 0;
-  const opens = folds || lineCall(line.object) !== undefined;
+  const inPlace = line.group.length > 0 || viewed(line) !== null;
+  const opens = inPlace || lineCall(line.object) !== undefined;
   const fold = useFold(`line:${line.object.id}`, false);
   return (
     // Rows split by the screen's thinnest line, as the app's other rows are.
@@ -106,9 +113,9 @@ export const LineRow = memo(function LineRow({
       <TranscriptPressable
         accessibilityRole="button"
         accessibilityLabel={[words.verb, words.name].filter(Boolean).join(" ")}
-        accessibilityState={folds ? { expanded: fold.shown } : undefined}
+        accessibilityState={inPlace ? { expanded: fold.shown } : undefined}
         disabled={!opens}
-        onPress={() => (folds ? fold.toggle() : openLine(line, runId))}
+        onPress={() => (inPlace ? fold.toggle() : openLine(line, runId))}
         hitSlop={said ? 4 : undefined}
         className={cn(
           "flex-row items-center gap-2.5",
@@ -117,9 +124,9 @@ export const LineRow = memo(function LineRow({
           !outlined && !said && "-mx-2 min-h-touch rounded-xl px-2 active:bg-surface-2",
         )}
       >
-        <Face line={line} words={words} outlined={outlined} said={said} chevron={opens ? <RowChevron open={folds ? fold.shown : undefined} /> : null} />
+        <Face line={line} words={words} outlined={outlined} said={said} chevron={opens ? <RowChevron open={inPlace ? fold.shown : undefined} /> : null} />
       </TranscriptPressable>
-      {folds ? <Group lines={line.group} fold={fold} runId={runId} outlined={outlined} said={said} /> : null}
+      <Under line={line} fold={fold} runId={runId} outlined={outlined} said={said} />
     </View>
   );
 });
@@ -170,6 +177,13 @@ function Face({ line, words, outlined, said, chevron }: { line: ActLine; words: 
   );
 }
 
+/** What a line opens to under itself: the lines folded into it, or the pictures it viewed. */
+function Under({ line, ...at }: { line: ActLine; fold: Fold; runId: string; outlined: boolean; said: boolean }) {
+  const pictures = viewed(line);
+  if (line.group.length) return <Group lines={line.group} {...at} />;
+  return pictures ? <Pictures image={pictures} {...at} /> : null;
+}
+
 /** What a line that folds several opens to: a line each, in place under it. */
 function Group({ lines, fold, runId, outlined, said }: { lines: ActLine[]; fold: Fold; runId: string; outlined: boolean; said: boolean }) {
   if (!fold.open) return null;
@@ -178,6 +192,23 @@ function Group({ lines, fold, runId, outlined, said }: { lines: ActLine[]; fold:
       {lines.map((each) => (
         <LineRow key={each.object.id} line={each} runId={runId} />
       ))}
+    </FoldBody>
+  );
+}
+
+/**
+ * The pictures a line looked at, under it: one at the column's width, several as thumbnails side by side; each opens
+ * whole. A picture's file stays on the Mac and comes by the activity that recorded the look.
+ */
+function Pictures({ image, fold, runId, outlined, said }: { image: ImageObject; fold: Fold; runId: string; outlined: boolean; said: boolean }) {
+  if (!fold.open) return null;
+  const rows = image.rows.filter((row) => row.path);
+  return (
+    <FoldBody fold={fold} className={cn("pb-2", rows.length > 1 && "flex-row flex-wrap gap-2", outlined ? "px-4" : !said && "pl-6.5")}>
+      {rows.map((row) => {
+        const [block] = row.blocks;
+        return block ? <ImageTile key={row.key} asset={{ kind: "activity", runId: block.runId ?? runId, activityId: activityIdOf(block.id) }} label={row.label} compact={rows.length > 1} /> : null;
+      })}
     </FoldBody>
   );
 }

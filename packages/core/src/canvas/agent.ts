@@ -58,7 +58,7 @@ export class CanvasAgent {
   }
 
   private read(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    const canvas = this.canvas(caller, input, false);
+    const canvas = this.canvas(caller, input);
     const store = this.deps.service.store(canvas.id);
     if (input.id) return { text: layerText(store, this.layer(store, input.id)) };
     const roots = store.children(canvas.id);
@@ -71,25 +71,28 @@ export class CanvasAgent {
   }
 
   private write(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    if (!input.html?.trim()) throw new Error("write needs html.");
-    const canvas = this.canvas(caller, input, true);
-    const store = this.deps.service.store(canvas.id);
-    const parentId = input.parentId ? this.layer(store, input.parentId).id : canvas.id;
-    const read = fromHtml(input.html, parentId, { after: topIndex(store, parentId) });
-    const nodes = parentId === canvas.id ? placeRoots(store, read.nodes, read.roots, input) : read.nodes;
-    const change = this.deps.service.apply(
-      canvas.id,
-      nodes.map((node) => ({ op: "put", node })),
-      { threadId: caller.threadId },
-    );
-    this.show(caller, canvas);
-    const added = read.roots.filter((id) => change.touched.has(id));
-    const lines = [`Added to "${canvas.name}":`, ...added.map((id) => describe(store, id)), idsInside(store, added), ...read.warnings.map((warning) => `Note: ${warning}`)];
-    return { text: lines.filter(Boolean).join("\n") };
+    const html = input.html?.trim();
+    if (!html) throw new Error("write needs html.");
+    return this.draw(caller, input, (canvas) => {
+      const store = this.deps.service.store(canvas.id);
+      const parentId = input.parentId ? this.layer(store, input.parentId).id : canvas.id;
+      const read = fromHtml(html, parentId, { after: topIndex(store, parentId) });
+      if (!read.roots.length) throw new Error("That html holds nothing a canvas keeps. Elements such as script and style are left out: write the elements to draw, with inline styles.");
+      const nodes = parentId === canvas.id ? placeRoots(store, read.nodes, read.roots, input) : read.nodes;
+      const change = this.deps.service.apply(
+        canvas.id,
+        nodes.map((node) => ({ op: "put", node })),
+        { threadId: caller.threadId },
+      );
+      this.show(caller, canvas);
+      const added = read.roots.filter((id) => change.touched.has(id));
+      const lines = [`Added to "${canvas.name}":`, ...added.map((id) => describe(store, id)), idsInside(store, added), ...read.warnings.map((warning) => `Note: ${warning}`)];
+      return { text: lines.filter(Boolean).join("\n") };
+    });
   }
 
   private update(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    const canvas = this.canvas(caller, input, false);
+    const canvas = this.canvas(caller, input);
     const store = this.deps.service.store(canvas.id);
     const layer = this.layer(store, input.id ?? "");
     const ops = input.html?.trim() ? replaced(store, layer, input.html) : [{ op: "patch" as const, id: layer.id, patch: patchFrom(input, layer) }];
@@ -99,7 +102,7 @@ export class CanvasAgent {
   }
 
   private remove(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    const canvas = this.canvas(caller, input, false);
+    const canvas = this.canvas(caller, input);
     const store = this.deps.service.store(canvas.id);
     const ids = [...(input.ids ?? []), ...(input.id ? [input.id] : [])].filter((id) => store.has(id));
     if (!ids.length) throw new Error("delete needs ids of layers on the canvas.");
@@ -114,29 +117,31 @@ export class CanvasAgent {
   }
 
   private diagram(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    if (!input.boxes?.length) throw new Error("diagram needs boxes.");
-    const canvas = this.canvas(caller, input, true);
-    const store = this.deps.service.store(canvas.id);
-    const spot = freeSpot(store.all(), canvas.id);
-    const diagram = diagramOps({
-      canvasId: canvas.id,
-      boxes: input.boxes,
-      links: input.links ?? [],
-      direction: input.direction ?? "down",
-      origin: { x: input.x ?? spot.x, y: input.y ?? spot.y },
-      after: topIndex(store, canvas.id),
+    const boxes = input.boxes;
+    if (!boxes?.length) throw new Error("diagram needs boxes.");
+    return this.draw(caller, input, (canvas) => {
+      const store = this.deps.service.store(canvas.id);
+      const spot = freeSpot(store.all(), canvas.id);
+      const diagram = diagramOps({
+        canvasId: canvas.id,
+        boxes,
+        links: input.links ?? [],
+        direction: input.direction ?? "down",
+        origin: { x: input.x ?? spot.x, y: input.y ?? spot.y },
+        after: topIndex(store, canvas.id),
+      });
+      this.deps.service.apply(canvas.id, diagram.ops, { threadId: caller.threadId });
+      this.show(caller, canvas);
+      const { x, y, width, height } = diagram.bounds;
+      const ids = Object.entries(diagram.ids).map(([key, id]) => `- ${key}: ${id}`);
+      return {
+        text: [`Drew the diagram on "${canvas.name}" at (${x}, ${y}), ${width} by ${height}. Layer ids by box key:`, ...ids, ...diagram.warnings.map((warning) => `Note: ${warning}`)].join("\n"),
+      };
     });
-    this.deps.service.apply(canvas.id, diagram.ops, { threadId: caller.threadId });
-    this.show(caller, canvas);
-    const { x, y, width, height } = diagram.bounds;
-    const boxes = Object.entries(diagram.ids).map(([key, id]) => `- ${key}: ${id}`);
-    return {
-      text: [`Drew the diagram on "${canvas.name}" at (${x}, ${y}), ${width} by ${height}. Layer ids by box key:`, ...boxes, ...diagram.warnings.map((warning) => `Note: ${warning}`)].join("\n"),
-    };
   }
 
   private connect(caller: CanvasCaller, input: CanvasToolInput): CanvasToolResult {
-    const canvas = this.canvas(caller, input, false);
+    const canvas = this.canvas(caller, input);
     const store = this.deps.service.store(canvas.id);
     const from = this.layer(store, input.from ?? "");
     const to = this.layer(store, input.to ?? "");
@@ -158,7 +163,7 @@ export class CanvasAgent {
   }
 
   private async picture(caller: CanvasCaller, input: CanvasToolInput): Promise<CanvasToolResult> {
-    const canvas = this.canvas(caller, input, false);
+    const canvas = this.canvas(caller, input);
     const store = this.deps.service.store(canvas.id);
     const focus = input.id ? this.layer(store, input.id).id : null;
     if (!store.size) return { text: `"${canvas.name}" is empty.` };
@@ -166,8 +171,8 @@ export class CanvasAgent {
     return { text: focus ? `${describe(store, focus)}` : `"${canvas.name}" as it looks now.`, image };
   }
 
-  /** The canvas a call names, which must be its project's. Without one, the project's only canvas, or a new one where drawing needs it. */
-  private canvas(caller: CanvasCaller, input: CanvasToolInput, drawing: boolean): CanvasSummary {
+  /** The canvas a call names, which must be its project's. Without one, the project's only canvas. */
+  private canvas(caller: CanvasCaller, input: CanvasToolInput): CanvasSummary {
     if (input.canvasId) {
       const canvas = this.deps.service.get(input.canvasId);
       if (canvas.projectId !== caller.projectId) throw new Error("That canvas belongs to another project.");
@@ -175,9 +180,22 @@ export class CanvasAgent {
     }
     const all = this.deps.service.list(caller.projectId);
     if (all.length === 1) return all[0]!;
-    if (!all.length && drawing) return this.deps.service.create(caller.projectId, input.name);
     if (!all.length) throw new Error("This project has no canvases yet.");
     throw new Error(`Name the canvas with canvasId. This project has ${all.length}: ${all.map((canvas) => `"${canvas.name}" (${canvas.id})`).join(", ")}.`);
+  }
+
+  /**
+   * Draws on the canvas a call names, or on a new one where the project has none. A new canvas is kept only when the
+   * drawing works, so a call that fails leaves the project as it found it.
+   */
+  private draw(caller: CanvasCaller, input: CanvasToolInput, drawing: (canvas: CanvasSummary) => CanvasToolResult): CanvasToolResult {
+    const made = !input.canvasId && !this.deps.service.list(caller.projectId).length ? this.deps.service.create(caller.projectId, input.name) : null;
+    try {
+      return drawing(made ?? this.canvas(caller, input));
+    } catch (error) {
+      if (made) this.deps.service.delete(made.id);
+      throw error;
+    }
   }
 
   private layer(store: DocStore, id: string): CanvasNode {

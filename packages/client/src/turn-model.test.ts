@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { turnStatusWords } from "./turn-model.js";
+import { turnStatus, turnStatusWords } from "./turn-model.js";
 import { workDuration } from "./work-transcript.js";
 
 it("leads with where a turn stands, then how long it took", () => {
@@ -10,6 +10,11 @@ it("leads with where a turn stands, then how long it took", () => {
   expect(turnStatusWords({ kind: "done" })).toBe("");
   expect(turnStatusWords({ kind: "failed", elapsed: 12_000 })).toBe("Stopped on an error");
   expect(turnStatusWords({ kind: "stopped" })).toBe("Stopped");
+});
+
+it("says a turn that stopped at a usage limit or parked on a question worked, not that it is done", () => {
+  const words = (outcome: string) => turnStatusWords(turnStatus({ live: false, writing: false, outcome, startedAt: 0, durationMs: 41_000 }, 0));
+  expect(["success", "limited", "parked", "cancelled"].map(words)).toEqual(["Done in 41s", "Worked for 41s", "Worked for 41s", "Stopped after 41s"]);
 });
 
 it("says how long work took in its two largest units, leaving off an empty second one", () => {

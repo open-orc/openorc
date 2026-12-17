@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { canvases, projects, type Db } from "@openorc/db";
 import { cleanOps, DocStore, type Change } from "@openorc/canvas";
-import { CANVAS_LIMITS, type CanvasDocument, type CanvasNode, type CanvasOp, type CanvasSummary } from "@openorc/protocol";
+import { CANVAS_FULL, CANVAS_GONE, CANVAS_LIMITS, type CanvasDocument, type CanvasNode, type CanvasOp, type CanvasSummary } from "@openorc/protocol";
 import type { Transport } from "../transport.js";
 
 /** Edits within this long of each other are saved together. */
@@ -33,7 +33,7 @@ export class CanvasService {
 
   get(canvasId: string): CanvasSummary {
     const canvas = canvases.get(this.deps.db, canvasId);
-    if (!canvas) throw new Error("This canvas no longer exists.");
+    if (!canvas) throw new Error(CANVAS_GONE);
     return canvas;
   }
 
@@ -80,7 +80,7 @@ export class CanvasService {
     const change = open.store.apply(placeable(open.store, cleanOps(ops)));
     if (open.store.size > CANVAS_LIMITS.layers) {
       open.store.apply(change.inverse);
-      throw new Error(`A canvas holds at most ${CANVAS_LIMITS.layers.toLocaleString("en-US")} layers.`);
+      throw new Error(CANVAS_FULL);
     }
     for (const id of change.touched) open.unsaved.set(id, open.store.get(id) ?? null);
     if (change.ops.length) this.saveSoon(canvasId, open);

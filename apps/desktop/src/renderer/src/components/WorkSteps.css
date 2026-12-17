@@ -487,6 +487,23 @@ button.work-chip:focus-visible {
 .work-notice-detail {
   min-width: 0;
 }
+/* How a notice was cut short, a step quieter than its words. */
+.work-notice-end {
+  flex: none;
+  font-size: var(--text-xs);
+}
+/* What a notice with no words of its own carries, as it arrived. */
+.work-notice-raw {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-18);
+  color: var(--ink-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* A step's lines; a running step's earliest fold into a sentence above them. */
 .work-opened {

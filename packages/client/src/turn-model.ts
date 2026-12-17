@@ -5,10 +5,16 @@ import { receiptItems, type TurnSize } from "./work-receipt.js";
 import { isSignal, workEntries } from "./work-steps.js";
 import { workDuration, workParts, workTiming } from "./work-transcript.js";
 
-/** Where a turn stands, as its end says it: working with its clock, writing the reply, or done, failed or stopped. */
-export type TurnStatus = { kind: "working" | "writing" | "done" | "failed" | "stopped" | "no_updates"; elapsed?: number | undefined };
+/**
+ * Where a turn stands, as its end says it: working with its clock, writing the reply, or done, failed or stopped.
+ * `paused`: it ended short of done without failing, at a usage limit or on an ask whose answer starts the next turn.
+ */
+export type TurnStatus = { kind: "working" | "writing" | "done" | "paused" | "failed" | "stopped" | "no_updates"; elapsed?: number | undefined };
 
-/** A status's words and the time they read, apart, so the time can sit quieter: "Working" and "12s", "Done in" and "1m 12s". */
+/**
+ * A status's words and the time they read, apart, so the time can sit quieter: "Working" and "12s", "Done in" and
+ * "1m 12s". A paused turn says only that it worked, since it did not finish.
+ */
 export function turnStatusParts({ kind, elapsed }: TurnStatus): { words: string; time: string | null } {
   const time = elapsed === undefined ? null : workDuration(elapsed);
   if (kind === "working") return { words: "Working", time };
@@ -16,6 +22,7 @@ export function turnStatusParts({ kind, elapsed }: TurnStatus): { words: string;
   if (kind === "failed") return { words: "Stopped on an error", time: null };
   if (kind === "stopped") return time ? { words: "Stopped after", time } : { words: "Stopped", time: null };
   if (kind === "no_updates") return { words: "No updates", time: null };
+  if (kind === "paused") return time ? { words: "Worked for", time } : { words: "", time: null };
   return time ? { words: "Done in", time } : { words: "", time: null };
 }
 
@@ -34,6 +41,7 @@ const STATUS_MARKS: Record<TurnStatus["kind"], ThreadMarkKind | null> = {
   working: null,
   writing: "replying",
   done: "done",
+  paused: "done",
   failed: "failed",
   stopped: "done",
   no_updates: "done",
@@ -83,6 +91,7 @@ function statusKind(live: boolean, writing: boolean, outcome: string | undefined
   if (outcome === "error") return "failed";
   if (outcome === "cancelled") return "stopped";
   if (outcome === "no_updates") return "no_updates";
+  if (outcome === "limited" || outcome === "parked") return "paused";
   return "done";
 }
 

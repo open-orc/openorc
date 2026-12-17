@@ -368,6 +368,16 @@ button.work-act-head:hover .work-act-name,
 .work-diff > .more-lines {
   margin: 0 0 6px 4px;
 }
+/* What an opened diff left undrawn, as a link to the file, in the words' quiet face. */
+.work-diff-rest {
+  margin: 0 0 6px 12px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-22);
+  color: var(--ink-4);
+}
+.work-diff-rest > a:hover {
+  color: var(--ink-2);
+}
 .work-diff:has(> [data-signed]) > .more-lines svg {
   margin-inline: 0.5ch;
 }
