@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, t
 import { Pressable, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { client, useLinkState, useRpc } from "../client";
-import { useThreadClaudeAccount } from "../composer/claude-account";
+import { useConversationClaudeAccounts, useThreadClaudeAccount } from "../composer/claude-account";
 import { useThreadCloudAccount } from "../composer/cloud-account";
 import { Composer } from "../composer/Composer";
 import { outbox, OutboxKey, forgetUnownedPhoneDraft, currentPhoneScope, starts, usePhoneConversationKey } from "../composer/outbox";
@@ -297,6 +297,7 @@ export function ThreadScreen() {
 function ThreadContents({ id, opened, canCompose }: { id: string; opened: ReturnType<typeof useOpenThread>; canCompose: boolean }) {
   const { threadQuery, thread, starting, runsQuery, runs, activeRun } = opened;
   const { settings, cloud } = useThreadSettings(id, thread, activeRun);
+  const claudeAccounts = useConversationClaudeAccounts(settings.choice?.agent === "claude" && !cloud);
   const contexts = useThreadContexts(id, thread, runs, cloud);
   const { together, noteReply, files } = contexts;
   useMarkSeen(thread);
@@ -349,12 +350,13 @@ function ThreadContents({ id, opened, canCompose }: { id: string; opened: Return
               thread={thread}
               queued={thread.queued}
               settings={settings}
+              claudeAccounts={claudeAccounts}
               request={submitRequest({ id, runs, activeRun, settings, activity: { working, live }, together })}
               live={live && activeRun ? { runId: activeRun.id } : null}
               working={working}
               generatingImage={generatingImage}
               canSteer={canSteer}
-              disabledReason={startSendBlock(starting) ?? sendBlocked(linkState, settings, runsQuery, thread, ownCloud) ?? threadWriteBlock(thread)}
+              disabledReason={startSendBlock(starting) ?? sendBlocked(linkState, settings, runsQuery, thread, ownCloud, claudeAccounts) ?? threadWriteBlock(thread)}
               onLayout={room.onComposerLayout}
               onSent={room.follow}
               to={chat?.name}

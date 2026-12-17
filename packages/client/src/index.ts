@@ -9,7 +9,16 @@ export { composerActivity, composerPlaceholder, composerSendBlock, queueHint } f
 export type { ClientPush, CoreConnection, Notice } from "./connection.js";
 export { conversationCost, formatCost } from "./conversation-cost.js";
 export { failureParts } from "./failure-parts.js";
-export { conversationActivity, conversationCanSteer, conversationPlaceholder, heardTranscript, conversationSendDisabledReason, conversationSteerReason } from "./conversation-presentation.js";
+export {
+  conversationAccountRemoved,
+  conversationActivity,
+  conversationCanSteer,
+  conversationPlaceholder,
+  heardTranscript,
+  conversationSendDisabledReason,
+  conversationSteerReason,
+  type ConversationClaudeAccounts,
+} from "./conversation-presentation.js";
 export type { SavedThreadSettings } from "./conversation-settings.js";
 export { threadDefault, threadModelChoice } from "./conversation-settings.js";
 export {

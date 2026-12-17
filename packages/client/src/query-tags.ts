@@ -294,6 +294,7 @@ const fixedInvalidations: Partial<Record<RpcMethod, readonly string[]>> = {
   "claude.accounts.update": ["claude-accounts", "system", "models", "provider-usage"],
   "claude.accounts.login": ["claude-accounts"],
   "claude.accounts.cancelLogin": ["claude-accounts"],
+  "claude.accounts.remove": ["claude-accounts", "system", "models", "provider-usage", "threads", "projects", "orclings", "schedules"],
   "connectors.list": ["connectors"],
   "connectors.save": ["connectors"],
   "connectors.remove": ["connectors"],
