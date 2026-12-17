@@ -1,4 +1,3 @@
-import { COMPACTING_CONTEXT } from "@openorc/protocol";
 import { commandWords, outputLines } from "./command-words.js";
 import { hitTerms } from "./search-results.js";
 import { looksUpTools, toolCallPresentation, type ToolIconName } from "./tool-presentation.js";
@@ -29,8 +28,9 @@ export interface ActLine {
 /** The call a thing's line and screen read: its last one. */
 export const lineCall = (object: WorkObject) => object.blocks.findLast((block): block is ToolBlock => block.kind === "tool");
 
-/** A finished step's lines said as one sentence: "Edited 2 files, ran the tests, read 4 files". */
+/** A step's finished lines said as one sentence: "Edited 2 files, ran the tests, read 4 files". */
 export interface StepSentence {
+  /** What it did, then how many of its things the turn's end stopped: "Read index.ts, 2 stopped". */
   text: string;
   /** "2 tests failed", or "1 failed": its calls that failed and were not run again to success, as news of their own. */
   failed: string | null;
@@ -89,10 +89,16 @@ const tallied = (n: number, one: string, many: (n: number) => string): string[] 
 /** The rows of what was read or viewed without failing, each once. */
 const rowsOnce = (things: (ReadObject | ImageObject)[]) => [...new Map(things.flatMap((thing) => (thing.state === "failed" ? [] : thing.rows.map((row) => [row.key, row] as const)))).values()];
 
-/** The files a step changed, each once: the one by its name, more by their count. */
+/** The files a step changed, each once: the one by its name, more by their count. A file is written when any of its edits made it. */
 function editsSaid(all: EditObject[]): string[] {
-  const edits = [...new Map(all.flatMap((edit) => (edit.state === "failed" ? [] : [[edit.chip.path ?? edit.id, edit] as const]))).values()];
-  if (edits.length === 1) return [`${edits[0]!.created ? "Wrote" : "Edited"} ${edits[0]!.chip.path ? edits[0]!.chip.label : "a file"}`];
+  const files = new Map<string, { label: string; created: boolean }>();
+  for (const edit of all) {
+    if (edit.state === "failed") continue;
+    const key = edit.chip.path ?? edit.id;
+    files.set(key, { label: edit.chip.path ? edit.chip.label : "a file", created: edit.created || (files.get(key)?.created ?? false) });
+  }
+  const edits = [...files.values()];
+  if (edits.length === 1) return [`${edits[0]!.created ? "Wrote" : "Edited"} ${edits[0]!.label}`];
   return edits.length ? [`${edits.every((edit) => edit.created) ? "Wrote" : "Edited"} ${edits.length} files`] : [];
 }
 
@@ -132,11 +138,14 @@ function picturesSaid(images: ImageObject[]): string[] {
 }
 
 /**
- * A finished step said in one sentence, what changed first and the looking around last: "Wrote fragment.html, ran
- * 3 commands, took 4 screenshots, read 9 files". Null when it did nothing a sentence can count.
+ * What a step did, said in one sentence, what changed first and the looking around last: "Wrote fragment.html, ran
+ * 3 commands, took 4 screenshots, read 9 files". It counts only what came to an end of its own: a thing still running
+ * is left out, and the things the turn's end stopped are counted apart, as "2 stopped". Null when there is nothing
+ * to say.
  */
 export function stepSentence(objects: WorkObject[]): StepSentence | null {
-  const of = <K extends WorkObject["kind"]>(kind: K) => objects.filter((object): object is Extract<WorkObject, { kind: K }> => object.kind === kind);
+  const ended = objects.filter((object) => object.state === "done" || object.state === "failed");
+  const of = <K extends WorkObject["kind"]>(kind: K) => ended.filter((object): object is Extract<WorkObject, { kind: K }> => object.kind === kind);
   const parts = [
     ...editsSaid(of("edit")),
     ...gitSaid(of("git")),
@@ -148,6 +157,7 @@ export function stepSentence(objects: WorkObject[]): StepSentence | null {
     ...tallied(of("search").length, "searched once", (n) => `searched ${often(n)}`),
     ...tallied(of("web").length, "searched the web", (n) => `searched the web ${often(n)}`),
     ...tallied(of("fetch").length, "read a page", (n) => `read ${n} pages`),
+    ...tallied(objects.filter((object) => object.state === "stopped").length, "1 stopped", (n) => `${n} stopped`),
   ];
   if (!parts.length) return null;
   const text = parts.join(", ");
@@ -505,9 +515,19 @@ function inTense(lead: string, running: boolean): string {
  */
 const JOINED = /(\s+(?:and|then)\s+|,\s+(?:and\s+|then\s+)?)(\S+)(?=\s+(?:the|a|an|all|its|their|each|every|existing|any|new|for|to|with|in|on|at|from|into|up|out|over|through)\b)/gi;
 
-/** Words after a known leading verb, with any verb joined on in the same tense, so "and list existing steps" reads "and listed existing steps". */
+/** A verb joined straight onto the leading one, before anything either acts on: "and delete" in "Rename and delete files". */
+const CHAINED = /^((?:and|then)\s+)(\S+)/i;
+
+/** A bare word after a comma: what stands before the last item of a list of single words, as in "size, format, lint and typecheck". */
+const LISTED = /,\s+\S+$/;
+
+/**
+ * Words after a known leading verb, with any verb joined on in the same tense, so "and list existing steps" reads
+ * "and listed existing steps". The word that closes a list of single words is one more of its things, and stays.
+ */
 function joinedInTense(words: string, running: boolean): string {
-  return words.replace(JOINED, (_, join: string, verb: string) => `${join}${inTense(verb, running)}`);
+  const chained = words.replace(CHAINED, (_, join: string, verb: string) => `${join}${inTense(verb, running)}`);
+  return chained.replace(JOINED, (joined: string, join: string, verb: string, at: number) => (LISTED.test(chained.slice(0, at)) ? joined : `${join}${inTense(verb, running)}`));
 }
 
 /** A line's words: the quiet verb and the thing in ink. `code`: a command shown as written. */
@@ -590,13 +610,17 @@ function runningFor(object: WorkObject): string | null {
  */
 export type LineResult = { kind: "running"; since: string | null } | { kind: "edit"; created: boolean; added: number; removed: number } | { kind: "words"; text: string; bad: boolean } | null;
 
-const SAYS_HOW_IT_FAILED = new Set<WorkObject["kind"]>(["tests", "git", "search", "web"]);
+const SAYS_HOW_IT_FAILED = new Set<WorkObject["kind"]>(["tests", "git"]);
 
 function objectResult(object: WorkObject): LineResult {
   if (object.state === "running") return { kind: "running", since: runningFor(object) };
-  // The line already names what failed. A test run's end says how many, a branch's what was refused, and a search
-  // keeps what it found.
+  // The line already names what failed. A test run's end says how many, and a branch's what was refused.
   if (object.state === "failed" && !SAYS_HOW_IT_FAILED.has(object.kind)) return { kind: "words", text: "Failed", bad: true };
+  // What the turn's end stopped says so, whatever it had come to by then; failures it printed first stay news.
+  if (object.state === "stopped") {
+    const outcome = objectOutcome(object);
+    return outcome?.failed ? { kind: "words", text: outcome.text, bad: true } : { kind: "words", text: "Stopped", bad: false };
+  }
   if (object.kind === "edit") return { kind: "edit", created: object.created, added: object.chip.added ?? 0, removed: object.chip.removed ?? 0 };
   if (object.kind === "read" || object.kind === "search" || object.kind === "web") {
     const words = found(object);
@@ -619,6 +643,9 @@ export function lineEnd(line: ActLine): { times: string | null; result: LineResu
   const repeated = times > 1 && object.kind !== "edit" ? `${times} times` : null;
   if (!group.length) return { times: repeated, result: objectResult(object) };
   if (lineState(line) === "running") return { times: repeated, result: { kind: "running", since: null } };
+  // A failure among them is said on the line that folds them, so it is found without opening each.
+  const failed = group.filter((member) => member.object.state === "failed").length;
+  if (failed) return { times: repeated, result: { kind: "words", text: failed === group.length ? `${failed} failed` : `${failed} of ${group.length} failed`, bad: true } };
   return { times: repeated, result: { kind: "words", text: `${group.length} ${object.kind === "search" ? "searches" : "times"}`, bad: false } };
 }
 
@@ -705,17 +732,28 @@ export function stepLines(phase: WorkPhase, objects: WorkObject[]): ActLine[] {
   return actLines(objects.filter((object) => !object.blocks.every((block) => phase.extras.includes(block) && standsAlone(block))));
 }
 
+/** A running step's lines once the earlier ones rolled up: those behind the sentence of what they did, and those kept in view. */
+export interface RolledLines {
+  lines: ActLine[];
+  kept: ActLine[];
+  sentence: StepSentence;
+}
+
 /**
- * A running step's earlier lines, folded behind one sentence of what they did so the newest `kept` stay in view.
- * `objects` are the step's things in the order they happened, which the sentence counts from: a line can stand for
- * several. Null while the step has too few lines to fold.
+ * A running step's earlier lines, folded behind one sentence of what they did so the newest `kept` stay in view. A
+ * line still running stays in view too, since the sentence says what is over, and so does one of `held`, the ids of
+ * lines the reader has open or is on. `objects` are the step's things in the order they happened, which the sentence
+ * counts from: a line can stand for several. Null while the step has too few lines to fold.
  */
-export function rolledLines(lines: ActLine[], objects: WorkObject[], kept: number): { lines: ActLine[]; sentence: StepSentence } | null {
-  if (lines.length <= kept + 1) return null;
-  // A line keeps the id of the first thing it stands for.
-  const at = objects.findIndex((object) => object.id === lines[lines.length - kept]!.object.id);
-  const sentence = at > 0 ? stepSentence(objects.slice(0, at)) : null;
-  return sentence ? { lines: lines.slice(0, lines.length - kept), sentence } : null;
+export function rolledLines(lines: ActLine[], objects: WorkObject[], kept: number, held: ReadonlySet<string> = new Set()): RolledLines | null {
+  const earlier = lines.slice(0, Math.max(0, lines.length - kept));
+  const rolled = earlier.filter((line) => lineState(line) !== "running" && !held.has(line.object.id));
+  if (rolled.length < 2) return null;
+  // A line keeps the id of the first thing it stands for, so its things run from there to the next line's first.
+  const starts = lines.map((line) => objects.findIndex((object) => object.id === line.object.id));
+  if (starts.includes(-1)) return null;
+  const sentence = stepSentence(rolled.flatMap((line) => objects.slice(starts[lines.indexOf(line)], starts[lines.indexOf(line) + 1])));
+  return sentence ? { lines: rolled, kept: lines.filter((line) => !rolled.includes(line)), sentence } : null;
 }
 
 /**
@@ -725,24 +763,6 @@ export function rolledLines(lines: ActLine[], objects: WorkObject[], kept: numbe
 export function stepRows(phase: WorkPhase, objects: WorkObject[]): { rows: Block[]; alone: Block[] } {
   const quiet = phase.sections.flatMap((group) => (group.chips.length ? [] : group.blocks.filter((block) => block.kind === "activity" && !isRoutine(block))));
   return { rows: objects.length ? quiet : phase.sections.flatMap((group) => group.blocks), alone: phase.extras.filter(standsAlone) };
-}
-
-/** A notice in the work, in a step's words; a failed one is a line in red that says what failed. */
-export interface NoticeWords {
-  text: string;
-  failed: boolean;
-}
-
-/**
- * An activity on a line of its own, said as a step's sentence is: "Compacted context", "The sessionStart hook
- * failed". One with a way back, such as "Rate limit reached", already names its problem.
- */
-export function noticeWords(block: Extract<Block, { kind: "activity" }>): NoticeWords {
-  const failed = block.status === "error";
-  const hook = /^Hook: (.+)$/.exec(block.label)?.[1];
-  if (hook) return { text: failed ? `The ${hook} hook failed` : `${block.status === "running" ? "Running" : "Ran"} the ${hook} hook`, failed };
-  if (block.label === COMPACTING_CONTEXT && block.status === "success") return { text: "Compacted context", failed };
-  return { text: failed && !block.recovery ? `${block.label} failed` : block.label, failed };
 }
 
 /**

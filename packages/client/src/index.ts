@@ -248,7 +248,6 @@ export {
   showsLive,
   lineState,
   lineWords,
-  noticeWords,
   objectVerb,
   printedBy,
   rolledLines,
@@ -259,13 +258,14 @@ export {
   stepTitle,
   stepWaiting,
   type ActLine,
+  type RolledLines,
   type StepSentence,
   type StepThoughts,
   type LineMark,
   type LineResult,
   type LineWords,
-  type NoticeWords,
 } from "./work-lines.js";
+export { noticeWords, type NoticeWords } from "./work-notices.js";
 export {
   foldsWords,
   memoryAge,

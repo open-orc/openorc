@@ -111,6 +111,14 @@ interface Summary {
   failedSuites: number;
   /** A live frame a terminal redraws; the next summary replaces it. */
   live: boolean;
+  /** The lines that time the run, where the runner prints them to the millisecond: one run printed twice carries the same ones. */
+  timed?: string;
+}
+
+/** The summary before it over again, as `tee` and then `tail` of the same log print it: one run, counted once. */
+function printedAgain(summary: Summary, before: Summary | undefined): boolean {
+  if (!before || summary.live || before.live || summary.timed === undefined || summary.timed !== before.timed) return false;
+  return summary.counts.passed === before.counts.passed && summary.counts.failed === before.counts.failed && summary.counts.skipped === before.counts.skipped;
 }
 
 /** A suite that fails to load runs no cases; it counts as one failure so the run never reads as passed. */
@@ -123,7 +131,7 @@ function withBrokenSuites(counts: Counts, brokenSuites: number): Counts {
  * at least once, which keeps a suite that failed to load failed even when its output was cut down to the summaries.
  */
 function summedCounts(summaries: Summary[], brokenSuites: number): Counts {
-  const kept = summaries.filter((summary, index) => !summary.live || index === summaries.length - 1);
+  const kept = summaries.filter((summary, index) => (!summary.live || index === summaries.length - 1) && !printedAgain(summary, summaries[index - 1]));
   const sum = (count: (summary: Summary) => number) => kept.reduce((total, summary) => total + count(summary), 0);
   const counts = withBrokenSuites({ passed: sum(({ counts }) => counts.passed), failed: sum(({ counts }) => counts.failed), skipped: sum(({ counts }) => counts.skipped) }, brokenSuites);
   return {
@@ -141,17 +149,24 @@ function countsSoFar(summaries: Summary[], brokenSuites: number, cases: CaseResu
   return withBrokenSuites(cases.length ? tally(cases) : withoutCases, brokenSuites);
 }
 
-/** vitest's "Test Files 1 failed | 2 passed (3)" and "Tests 2 failed | 7 passed (10)"; a live frame's Duration has no breakdown. */
+/**
+ * vitest's "Test Files 1 failed | 2 passed (3)" and "Tests 2 failed | 7 passed (10)"; a live frame's Duration has no
+ * breakdown. A run whose files all failed to load prints "Tests no tests", and its failed files still count.
+ */
 function vitestSummaries(lines: string[]): Summary[] {
   const summaries: Summary[] = [];
   let failedFiles = 0;
   for (const line of lines) {
     let match: RegExpExecArray | null;
     if ((match = /^ +Test Files +(.+?) *\(\d+\)$/.exec(line))) failedFiles = countsIn(match[1]!).failed;
-    else if ((match = /^ +Tests +(.+?) *\(\d+\)$/.exec(line))) {
-      summaries.push({ counts: countsIn(match[1]!), failedSuites: failedFiles, live: false });
+    else if ((match = /^ +Tests +(?:(.+?) *\(\d+\)|no tests)$/.exec(line))) {
+      summaries.push({ counts: countsIn(match[1] ?? ""), failedSuites: failedFiles, live: false });
       failedFiles = 0;
-    } else if (/^ +Duration +[\d.]+m?s$/.test(line) && summaries.length) summaries.at(-1)!.live = true;
+    } else if (summaries.length && /^ +(?:Start at|Duration) +\S/.test(line)) {
+      const last = summaries.at(-1)!;
+      last.timed = `${last.timed ?? ""}${line}`;
+      if (/^ +Duration +[\d.]+m?s$/.test(line)) last.live = true;
+    }
   }
   return summaries;
 }

@@ -1,16 +1,18 @@
-import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
-import path from "node:path";
 import type { RewindCut } from "@openorc/agents";
 import { claudeAccounts, forkViews, rewinds, runs, threads, type Db, type ForkStart, type ThreadRewind } from "@openorc/db";
 import { DEFAULT_CLAUDE_ACCOUNT, harnessCatalog, harnessName, isHarnessId, rewindUnavailable, type AgentKind, type Orcling, type Run, type Thread } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
 import { accountsSeparate, STAYS_ON_ITS_ACCOUNT } from "./claude-account-separation.js";
+import { copySession } from "./claude-account-sessions.js";
 import { allowsAccount, NO_SWITCHING, NOT_A_PROJECT_ACCOUNT, projectAccountPolicy } from "./project-claude-accounts.js";
 import type { RunService, StartRunInput } from "./runs.js";
 
-/** The folder where an account's Claude keeps its login, settings and sessions on this Mac. */
-export type ClaudeFolder = (accountId: string) => string;
+/**
+ * The folder where an account's Claude keeps its login, settings and sessions on this Mac. Asked with a session a run
+ * on the account recorded, the folder that keeps that session: another account's, once this one was removed and the
+ * session went on with its conversation.
+ */
+export type ClaudeFolder = (accountId: string, sessionId?: string) => string;
 
 /**
  * The other Claude account a turn names for its conversation; null when it stays. An Orcling's speaks with its own, and
@@ -194,7 +196,7 @@ export class ThreadSessions {
     const { runId, ...message } = end;
     const run = runs.get(db, runId);
     if (!run || !claudeFolder || !isHarnessId(run.agent)) return null;
-    const folder = claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
+    const folder = claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT, sessionId);
     const cut = this.deps.runs.rewindCut(run.agent, { folder, sessionId, ...message });
     if (!cut) return `${harnessName(run.agent)} sessions can't be cut at a message.`;
     return cut.catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
@@ -225,7 +227,8 @@ export class ThreadSessions {
     const { claudeFolder } = this.deps;
     if (!claudeFolder) return null;
     try {
-      return (await copySession(claudeFolder(moved.from), claudeFolder(thread.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT), moved.sessionId)) ? { sessionId: moved.sessionId, fork: true } : null;
+      const from = claudeFolder(moved.from, moved.sessionId);
+      return (await copySession(from, claudeFolder(thread.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT), moved.sessionId)) ? { sessionId: moved.sessionId, fork: true } : null;
     } catch (e) {
       this.deps.log.warn(`thread ${thread.id}: its Claude session stayed with the previous account: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -306,26 +309,4 @@ function movedSession(thread: Thread, own: Run[]): MovedSession | null {
   const from = newest?.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT;
   if (!newest?.externalSessionId || from === (thread.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT)) return null;
   return { sessionId: newest.externalSessionId, from };
-}
-
-/** Claude Code keeps a session at `<folder>/projects/<the folder it ran in>/<id>.jsonl`; the copy goes to the same place. */
-async function copySession(from: string, to: string, sessionId: string): Promise<boolean> {
-  const projects = path.join(from, "projects");
-  for (const folder of await readdir(projects).catch(() => [] as string[])) {
-    const file = path.join(projects, folder, `${sessionId}.jsonl`);
-    if (!(await isFile(file))) continue;
-    const target = path.join(to, "projects", folder, `${sessionId}.jsonl`);
-    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-    // A clone where the disk can make one: a long session runs to tens of megabytes.
-    await copyFile(file, target, constants.COPYFILE_FICLONE);
-    return true;
-  }
-  return false;
-}
-
-function isFile(file: string): Promise<boolean> {
-  return stat(file).then(
-    (entry) => entry.isFile(),
-    () => false,
-  );
 }

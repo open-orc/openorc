@@ -18,6 +18,7 @@ import {
   type LiveHeadline,
   type PlanItem,
   type ReceiptItem,
+  type RolledLines,
   type StepSentence,
   type StepThoughts,
   type WorkEntry,
@@ -243,7 +244,7 @@ function StepLines({
 }: {
   id: string;
   lines: ActLine[];
-  rolled: { lines: ActLine[]; sentence: StepSentence } | null;
+  rolled: RolledLines | null;
   thoughts: StepThoughts;
   outlined: boolean;
   said: boolean;
@@ -280,7 +281,7 @@ function StepLines({
           {rolled.lines.map(line)}
         </FoldBody>
       ) : null}
-      {lines.slice(rolled.lines.length).map(line)}
+      {rolled.kept.map(line)}
     </View>
   );
 }
@@ -351,7 +352,8 @@ const Step = memo(function Step({
   const { rows, alone } = useMemo(() => stepRows(phase, objects), [phase, objects]);
   // A single line already says what the step did; more fold into one sentence once the step is done.
   const sentence = useMemo(() => (lines.length + Number(thought(thoughts)) > 1 ? stepSentence(objects) : null), [lines.length, thoughts, objects]);
-  const folds = sentence !== null && !running;
+  // A step the turn has moved on from folds once nothing of its own still runs: its sentence says what is over.
+  const folds = sentence !== null && !running && !objects.some((object) => object.state === "running");
   // While it runs, the lines before its newest few fold into a sentence of their own.
   const rolled = useMemo(() => (running ? rolledLines(lines, objects, KEPT) : null), [running, lines, objects]);
   // What the reader chose stays; until then a finished step is folded.
@@ -400,6 +402,9 @@ function PlanMark({ state }: { state: PlanState }) {
   );
 }
 
+/** Where a plan's step stands, read out before its words: its mark alone says it only to the eye. */
+const PLAN_SAID: Record<PlanState, string> = { now: "In progress", done: "Done", ahead: "Not started" };
+
 /** The agent's plan as a quiet checklist whose marks say where it stands, the step it is on in ink. */
 function Plan({ items, live }: { items: PlanItem[]; live: boolean }) {
   return (
@@ -407,7 +412,7 @@ function Plan({ items, live }: { items: PlanItem[]; live: boolean }) {
       {items.map((item, index) => {
         const state = planStates[item.status](live);
         return (
-          <View key={index} className="min-h-control-md flex-row items-center gap-3">
+          <View key={index} accessible accessibilityLabel={`${PLAN_SAID[state]}: ${item.text}`} className="min-h-control-md flex-row items-center gap-3">
             <PlanMark state={state} />
             <Text className={cn("min-w-0 flex-1 text-ink-2", state === "now" && "text-ink", state === "done" && "text-ink-3")}>
               <CodeWords text={item.text} />

@@ -50,7 +50,7 @@ const TINTS: Partial<Record<TurnEndFace["state"], { fill: string; ink: string }>
 };
 const QUIET = { fill: "bg-surface", ink: "text-ink-4" };
 /** Done says it finished, not that it went well: its cube stays as quiet as its words, and a stopped turn's quieter. */
-const RESTING_MARKS: Partial<Record<TurnEndFace["state"], "ink-3" | "ink-4">> = { done: "ink-3", stopped: "ink-4", no_updates: "ink-4" };
+const RESTING_MARKS: Partial<Record<TurnEndFace["state"], "ink-3" | "ink-4">> = { done: "ink-3", paused: "ink-4", stopped: "ink-4", no_updates: "ink-4" };
 
 function StatusPill({ face, arrive: rise }: { face: TurnEndFace; arrive: boolean }) {
   const still = useReducedMotion();

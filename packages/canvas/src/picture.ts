@@ -1,9 +1,11 @@
 import type { CanvasNode, CanvasStyle } from "@openorc/protocol";
-import { ASSET_PREFIX } from "./clean.js";
+import { ASSET_PREFIX, assetFileOf } from "./clean.js";
 import { arrowHead, capSize, connectorGeometry, connectorStyle, type Point, type Rect } from "./connectors.js";
+import { mapImages } from "./css.js";
 import { CANVAS_FONT } from "./fonts.js";
 import { toHtml } from "./html-write.js";
 import { DocStore } from "./store.js";
+import { sanitizeSvg } from "./svg.js";
 import { connectorsBetween, outermost } from "./tree.js";
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
@@ -36,17 +38,27 @@ export function imageAddress(src: string | undefined): string | null {
   return src?.startsWith("data:image/") ? src : null;
 }
 
-const cssUrl = /url\(\s*(["']?)(.*?)\1\s*\)/g;
-
 /**
  * A style value's images as a window loads them: the canvas's own and inline ones. One on the web becomes none, so a
- * design never calls out, and a reference within the page (`#id`) stays.
+ * design never calls out, and a reference within the page (`#id`) stays. Null when the value may name an image in a
+ * form that cannot be read, so it is not drawn at all.
  */
-export function drawnImages(value: string): string {
-  return value.replace(cssUrl, (whole: string, _quote: string, address: string) => {
-    if (address.startsWith(ASSET_PREFIX)) return `url("${CANVAS_IMAGE_URL}${address.slice(ASSET_PREFIX.length)}")`;
-    return address.startsWith("data:image/") || address.startsWith("#") ? whole : "none";
+export function drawnImages(value: string): string | null {
+  return mapImages(value, (address, written) => {
+    const file = assetFileOf(address);
+    if (file) return `url("${CANVAS_IMAGE_URL}${file}")`;
+    return address.startsWith("data:image/") || address.startsWith("#") ? written : "none";
   });
+}
+
+/** Style values as a canvas draws them: only images it may load are named, and a value it cannot read is left out. */
+export function drawnValues(style: CanvasStyle): CanvasStyle {
+  const drawn: CanvasStyle = {};
+  for (const [key, value] of Object.entries(style)) {
+    const shown = typeof value === "string" ? drawnImages(value) : value;
+    if (shown !== null) drawn[key] = shown;
+  }
+  return drawn;
 }
 
 /**
@@ -55,20 +67,25 @@ export function drawnImages(value: string): string {
  * is not drawn, and only images a canvas may load are named.
  */
 export function drawnStyle(node: CanvasNode, onCanvas: boolean): CanvasStyle {
-  const style = { ...node.style };
+  const style = drawnValues(node.style);
   if (onCanvas) {
     style["position"] = "absolute";
     style["width"] ??= "max-content";
     if (node.type === "frame") style["overflow"] = "hidden";
   }
   if (node.hidden) style["display"] = "none";
-  for (const [key, value] of Object.entries(style)) if (typeof value === "string" && value.includes("url(")) style[key] = drawnImages(value);
   return style;
 }
 
+/** A layer as a picture draws it: what the editor draws, with the same style, text runs and cleaned SVG. */
 function drawnNode(node: CanvasNode, canvasId: string): CanvasNode {
   const { hidden: _hidden, ...drawn } = node;
-  return { ...drawn, style: drawnStyle(node, node.parentId === canvasId) };
+  return {
+    ...drawn,
+    style: drawnStyle(node, node.parentId === canvasId),
+    ...(node.spans ? { spans: node.spans.map((span) => (span.style ? { ...span, style: drawnValues(span.style) } : span)) } : {}),
+    ...(node.svg !== undefined ? { svg: sanitizeSvg(node.svg) } : {}),
+  };
 }
 
 /** A picture's page: a shell that loads nothing and runs nothing, and the layers to put in its world. */

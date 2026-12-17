@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -253,6 +254,7 @@ function Editor({ live, store, name, threadId, onBack }: Omit<EditorProps, "canv
   const view = useMemo(() => new CanvasView(live, store), [live, store]);
   const exported = useExportCanvas();
   const [problem, setProblem] = useState<string | null>(null);
+  const refusal = useSyncExternalStore(live.subscribe, live.getRefusal);
   useCanvasChanges(view, store);
   return (
     <CanvasViewContext.Provider value={view}>
@@ -269,9 +271,9 @@ function Editor({ live, store, name, threadId, onBack }: Omit<EditorProps, "canv
             Export…
           </Button>
         </PanelBar>
-        {problem || exported.error ? (
+        {refusal || problem || exported.error ? (
           <PanelNotice tone="bad" role="alert">
-            {problem ?? exported.error}
+            {refusal ?? problem ?? exported.error}
           </PanelNotice>
         ) : null}
         <div className="canvas-stage">
@@ -304,6 +306,14 @@ export function CanvasEditor({ canvasId, name, threadId, onBack }: EditorProps) 
           {state.message}{" "}
           <TextButton underline onClick={() => live.load()}>
             Try again
+          </TextButton>
+        </PanelNotice>
+      ) : null}
+      {state.phase === "gone" ? (
+        <PanelNotice tone="bad" role="alert">
+          This canvas was deleted.{" "}
+          <TextButton underline onClick={onBack}>
+            See all canvases
           </TextButton>
         </PanelNotice>
       ) : null}

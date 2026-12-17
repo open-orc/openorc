@@ -1,13 +1,11 @@
 import { fromHtml, indexOnTop, indexesOnTop, newId, textName, toHtml, topIndex, type Point, type Rect } from "@openorc/canvas";
-import { CanvasImageType, CanvasNodeSchema, type CanvasNode } from "@openorc/protocol";
+import { CANVAS_LIMITS, CanvasImageType, CanvasNodeSchema, type CanvasNode } from "@openorc/protocol";
 import { core } from "../rpc";
 import { addLayers, pasteClip, removeSelection, selectedRoots, selectionClip, type CanvasClip } from "./commands";
 import type { CanvasView } from "./view";
 
 /** Layers copied from a canvas, kept whole so a paste into any canvas of this computer brings them back as they were. */
 const CLIP_TYPE = "application/x-openorc-canvas";
-
-const MAX_CLIP_LAYERS = 5_000;
 
 const isRect = (value: unknown): value is Rect => typeof value === "object" && value !== null && ["x", "y", "width", "height"].every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
 
@@ -39,7 +37,7 @@ function readClip(data: DataTransfer): CanvasClip | null {
     return null;
   }
   const { nodes, rects } = (parsed ?? {}) as { nodes?: unknown; rects?: unknown };
-  if (!Array.isArray(nodes) || nodes.length > MAX_CLIP_LAYERS || typeof rects !== "object" || rects === null) return null;
+  if (!Array.isArray(nodes) || nodes.length > CANVAS_LIMITS.layers || typeof rects !== "object" || rects === null) return null;
   const read = nodes.map((node) => CanvasNodeSchema.safeParse(node));
   const places = Object.entries(rects as Record<string, unknown>);
   if (!read.every((result) => result.success) || !places.every(([, rect]) => isRect(rect))) return null;
@@ -104,8 +102,12 @@ export async function pasteInto(view: CanvasView, data: DataTransfer): Promise<s
   }
   const html = data.getData("text/html");
   const text = data.getData("text/plain");
-  if (html && pasteHtml(view, html)) return null;
-  if (looksLikeHtml(text) && pasteHtml(view, text)) return null;
+  try {
+    if (html && pasteHtml(view, html)) return null;
+    if (looksLikeHtml(text) && pasteHtml(view, text)) return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
   if (text.trim()) pasteText(view, text.replace(/\r\n?/g, "\n"));
   return null;
 }

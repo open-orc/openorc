@@ -363,14 +363,14 @@
   font-variant-numeric: tabular-nums;
 }
 .turn-state-time,
-.turn-state:is([data-state="done"], [data-state="stopped"], [data-state="no_updates"]) {
+.turn-state:is([data-state="done"], [data-state="paused"], [data-state="stopped"], [data-state="no_updates"]) {
   color: var(--ink-4);
 }
 /* Done says it finished, not that it went well: its mark stays as quiet as its words, and a stopped turn's quieter. */
 .turn-state[data-state="done"] > .state-mark {
   --mark-color: var(--ink-3);
 }
-.turn-state:is([data-state="stopped"], [data-state="no_updates"]) > .state-mark {
+.turn-state:is([data-state="paused"], [data-state="stopped"], [data-state="no_updates"]) > .state-mark {
   --mark-color: var(--ink-4);
 }
 /* Waiting and failed say so in their words' and mark's ink on the pill's own fill, as the receipt says a failure. */
@@ -382,7 +382,7 @@
 }
 .message-action,
 .message-time,
-.turn-actions[data-state="done"] .turn-state {
+.turn-actions:is([data-state="done"], [data-state="paused"]) .turn-state {
   opacity: 0;
   transition: opacity var(--duration-leave) var(--ease-out);
 }

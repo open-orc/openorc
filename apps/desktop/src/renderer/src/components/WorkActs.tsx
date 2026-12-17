@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type FocusEventHandler, type ReactNode } from "react";
 import {
   commandRuns,
   commandScript,
@@ -29,6 +29,7 @@ import {
 import { cn } from "../lib/cn";
 import { useGrow } from "../lib/use-grow";
 import { useScrollEdges } from "../lib/use-scroll-edges";
+import { useToolOutput } from "../lib/tool-output";
 import { useVisited } from "../lib/use-visited";
 import { ChevronRight, FileText, GitBranch, Image, Lightbulb, Terminal } from "./icons";
 import { MoreLines } from "./MoreLines";
@@ -104,11 +105,13 @@ function Pictures({ image }: { image: ImageObject }) {
 
 /** A test run as its command and its results; what it printed shows only when it named no file to draw, since the results are that output read. */
 function TestsBody({ tests }: { tests: TestsObject }) {
-  const { files, cwd } = useTestFiles(tests);
+  const { files, cwd, output } = useTestFiles(tests);
+  const call = lineCall(tests);
+  if (!call) return null;
   return (
-    <RunView object={tests} printed={!files.length}>
+    <RunDrawn object={tests} call={call} output={output} printed={!files.length}>
       <TestsRun tests={tests} files={files} cwd={cwd} />
-    </RunView>
+    </RunDrawn>
   );
 }
 
@@ -186,17 +189,24 @@ function Printed({ lines, kept, whole, running, onAll }: { lines: OutputLine[]; 
   );
 }
 
+const NO_CALL: ToolBlock = { id: "", kind: "tool", name: "", input: null, done: true };
+
+/** A command as it ran. An output the loaded page left out is read from the thread's log, the last lines kept for it showing until it is here. */
+function RunView({ object, call = lineCall(object) }: { object: Ran; call?: ToolBlock }) {
+  const output = useToolOutput(call ?? NO_CALL, Boolean(call));
+  return call ? <RunDrawn object={object} call={call} output={output} /> : null;
+}
+
 /**
- * A command as it ran, in one outline: the command as written, then what it printed under a hairline. `children`
- * follow the outline, such as the results a test run's output was read into; with those, what it printed waits behind
- * a press.
+ * A run in one outline: the command as written, then what it printed, `output`, under a hairline. `children` follow
+ * the outline, such as the results a test run's output was read into; with those, what it printed waits behind a
+ * press.
  */
-function RunView({ object, call = lineCall(object), printed = true, children }: { object: Ran; call?: ToolBlock; printed?: boolean; children?: ReactNode }) {
+function RunDrawn({ object, call, output, printed = true, children }: { object: Ran; call: ToolBlock; output: unknown; printed?: boolean; children?: ReactNode }) {
   const [whole, setWhole] = useState(false);
-  const steps = useMemo(() => (call ? commandScript(call) : []), [call]);
-  const text = call ? printedBy(object, call) : "";
+  const steps = useMemo(() => commandScript(call), [call]);
+  const text = useMemo(() => printedBy(object, call.outputOmitted ? { ...call, output } : call), [object, call, output]);
   const lines = useMemo(() => outputLines(text, Infinity).lines, [text]);
-  if (!call) return null;
   const running = object.state === "running";
   // Nothing printed yet shows the caret while it runs, unless results stand in for the output.
   const says = lines.length > 0 || (running && printed);
@@ -298,7 +308,8 @@ function ActWords({ line, marked, open }: { line: ActLine; marked: boolean; open
  * One thing a step did, on its own line: what it was, what it touched and how it came out. Pressing the line opens
  * the thing under it, drawn as what it is; pressing again folds it back to the line. One file read is the file's link
  * instead, which shows its lines under the pointer. `current` marks the line the step is on now; `outlined` sets the
- * line as a row of an outline; `said` reads a finished step's one line as the sentence it stands for.
+ * line as a row of an outline; `said` reads a finished step's one line as the sentence it stands for; `focus` tells
+ * the step when the reader is on the line.
  */
 export function ActRow({
   line,
@@ -307,6 +318,7 @@ export function ActRow({
   outlined = false,
   said = false,
   onToggle,
+  focus,
   renderBlocks,
 }: {
   line: ActLine;
@@ -315,6 +327,7 @@ export function ActRow({
   outlined?: boolean;
   said?: boolean;
   onToggle: () => void;
+  focus?: { onFocus: FocusEventHandler; onBlur: FocusEventHandler };
   renderBlocks: RenderBlocks;
 }) {
   const { object, group } = line;
@@ -327,7 +340,7 @@ export function ActRow({
   const file = lineFile(object);
   if (file)
     return (
-      <li className="work-act" data-state={state} data-said={said || undefined}>
+      <li className="work-act" data-state={state} data-said={said || undefined} {...focus}>
         <FilePeek chip={file} className="work-act-head">
           <ThreadLink href={fileHref(file)}>
             <ActWords line={line} marked={marked} />
@@ -337,7 +350,7 @@ export function ActRow({
     );
   if (!group.length && !lineOpens(object))
     return (
-      <li className="work-act" data-state={state} data-said={said || undefined}>
+      <li className="work-act" data-state={state} data-said={said || undefined} {...focus}>
         <div className="work-act-head">
           <ActWords line={line} marked={marked} />
         </div>
@@ -345,7 +358,7 @@ export function ActRow({
     );
   const body = group.length ? <ActGroup group={group} current={current} renderBlocks={renderBlocks} /> : <ActBody object={object} renderBlocks={renderBlocks} />;
   return (
-    <li className="work-act" data-state={state} data-said={said || undefined} data-open={open || undefined}>
+    <li className="work-act" data-state={state} data-said={said || undefined} data-open={open || undefined} {...focus}>
       <button type="button" className="work-act-head" aria-expanded={open} onClick={onToggle}>
         <ActWords line={line} marked={marked} open={open} />
       </button>
