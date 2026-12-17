@@ -40,6 +40,12 @@ import { createCloudHandlers } from "./handlers/cloud.js";
 import { createCodeExplanationHandlers } from "./handlers/code-explanations.js";
 import { createComputerHandlers } from "./handlers/computer.js";
 import { createDeviceHandlers } from "./handlers/devices.js";
+import { createCanvasHandlers } from "./handlers/canvas.js";
+import { CanvasAgent } from "./canvas/agent.js";
+import { CanvasFiles } from "./canvas/files.js";
+import { CanvasFonts, canvasFontsDir } from "./canvas/fonts.js";
+import { CanvasPictures } from "./canvas/pictures.js";
+import { CanvasService } from "./canvas/service.js";
 import { invalidParamsMessage, logRpc } from "./handlers/diagnostics.js";
 import { createEventsHandlers } from "./handlers/events.js";
 import { createFilesHandlers } from "./handlers/files.js";
@@ -182,6 +188,11 @@ export class OpenOrc {
   readonly imports: ImportService;
   readonly devices: DeviceService;
   readonly computer: ComputerService;
+  readonly canvases: CanvasService;
+  readonly canvasFiles: CanvasFiles;
+  readonly canvasFonts: CanvasFonts;
+  readonly canvasPictures: CanvasPictures;
+  readonly canvasAgent: CanvasAgent;
   readonly workspaceWriters = new WorkspaceWriters();
   private readonly log: Logger;
   private readonly bench: BenchGenerator;
@@ -240,6 +251,11 @@ export class OpenOrc {
     this.environment = new ShellEnvironment({ probe: options.shellProbe ?? (options.ephemeral ? inheritedProbe() : undefined), ...(options.shellEnv ? { env: options.shellEnv } : {}) });
     this.devices = new DeviceService({ db, dataDir: options.dataDir, environment: () => this.environment.current(), transport: options.transport, log: this.log, system: options.deviceSystem });
     this.computer = new ComputerService({ db, engine: options.computer, invalidate });
+    this.canvases = new CanvasService({ db, transport: options.transport });
+    this.canvasFonts = new CanvasFonts(canvasFontsDir(options.dataDir));
+    this.canvasFiles = new CanvasFiles({ db, dataDir: options.dataDir, service: this.canvases, fonts: this.canvasFonts, chooseDownload: options.chooseDownload });
+    this.canvasPictures = new CanvasPictures({ service: this.canvases, fonts: this.canvasFonts, draw: options.canvasPicture });
+    this.canvasAgent = new CanvasAgent({ service: this.canvases, transport: options.transport, pictures: this.canvasPictures });
     this.system = new SystemService(options.dataDir, this.environment, { kept: keptChecks(db), changed: () => invalidate(["system"]) });
     this.claudeAccounts = new ClaudeAccountService(
       db,
@@ -537,6 +553,7 @@ export class OpenOrc {
       .then(() => this.cloudMoves.resume())
       .catch((error: unknown) => this.log.warn(`moves between this Mac and OpenOrc Cloud couldn't be picked up: ${error instanceof Error ? error.message : String(error)}`));
     void this.devices.reapStale();
+    void this.canvasFiles.sweep().catch(() => undefined);
     // Embed any memories that predate the vector index, off the startup path.
     void this.memory.backfillVectors().catch(() => undefined);
   }
@@ -666,6 +683,7 @@ export class OpenOrc {
     await this.workspaces.shutdown();
     await this.runs.closeAll();
     await this.devices.close();
+    this.canvases.close();
     await this.threads.shutdown();
     await this.memory.shutdown();
     this.bench.stop();
@@ -765,6 +783,7 @@ export class OpenOrc {
       createMemoryHandlers({ memory: this.memory, db: this.db, files: this.files }),
       createOrclingHandlers({ orclings: this.orclings, threads: this.threads, db: this.db, ledger: this.ledger }),
       createDeviceHandlers({ devices: this.devices }),
+      createCanvasHandlers({ canvases: this.canvases, files: this.canvasFiles, fonts: this.canvasFonts, pictures: this.canvasPictures }),
       createComputerHandlers({ computer: this.computer }),
       createInboxHandlers({ runService: this.runs, db: this.db }),
       createRemoteHandlers({ remote: this.remote }),

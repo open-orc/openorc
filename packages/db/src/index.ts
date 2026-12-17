@@ -15,6 +15,7 @@ export { workSuggestions, type SuggestedWork, type WorkSuggestionSet } from "./w
 export { projectActivity, projectsActivity, recentlyWorkedProjects } from "./project-activity.js";
 export { scheduleFirings, schedules, type SchedulePatch } from "./schedules.js";
 export { boardColumns, type BoardColumnInput } from "./board-columns.js";
+export { canvases } from "./canvases.js";
 export { taskActor, taskEvents, type NewTaskEvent } from "./task-events.js";
 export { automationFirings, automations, pullRequestOwners, triggerThread, type WatchedAutomation } from "./automations.js";
 export { TASK_OWN_THREAD, teamTaskThreads } from "./team-task-threads.js";

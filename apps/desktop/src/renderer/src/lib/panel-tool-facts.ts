@@ -60,6 +60,7 @@ export function useToolFacts(context: PanelContext, tools: readonly PanelTab[]):
   const plans = useConversationPlans(threadId, place("plan") === "here");
   const tasks = useRpc("tasks.list", { threadId }, { enabled: place("tasks") === "here" });
   const device = useRunningDevices(offered("device"));
+  const canvases = useRpc("canvas.list", { projectId: context.project.id }, { enabled: offered("canvas") });
   if (!thread) return null;
   return {
     changes,
@@ -68,5 +69,6 @@ export function useToolFacts(context: PanelContext, tools: readonly PanelTab[]):
     plan: plans.isSuccess ? plans.plans.length : undefined,
     tasks: tasks.data?.filter((task) => task.status !== "archived").length,
     device,
+    canvas: canvases.data?.length,
   };
 }

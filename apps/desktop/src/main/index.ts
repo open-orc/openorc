@@ -33,6 +33,7 @@ import { createPreviewHost } from "./preview-host";
 import { installPresence } from "./presence-ipc";
 import { installTrash } from "./trash-ipc";
 import { installDownloads } from "./download-ipc";
+import { installCanvasPictures } from "./canvas-picture";
 import { installOpenBrowser } from "./open-browser-ipc";
 import { installPowerEvents } from "./power-ipc";
 import { cancelPtyUpdate, detachAllPtys, installPtyHost, killAllPtys, preparePtysForUpdate } from "./pty-host";
@@ -182,6 +183,7 @@ function startCore(host: HostChoice): CoreProcess {
   installPresence(child);
   installTrash(child);
   installDownloads(child);
+  installCanvasPictures(child, assetResponse);
   installOpenBrowser(child);
   installPowerEvents(child);
   child.on("exit", (code) => console.log(`[main] core exited with ${code}`));

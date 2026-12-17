@@ -5,6 +5,36 @@
 .app-shell [data-transcript] {
   container: transcript / inline-size;
 }
+/* Paint just the two edges. Masking the whole scroller needs a viewport-sized compositing surface.
+   The negative margins keep both the scroll range and the reader's position independent of the fades. */
+.app-shell [data-transcript][data-more-start]::before,
+.app-shell [data-transcript][data-more-end]::after {
+  content: "";
+  display: block;
+  position: sticky;
+  z-index: 1;
+  height: 16px;
+  pointer-events: none;
+  overflow-anchor: none;
+}
+.app-shell [data-transcript][data-more-start]::before {
+  top: 0;
+  margin-bottom: -16px;
+  background: linear-gradient(to bottom, var(--bg), transparent);
+}
+.app-shell [data-transcript][data-more-end]::after {
+  bottom: 0;
+  margin-top: -16px;
+  background: linear-gradient(to top, var(--bg), transparent);
+}
+/* In forced-colors mode, keep the gradient and match the system canvas behind the text. */
+@media (forced-colors: active) {
+  .app-shell [data-transcript]::before,
+  .app-shell [data-transcript]::after {
+    forced-color-adjust: none;
+    --bg: Canvas;
+  }
+}
 .app-shell [data-transcript] > .max-w-chat {
   max-width: var(--container-chat);
   padding: 12px var(--reading-gutter) 24px;

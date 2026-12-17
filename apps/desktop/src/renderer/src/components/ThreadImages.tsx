@@ -20,7 +20,8 @@ import { imageSource, isImagePath, localPath } from "../../../shared/image-paths
 import { fileReference } from "../../../shared/file-reference";
 import { useLayout, type FileSelection } from "../lib/layout";
 import { citationLinks, type Block } from "@openorc/client";
-import { COMMIT_ID } from "@openorc/protocol";
+import { canvasLink, COMMIT_ID, parseCanvasLink, type CanvasLink } from "@openorc/protocol";
+import { openCanvasLink } from "../lib/canvas/links";
 import { useRpc } from "../lib/client";
 import { Button } from "./ui";
 import { RichText } from "./RichText";
@@ -254,6 +255,32 @@ export function ThreadImage({
   );
 }
 
+/** A link to a canvas or a layer on it, in a reply or a message: it opens the canvas beside the thread, framed on the layer. */
+export function CanvasLinkAnchor({ link, className, children }: { link: CanvasLink; className?: string | undefined; children: ReactNode }) {
+  const { fileScope } = useContext(MediaContext);
+  const threadId = fileScope?.kind === "thread" ? fileScope.id : undefined;
+  return (
+    <a
+      href={canvasLink(link.canvasId, link.layerId)}
+      className={className}
+      data-tip="Open on the canvas"
+      onClick={(event) => {
+        event.preventDefault();
+        openCanvasLink(link, threadId);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** A link in a reply: one to a canvas opens it beside the thread, and any other is a ThreadLink. */
+function ReplyLink({ href, children }: { href: string; children: ReactNode }) {
+  const canvas = parseCanvasLink(href);
+  if (canvas) return <CanvasLinkAnchor link={canvas}>{children}</CanvasLinkAnchor>;
+  return <ThreadLink href={href}>{children}</ThreadLink>;
+}
+
 export function ThreadLink({ href = "", className, children }: ComponentProps<"a">) {
   const { basePath, openImage, fileScope } = useContext(MediaContext);
   const reference = fileReference(href, basePath);
@@ -341,10 +368,10 @@ function ThreadCode({ node: _node, className, children, ...props }: ComponentPro
 
 export const threadMarkdownComponents: Components = {
   inlineCode: ThreadCode,
-  a: (props) => <ThreadLink href={typeof props.href === "string" ? props.href : ""}>{props.children as ReactNode}</ThreadLink>,
+  a: (props) => <ReplyLink href={typeof props.href === "string" ? props.href : ""}>{props.children as ReactNode}</ReplyLink>,
   img: (props) => <ThreadImage key={String(props.src)} src={typeof props.src === "string" ? props.src : ""} alt={typeof props.alt === "string" ? props.alt : "Image"} />,
 };
-export const threadUrlTransform: UrlTransform = (url, key, node) => (localPath(url) || imageSource(url) ? url : defaultUrlTransform(url, key, node));
+export const threadUrlTransform: UrlTransform = (url, key, node) => (localPath(url) || imageSource(url) || parseCanvasLink(url) ? url : defaultUrlTransform(url, key, node));
 
 /** A caller's own marks in the text: steps that run on the cleaned tree, and the components that draw what they add. */
 export interface TextMarks {
@@ -400,9 +427,7 @@ export function ThreadRichText({
       defaultRehypePlugins.raw!,
       ...(pathLinks ? [codePathLinks] : []),
       [localFileLinks, { basePath, cite: fileLinks === "cite" }],
-      ...Object.entries(defaultRehypePlugins)
-        .filter(([name]) => name !== "raw")
-        .map(([, plugin]) => plugin),
+      ...cleanSteps,
     ];
     // Streamdown keys its parser cache by serialized plugin options. A Map
     // serializes as {}, which would reuse names from another conversation.
@@ -420,6 +445,22 @@ export function ThreadRichText({
 }
 
 type MarkdownNode = { tagName?: string; properties?: Record<string, unknown>; children?: MarkdownNode[] };
+type MarkdownStep = NonNullable<StreamdownProps["rehypePlugins"]>[number];
+
+/**
+ * Streamdown's sanitizer keeps links on the web and to mail only. It keeps links to canvases too: an agent points the
+ * person at a layer with one, and ThreadLink opens it.
+ */
+function keepingCanvasLinks(step: MarkdownStep): MarkdownStep {
+  if (!Array.isArray(step)) return step;
+  const [sanitize, schema] = step as [unknown, { protocols?: Record<string, readonly string[] | undefined> }];
+  return [sanitize, { ...schema, protocols: { ...schema.protocols, href: [...(schema.protocols?.["href"] ?? []), "openorc"] } }] as MarkdownStep;
+}
+
+/** Streamdown's own steps after it reads raw HTML, local and canvas links kept. */
+const cleanSteps: MarkdownStep[] = Object.entries(defaultRehypePlugins)
+  .filter(([name]) => name !== "raw")
+  .map(([name, step]) => (name === "sanitize" ? keepingCanvasLinks(step) : step));
 
 function localLinkAttribute(tagName: string | undefined): "href" | "src" | null {
   if (tagName === "a") return "href";
@@ -475,13 +516,7 @@ function localFileLinks(options?: { basePath?: string; cite?: boolean }) {
     visit(tree);
   };
 }
-export const threadRehypePlugins: StreamdownProps["rehypePlugins"] = [
-  defaultRehypePlugins.raw!,
-  localFileLinks,
-  ...Object.entries(defaultRehypePlugins)
-    .filter(([name]) => name !== "raw")
-    .map(([, plugin]) => plugin),
-];
+export const threadRehypePlugins: StreamdownProps["rehypePlugins"] = [defaultRehypePlugins.raw!, localFileLinks, ...cleanSteps];
 
 export function ImageViewRow({ block }: { block: Extract<Block, { kind: "activity" }> }) {
   const [open, setOpen] = useState(true);
