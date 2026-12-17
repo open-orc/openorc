@@ -7,6 +7,7 @@ import { claudeAccounts, taskComments, runs, threads, tasks, settings } from "@o
 import { git, commitAll } from "@openorc/git";
 import { defaultOrclingLook, isHarnessId, type RunSpec, type CommentRecipient, type AgentEvent } from "@openorc/protocol";
 import { OpenOrc } from "../openorc.js";
+import { removeAccount } from "./project-claude-accounts.js";
 import { inheritedProbe } from "./shell-environment.js";
 import { rpcClient } from "../rpc-test-client.js";
 
@@ -286,6 +287,24 @@ it.each(["claude"] as const)("resumes %s's existing session when replying to its
   const b = await response(next.id);
   expect(sessions.get(b.runId!)!.spec).toMatchObject({ resumeSessionId: sessionId, mode: "plan", permissionMode: "review" });
   expect(sessions.get(b.runId!)!.spec.internalMcp?.toolNames).toEqual(["ask_user", "approve", "task_comment_intent"]);
+  await finish(b.runId!);
+});
+
+it("starts Claude's reply over on the task's account once the account its earlier reply ran on was removed", async () => {
+  const target = { ...recipient, agent: "claude" as const };
+  const work = claudeAccounts.add(core.db, "Work").id;
+  claudeAccounts.update(core.db, { id: work, makeDefault: true });
+  const c = await post("How would you implement this?", [target]);
+  const a = await response(c.id);
+  announceSession(a.runId!);
+  await finish(a.runId!);
+  expect(runs.get(core.db, a.runId!)?.claudeAccountId).toBe(work);
+  removeAccount(core.db, work);
+
+  const next = await post("What about the alternative?", [target], crypto.randomUUID(), a.id);
+  const b = await response(next.id);
+  expect(sessions.get(b.runId!)!.spec.resumeSessionId).toBeUndefined();
+  expect(runs.get(core.db, b.runId!)?.claudeAccountId).toBe(claudeAccounts.defaultId(core.db));
   await finish(b.runId!);
 });
 

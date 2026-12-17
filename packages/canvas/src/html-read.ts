@@ -6,6 +6,7 @@ import { tagOf } from "./model.js";
 import { capitalize, tagNames, textName } from "./names.js";
 import { generateNKeysBetween } from "./order.js";
 import { collapseWhitespace, innerFormat, richText, type RichText, type RunFormat } from "./richtext.js";
+import { sanitizeSvg } from "./svg.js";
 
 /** Elements dropped with everything inside them. */
 export const droppedTags = new Set(["script", "style", "noscript", "template", "iframe", "object", "embed", "link", "meta", "title", "head", "base", "canvas", "audio", "video"]);
@@ -24,6 +25,9 @@ const keptAttributes = new Set(["alt", "placeholder", "type", "value", "href", "
 /** URL schemes a link may keep. Others, such as javascript: and data:, are dropped. */
 const safeSchemes = new Set(["http", "https", "mailto", "tel"]);
 
+/** Deeper than any design nests. HTML past it is refused, as reading, writing and drawing layers all walk them by recursion. */
+const MAX_DEPTH = 200;
+
 export interface ImportResult {
   /** Parents before children, ready to apply as put ops. */
   nodes: CanvasNode[];
@@ -33,13 +37,17 @@ export interface ImportResult {
   ids: { id: string; ref: string }[];
 }
 
-/** Turns HTML with inline styles into layers under `parentId`. The roots take keys between `after` and `before`. */
+/**
+ * Turns HTML with inline styles into layers under `parentId`. The roots take keys between `after` and `before`. Throws
+ * with the reason when the HTML nests too deep to be layers.
+ */
 export function fromHtml(html: string, parentId: string, options: { after?: string | null; before?: string | null } = {}): ImportResult {
   const warnings = new Set<string>();
   const nodes: CanvasNode[] = [];
   const ids: ImportResult["ids"] = [];
   // A textarea's content is plain text, as browsers read it; a pre's is markup like any other element's.
   const document = parse(html, { comment: false, lowerCaseTagName: false, blockTextElements: { script: true, style: true, noscript: true, textarea: true } });
+  if (nestsPast(document, MAX_DEPTH)) throw new Error(`This HTML nests more than ${MAX_DEPTH} elements deep, which a canvas doesn't hold. Write it with fewer wrappers.`);
 
   const visit = (element: HTMLElement, parent: string, index: string): void => {
     const node = toNode(element, parent, index, warnings);
@@ -67,6 +75,16 @@ export function fromHtml(html: string, parentId: string, options: { after?: stri
     rootIds.push(nodes[count]!.id);
   });
   return { nodes, roots: rootIds, warnings: [...warnings], ids };
+}
+
+/** Whether any element sits more than `limit` elements deep. Walks without recursion, so no depth is too much to measure. */
+function nestsPast(root: HTMLElement, limit: number): boolean {
+  const waiting: { element: HTMLElement; depth: number }[] = [{ element: root, depth: 0 }];
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    if (next.depth > limit) return true;
+    for (const child of next.element.childNodes) if (child instanceof HTMLElement) waiting.push({ element: child, depth: next.depth + 1 });
+  }
+  return false;
 }
 
 /** An element's children as layers to create: elements, plus text runs worth keeping. Dropped and transparent tags are resolved here. */
@@ -221,37 +239,4 @@ function readContent(element: HTMLElement, preformatted: boolean, warnings: Set<
 
 function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
-}
-
-const unsafeSvgTags = new Set(["script", "style", "foreignobject", "iframe", "a", "animate", "set", "animatemotion", "animatetransform", "handler", "listener"]);
-/** Root attributes that belong to the svg's layer rather than its drawing. */
-const layerSvgAttributes = new Set(["style", "class", "width", "height", "id", "data-name", "data-id", "data-note", "hidden"]);
-
-/**
- * Inline SVG can run script and restyle the whole page, so only drawing survives: no script, style, foreign content,
- * event handlers or external references. Size, style and the attributes code keeps move to the layer, so the root keeps
- * none of them and code never writes them twice.
- */
-export function sanitizeSvg(markup: string): string {
-  const root = parse(markup, { comment: false, lowerCaseTagName: false }).querySelector("svg");
-  if (!root) return "";
-  cleanSvg(root);
-  for (const name of Object.keys(root.attributes)) if (layerSvgAttributes.has(name) || isKeptAttribute(name)) root.removeAttribute(name);
-  if (!root.getAttribute("xmlns")) root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  return root.toString();
-}
-
-function cleanSvg(element: HTMLElement): void {
-  for (const child of [...element.childNodes]) {
-    if (!(child instanceof HTMLElement)) continue;
-    if (unsafeSvgTags.has(child.rawTagName.toLowerCase())) child.remove();
-    else cleanSvg(child);
-  }
-  for (const [name, value] of Object.entries(element.attributes)) if (unsafeSvgAttribute(name, value)) element.removeAttribute(name);
-}
-
-function unsafeSvgAttribute(name: string, value: string): boolean {
-  const lower = name.toLowerCase();
-  const reference = lower === "href" || lower === "xlink:href";
-  return lower.startsWith("on") || (reference && !/^(#|data:image\/(png|jpeg|gif|webp);)/i.test(value.trim())) || /url\(\s*(?!['"]?\s*#)/i.test(value);
 }

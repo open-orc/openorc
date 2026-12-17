@@ -196,7 +196,7 @@ it("removes an added account after a confirmation that names the account its wor
   fireEvent.click(screen.getByRole("button", { name: "More for Work" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Remove…" }));
   const confirm = await screen.findByRole("dialog", { name: "Remove “Work”?" });
-  expect(confirm.textContent).toContain("deleted with its settings and sessions.");
+  expect(confirm.textContent).toContain("its folder on this Mac is deleted with its settings.");
   expect(confirm.textContent).toContain("move to “Personal”");
   fireEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(mocks.call).toHaveBeenCalledWith("claude.accounts.remove", { id: "work" }));

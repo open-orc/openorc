@@ -107,6 +107,21 @@ describe("vitest", () => {
     expect(testRun(`${await fixture("vitest-tty")}\n${pass}`)).toMatchObject({ passed: 12, failed: 2, skipped: 2 });
   });
 
+  it("counts a run printed twice once, and two runs that happen to count the same twice", async () => {
+    const pass = await fixture("vitest-pass");
+    const tail = pass.slice(pass.indexOf(" Test Files"));
+    // `pnpm test | tee log; tail -5 log` prints the summary and its times again.
+    expect(testRun(`${pass}\n${tail}`)).toMatchObject({ passed: 5, failed: 0, skipped: 1 });
+    expect(testRun(`${pass}\n${tail.replace(/Duration +\d+/, "Duration  1")}`)).toMatchObject({ passed: 10, failed: 0, skipped: 2 });
+  });
+
+  it("fails a run whose files all failed to load, down to its summary alone", () => {
+    const broken = [" Test Files  1 failed (1)", "      Tests  no tests"];
+    expect(testRun(broken.join("\n"))).toMatchObject({ passed: 0, failed: 1 });
+    // A second run in the same command, broken, fails the whole.
+    expect(testRun([" Test Files  2 passed (2)", "      Tests  9 passed (9)", ...broken].join("\n"))).toMatchObject({ passed: 9, failed: 1 });
+  });
+
   it("counts files that failed to load when grep left only the summaries", () => {
     const summaries = [" Test Files  11 failed | 35 passed (46)", "      Tests  366 passed (366)", " Test Files  2 passed (2)", "      Tests  9 passed (9)"];
     expect(testRun(summaries.join("\n"))).toMatchObject({ passed: 375, failed: 11, skipped: 0 });

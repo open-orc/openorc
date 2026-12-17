@@ -34,9 +34,10 @@ export class AppUpdates {
     this.current = disabledReason ? { phase: "disabled", reason: disabledReason } : { phase: "idle" };
   }
 
-  /** Loads electron-updater and sets its policy, once. */
+  /** Loads electron-updater and sets its policy, once. A load that failed is let go, so the next ask loads again. */
   load(): Promise<Updater> {
-    this.updater ??= this.loadUpdater().then((updater) => {
+    if (this.updater) return this.updater;
+    const loading = this.loadUpdater().then((updater) => {
       updater.autoDownload = false;
       updater.autoInstallOnAppQuit = false;
       updater.allowPrerelease = true;
@@ -48,7 +49,11 @@ export class AppUpdates {
       updater.on("download-progress", this.onProgress);
       return updater;
     });
-    return this.updater;
+    this.updater = loading;
+    loading.catch(() => {
+      if (this.updater === loading) this.updater = null;
+    });
+    return loading;
   }
 
   get state(): UpdateState {

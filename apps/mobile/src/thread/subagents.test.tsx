@@ -130,6 +130,23 @@ it("opens a linked child and hides its card after deletion", async () => {
   expect(screen.queryByText("Inspect")).toBeNull();
 });
 
+it("gives a row handed another row's view its own head, not the words that view held", () => {
+  const agent = (id: string, status: "running" | "completed"): Extract<Block, { kind: "tool" }> => ({
+    id,
+    kind: "tool",
+    name: "Agent",
+    input: {},
+    done: status === "completed",
+    isError: false,
+    subagent: { nativeId: id, threadId: "child", title: `Agent ${id}`, prompt: "Read queue.ts", status, startedAt: 1, endedAt: status === "completed" ? 2001 : null },
+  });
+  const view = render(<SubagentCards blocks={[agent("a", "running"), agent("b", "running")]} />, { wrapper: mac.phone!.wrapper });
+  expect(screen.getByText("2 agents")).toBeTruthy();
+  // The list reuses the view for a row whose agents are all done: it has no head, as when mounted fresh.
+  view.rerender(<SubagentCards blocks={[agent("c", "completed"), agent("d", "completed")]} />);
+  expect(screen.queryByText("2 agents")).toBeNull();
+});
+
 it("folds a long brief behind a button until asked for whole", async () => {
   const brief = Array.from({ length: 12 }, (_, index) => `Check case ${index + 1}.`).join("\n");
   // The page lays nothing out, so the brief reads as tall as its twelve lines are on the phone.

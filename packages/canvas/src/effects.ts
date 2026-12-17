@@ -1,5 +1,5 @@
 import type { CanvasNode, CanvasNodePatch, CanvasOp } from "@openorc/protocol";
-import { nestedFields } from "./model.js";
+import { isNestedField, nestedFields } from "./model.js";
 import { sameData } from "./same.js";
 import type { Change, DocStore } from "./store.js";
 
@@ -15,8 +15,8 @@ const fixed = new Set<string>(["id", ...nestedFields]);
 const placeKeys = new Set(["parentId", "index"]);
 
 /**
- * The net effect of changes to one canvas: each layer as the first of them found it and as the last left it, so a drag
- * of 200 moves holds one pair per layer. `revert` is the one rule that takes changes back, for undo and redo alike.
+ * The net effect of changes to one canvas: each layer as it was before them and as the last left it, so a drag of 200
+ * moves holds one pair per layer. Only what the changes themselves wrote differs between the two. `revert` is the one rule that takes changes back, for undo and redo alike.
  */
 export class Effect {
   private readonly nodes = new Map<string, NodeEffect>();
@@ -27,10 +27,15 @@ export class Effect {
     return effect;
   }
 
-  /** Folds a later change in: layers it touched keep their first before and take its after. */
+  /**
+   * Folds a later change in: layers it touched take its after. Their before stays as the first change found them, but
+   * for what someone else wrote between the changes, which is no part of this effect and so counts as found that way.
+   */
   record(change: Change): void {
     for (const [id, after] of change.after) {
-      const before = this.nodes.has(id) ? this.nodes.get(id)!.before : (change.before.get(id) ?? null);
+      const known = this.nodes.get(id);
+      const found = change.before.get(id) ?? null;
+      const before = known ? withOthers(known, found) : found;
       if (!before && !after) this.nodes.delete(id);
       else this.nodes.set(id, { before, after });
     }
@@ -107,6 +112,41 @@ export class Effect {
     }
     return depth;
   }
+}
+
+/**
+ * A layer as it was before some changes, with what others have done to it since the last of them, where `found` is how
+ * the next change found it. A key the changes had left alone that holds something else now was written by someone
+ * else, so it takes their value: a revert then leaves it as they set it.
+ */
+function withOthers({ before, after }: NodeEffect, found: CanvasNode | null): CanvasNode | null {
+  if (!before || !after || !found) return before;
+  const was = before as unknown as Record<string, unknown>;
+  const left = after as unknown as Record<string, unknown>;
+  const now = found as unknown as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...before };
+  for (const key of new Set([...Object.keys(left), ...Object.keys(now)])) {
+    if (key === "id") continue;
+    if (isNestedField(key)) next[key] = othersKeys(was[key] as Flat | undefined, left[key] as Flat | undefined, now[key] as Flat | undefined);
+    else if (sameData(was[key], left[key]) && !sameData(left[key], now[key])) next[key] = now[key];
+    if (next[key] === undefined) delete next[key];
+  }
+  return next as unknown as CanvasNode;
+}
+
+type Flat = Record<string, unknown>;
+
+/** The same for a field patches merge key by key, such as style. */
+function othersKeys(was: Flat | undefined, left: Flat = {}, now: Flat = {}): Flat | undefined {
+  const mine = was ?? {};
+  const theirs = [...new Set([...Object.keys(left), ...Object.keys(now)])].filter((key) => mine[key] === left[key] && left[key] !== now[key]);
+  if (!theirs.length) return was;
+  const next = { ...mine };
+  for (const key of theirs) {
+    if (now[key] === undefined) delete next[key];
+    else next[key] = now[key];
+  }
+  return next;
 }
 
 /** Removals for layers the changes made, leaving out those inside another layer being removed. */

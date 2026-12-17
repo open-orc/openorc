@@ -21,6 +21,32 @@ export const claudeAccounts = {
     if (!value) throw new Error("This Claude account is no longer available. Choose an account in Settings → Connections.");
     return row.parse(value);
   },
+  /** Whether the account is still there: not one removed since, nor one never added. */
+  has(db: Db, id: string): boolean {
+    return db.stmt("SELECT 1 FROM claude_accounts WHERE id = ? AND removed_at IS NULL").get(id) !== undefined;
+  },
+  /** The added accounts removed so far. */
+  removed(db: Db): string[] {
+    return (db.stmt("SELECT id FROM claude_accounts WHERE removed_at IS NOT NULL AND kind = 'managed'").all() as { id: string }[]).map((account) => account.id);
+  },
+  /**
+   * The Claude sessions conversations recorded on another account than the one each is on now, with that account, for
+   * conversations on an account other than `id` that is still there. The ones kept in `id`'s folder are what its
+   * removal has to hand over.
+   */
+  sessionsElsewhere(db: Db, id: string): { sessionId: string; accountId: string }[] {
+    const rows = db
+      .stmt(
+        `SELECT DISTINCT r.external_session_id AS sessionId, t.claude_account_id AS accountId
+         FROM runs r
+         JOIN threads t ON t.id = r.thread_id
+         JOIN claude_accounts a ON a.id = t.claude_account_id AND a.removed_at IS NULL
+         WHERE r.agent = 'claude' AND r.external_session_id IS NOT NULL AND r.claude_account_id IS NOT t.claude_account_id AND t.claude_account_id != ?
+         ORDER BY 1`,
+      )
+      .all(id);
+    return z.array(z.object({ sessionId: z.string(), accountId: z.string() })).parse(rows);
+  },
   defaultId(db: Db): string {
     return settings.get(db, defaultKey) ?? DEFAULT_CLAUDE_ACCOUNT;
   },

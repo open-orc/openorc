@@ -1,5 +1,5 @@
 import { createElement, Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { arrowHead, capSize, connectorGeometry, connectorStyle, drawnStyle, imageAddress, sanitizeSvg, scopeSvgIds, tagOf, type DocStore, type Point } from "@openorc/canvas";
+import { arrowHead, capSize, connectorGeometry, connectorStyle, drawnStyle, drawnValues, imageAddress, sanitizeSvg, scopeSvgIds, tagOf, type DocStore, type Point } from "@openorc/canvas";
 import type { CanvasNode, CanvasTextSpan } from "@openorc/protocol";
 import { editText } from "../../lib/canvas/text";
 import { useCanvasView, useLayoutTick, useViewState, type CanvasView } from "../../lib/canvas/view";
@@ -45,7 +45,10 @@ const drawnTags = new Set([
 const voidTags = new Set(["hr", "input", "textarea"]);
 
 const svgCache = new Map<string, string>();
-/** Markup cleaned again where it is drawn, with its ids scoped to the layer so copies never draw from each other's gradients. */
+/**
+ * Markup cleaned again where it is drawn, so a layer kept before a cleaning rule existed is held to it too, with its ids
+ * scoped to the layer so copies never draw from each other's gradients.
+ */
 function safeSvg(markup: string, id: string): string {
   let clean = svgCache.get(markup);
   if (clean === undefined) {
@@ -81,7 +84,11 @@ function lines(text: string): ReactNode[] {
 function textContent(node: CanvasNode): ReactNode {
   if (!node.spans) return lines(node.text ?? "");
   return node.spans.map((span: CanvasTextSpan, i) =>
-    span.style || span.href ? createElement(span.href ? "a" : "span", { key: i, style: span.style as CSSProperties }, lines(span.text)) : <Fragment key={i}>{lines(span.text)}</Fragment>,
+    span.style || span.href ? (
+      createElement(span.href ? "a" : "span", { key: i, style: span.style && (drawnValues(span.style) as CSSProperties) }, lines(span.text))
+    ) : (
+      <Fragment key={i}>{lines(span.text)}</Fragment>
+    ),
   );
 }
 

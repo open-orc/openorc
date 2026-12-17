@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { canvases, Db, projects } from "@openorc/db";
-import { canvasLink } from "@openorc/protocol";
+import { canvasLink, canvasRpcParams, type CanvasToolInput } from "@openorc/protocol";
 import type { Broadcast } from "../transport.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CanvasAgent, type CanvasCaller } from "./agent.js";
@@ -117,7 +117,36 @@ describe("canvas agent", () => {
   });
 });
 
+describe("a call that fails", () => {
+  const run = async (input: CanvasToolInput) => agent.run(caller, input);
+
+  it("leaves no canvas behind in a project that had none", async () => {
+    await expect(run({ action: "write", html: "<div>Card</div>", parentId: "missing" })).rejects.toThrow("no layer missing");
+    await expect(run({ action: "write", html: `${"<div>".repeat(4_000)}x${"</div>".repeat(4_000)}` })).rejects.toThrow("nests more than 200 elements deep");
+    expect(service.list(caller.projectId)).toEqual([]);
+  });
+
+  it("says so when a write holds nothing a canvas keeps", async () => {
+    await expect(run({ action: "write", html: "<script>steal()</script><style>body{display:none}</style>" })).rejects.toThrow("holds nothing a canvas keeps");
+    expect(service.list(caller.projectId)).toEqual([]);
+  });
+
+  it("keeps the canvas it wrote to before, and what was on it", async () => {
+    await run({ action: "write", html: "<div>Card</div>" });
+    await expect(run({ action: "write", html: "<div>More</div>", parentId: "missing" })).rejects.toThrow("no layer missing");
+    const [canvas] = service.list(caller.projectId);
+    expect(service.document(canvas!.id).nodes).toHaveLength(1);
+  });
+});
+
 describe("canvas files", () => {
+  it("names a canvas after a file with a long name, cut to what a name holds", async () => {
+    const fileName = `${"n".repeat(230)}.orccanvas`;
+    const content = JSON.stringify({ format: "openorc.canvas", version: 1, nodes: [] });
+    expect(canvasRpcParams["canvas.import"].safeParse({ projectId: caller.projectId, fileName, content }).success).toBe(true);
+    expect((await files.import(caller.projectId, fileName, content)).name).toBe("n".repeat(200));
+  });
+
   it("exports a canvas with its images and opens it as an independent copy", async () => {
     const canvas = service.create(caller.projectId, "Flows");
     const { src } = await files.addImage(canvas.id, "image/png", PNG.toString("base64"));

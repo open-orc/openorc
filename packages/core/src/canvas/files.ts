@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:
 import path from "node:path";
 import { canvases, type Db } from "@openorc/db";
 import { ASSET_PREFIX, assetFileOf, canvasFileName, imagesShown, readCanvasFile, renameImages, writeCanvasFile } from "@openorc/canvas";
-import type { CanvasImageType, CanvasSummary } from "@openorc/protocol";
+import { CANVAS_LIMITS, type CanvasImageType, type CanvasSummary } from "@openorc/protocol";
 import { MAX_IMAGE_FILE_BYTES } from "../services/profile-assets.js";
 import type { CanvasFonts } from "./fonts.js";
 import type { CanvasService } from "./service.js";
@@ -59,7 +59,7 @@ export class CanvasFiles {
       names.set(file, type ? await this.keep(Buffer.from(data, "base64"), type) : null);
     }
     await this.deps.fonts.adopt(opened.fonts);
-    const canvas = this.deps.service.create(projectId, opened.name ?? path.parse(fileName).name, id);
+    const canvas = this.deps.service.create(projectId, opened.name ?? path.parse(fileName).name.slice(0, CANVAS_LIMITS.name), id);
     canvases.save(this.deps.db, id, renameImages(opened.nodes, names), []);
     return canvas;
   }

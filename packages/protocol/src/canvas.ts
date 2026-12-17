@@ -9,6 +9,11 @@ import { z } from "zod";
 /** Limits a canvas keeps whoever writes to it. */
 export const CANVAS_LIMITS = { layers: 20_000, opsPerEdit: 5_000, text: 100_000, svg: 200_000, name: 200, fileBytes: 100 * 1024 * 1024 } as const;
 
+/** Why an edit that would take a canvas past its layers is refused, by the core and by a window before it shows the edit. */
+export const CANVAS_FULL = `A canvas holds at most ${CANVAS_LIMITS.layers.toLocaleString("en-US")} layers.`;
+/** What a call on a deleted canvas is told. A window knows by it that trying again cannot work. */
+export const CANVAS_GONE = "This canvas no longer exists.";
+
 /** CSS declarations in React's camelCase form. A number means pixels unless the property is unitless. */
 export type CanvasStyle = Record<string, string | number>;
 
@@ -225,8 +230,8 @@ export const canvasRpcParams = {
   "canvas.apply": z.object({ canvasId: CanvasId, client: z.string().min(1).max(64), seq: z.number().int().positive(), ops: z.array(CanvasOpSchema).max(CANVAS_LIMITS.opsPerEdit) }).strict(),
   /** Writes the canvas as one file where the person picks in the Save dialog. Null when they cancel. */
   "canvas.export": z.object({ canvasId: CanvasId }).strict(),
-  /** A canvas file's contents, as a person dropped or picked it, as a new canvas of the project. */
-  "canvas.import": z.object({ projectId: z.string().min(1).max(200), fileName: Short, content: z.string().max(CANVAS_LIMITS.fileBytes) }).strict(),
+  /** A canvas file's contents, as a person dropped or picked it, as a new canvas of the project. The file's name, however long, names a canvas that has none. */
+  "canvas.import": z.object({ projectId: z.string().min(1).max(200), fileName: z.string().max(1_000), content: z.string().max(CANVAS_LIMITS.fileBytes) }).strict(),
   /** Keeps an image for a canvas and returns the source its image layers use. `data` is base64. */
   "canvas.addImage": z
     .object({

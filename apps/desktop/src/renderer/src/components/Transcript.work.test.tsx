@@ -1,5 +1,5 @@
 import { emptyRun, type Block } from "@openorc/client";
-import type { AgentEvent, ProviderUsage } from "@openorc/protocol";
+import { toolDigest, type AgentEvent, type ProviderUsage } from "@openorc/protocol";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -630,4 +630,122 @@ it("counts work steps without counting the separately displayed child cards agai
   // A turn that came to agents' findings says so; its children are counted once, as agents.
   expect(receipt().textContent).toContain("2 agents");
   expect(receipt().textContent).not.toMatch(/\d steps?/);
+});
+
+/** A shell call, by the script it ran. */
+const script = (id: string, extra: Partial<Extract<Block, { kind: "tool" }>> = {}): Block => ({ ...tool, id, name: "Bash", input: { command: `node ${id}.mjs` }, output: "ok", done: true, ...extra });
+/** The lines of a step in view, by the script each ran. */
+const scripts = () => [...document.querySelectorAll(".work-acts .work-act-head")].map((head) => /(\w)\.mjs/.exec(head.textContent ?? "")?.[1]);
+
+it("folds a finished step into one sentence of what it did, its failures counted in red", () => {
+  render(<WorkTranscript runId="run" blocks={[script("a"), script("b", { output: "boom", isError: true, status: "error" }), reply, end]} />);
+  fireEvent.click(receipt());
+  const sentence = document.querySelector(".work-sentence")!;
+  expect(sentence.textContent).toBe("Ran 2\u00a0commands, 1\u00a0failed");
+  expect(sentence.querySelector('[data-tone="bad"]')!.textContent).toBe("1\u00a0failed");
+  expect(sentence.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("says a step the turn's end stopped was stopped, in its sentence, on its line and in the receipt", () => {
+  const tests: Block = { ...tool, id: "tests", name: "Bash", input: { command: "npx vitest run" }, output: undefined, done: true, status: "cancelled" };
+  render(<WorkTranscript runId="run" blocks={[{ ...tool, done: true }, tests, { ...end, outcome: "cancelled" }]} />);
+  // A run the stop cut short proved nothing.
+  expect(receipt().getAttribute("aria-label")).not.toMatch(/passed/);
+  fireEvent.click(receipt());
+  const sentence = document.querySelector(".work-sentence")!;
+  expect(sentence.textContent).toBe("Read source.ts, 1\u00a0stopped");
+  fireEvent.click(sentence);
+  expect([...document.querySelectorAll(".work-act-result")].map((result) => result.textContent)).toEqual(["", "Stopped"]);
+});
+
+it("keeps a running step's lines in view, and rolls up only the ones that are over", () => {
+  const going = (id: string) => script(id, { output: undefined, done: false });
+  const { rerender } = render(<WorkTranscript runId="run" blocks={["a", "b", "c", "d", "e"].map(going)} live />);
+  // Five commands started together: none has run yet, so no sentence says they did.
+  expect(document.querySelector(".work-sentence")).toBeNull();
+  expect(scripts()).toEqual(["a", "b", "c", "d", "e"]);
+  rerender(<WorkTranscript runId="run" blocks={[script("a"), going("b"), script("c"), script("d"), going("e"), going("f")]} live />);
+  expect(document.querySelector(".work-sentence")!.textContent).toBe("Ran 2\u00a0commands");
+  expect(scripts()).toEqual(["b", "d", "e", "f"]);
+});
+
+it("keeps a line the reader is on in view, focused and open, as the step's earlier lines roll up", () => {
+  const { rerender } = render(<WorkTranscript runId="run" blocks={["a", "b", "c", "d"].map((id) => script(id))} live />);
+  const held = screen.getAllByRole("button").find((button) => /b\.mjs/.test(button.textContent ?? ""))!;
+  held.focus();
+  fireEvent.click(held);
+  expect(held.getAttribute("aria-expanded")).toBe("true");
+  rerender(<WorkTranscript runId="run" blocks={["a", "b", "c", "d", "e", "f"].map((id) => script(id))} live />);
+  // The lines around it rolled into a sentence; it is the same line, where the reader left it.
+  expect(document.querySelector(".work-sentence")!.textContent).toBe("Ran 2\u00a0commands");
+  expect(scripts()).toEqual(["b", "d", "e", "f"]);
+  expect(held.isConnected).toBe(true);
+  expect(document.activeElement).toBe(held);
+  expect(held.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("reads a run's output from the thread's log when the loaded page left it out", async () => {
+  const printed = Array.from({ length: 300 }, (_, at) => `built part ${at + 1}`).join("\n");
+  const build = script("build", { output: undefined, outputOmitted: true, digest: toolDigest(printed) ?? undefined, runId: "run" });
+  vi.mocked(core.call).mockResolvedValue({ output: printed } as never);
+  render(<WorkTranscript runId="run" blocks={[build, reply, end]} />);
+  fireEvent.click(receipt());
+  const row = line(/build\.mjs/);
+  fireEvent.click(row);
+  await waitFor(() => expect(piece(row).querySelector(".more-lines")?.textContent).toBe("288 earlier lines"));
+  expect(core.call).toHaveBeenCalledWith("events.toolOutput", { runId: "run", toolCallId: "build" });
+  fireEvent.click(piece(row).querySelector(".more-lines")!);
+  expect(piece(row).querySelector(".work-output")!.textContent).toContain("built part 1built part 2");
+  vi.mocked(core.call).mockReset();
+});
+
+it("opens an activity that has no words to what it carries, as an item the app does not read yet arrives", () => {
+  const unknown: Block = { id: "new", kind: "activity", label: "Codex activity: newThing", status: "success", text: "", detail: { type: "newThing", note: "kept for later" } };
+  const failed: Block = { id: "bad", kind: "activity", label: "Codex activity: contextCompaction", status: "error", text: "", detail: { type: "contextCompaction", error: "window too small" } };
+  render(<WorkTranscript runId="run" blocks={[unknown, failed, end]} />);
+  fireEvent.click(receipt());
+  const row = screen.getByRole("button", { name: "Codex activity: newThing" });
+  expect(row.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(row);
+  expect(document.querySelector(".work-notice-raw")!.textContent).toContain("kept for later");
+  // One that failed says so in red and still opens to its reason.
+  const bad = screen.getByRole("button", { name: "Codex activity: contextCompaction failed" });
+  expect(bad.getAttribute("data-tone")).toBe("bad");
+  fireEvent.click(bad);
+  expect(document.body.textContent).toContain("window too small");
+});
+
+it("says how a hook that never finished was cut short, not that it ran", () => {
+  const hook: Block = { id: "hook", kind: "activity", label: "Hook: preToolUse", status: "cancelled", text: "" };
+  render(<WorkTranscript runId="run" blocks={[hook, { ...end, outcome: "cancelled" }]} />);
+  fireEvent.click(receipt());
+  expect(screen.getByRole("button", { name: "The preToolUse hook Interrupted" })).toBeTruthy();
+  expect(screen.queryByText(/Ran the preToolUse hook/)).toBeNull();
+});
+
+it("draws the start of a very large written file and of a very long line, with the file for the rest", () => {
+  const write = (id: string, path: string, content: string): Block => ({
+    ...tool,
+    id,
+    name: "Write",
+    input: { file_path: path, content },
+    output: `File created successfully at: ${path}`,
+    done: true,
+  });
+  const big = Array.from({ length: 450 }, (_, at) => `export const part${at} = ${at};`).join("\n");
+  render(<WorkTranscript runId="run" blocks={[write("big", "src/big.ts", big), write("min", "src/app.min.js", "x".repeat(5000)), reply, end]} />);
+  fireEvent.click(receipt());
+  const large = line(/big\.ts/);
+  fireEvent.click(large);
+  // Folded, the diff offers what an opened one draws; opened, the file is the way to the rest.
+  const more = piece(large).querySelector<HTMLElement>(".more-lines")!;
+  expect(more.textContent).toContain("391 more lines");
+  expect(piece(large).querySelector(".work-diff-rest")).toBeNull();
+  fireEvent.click(more);
+  expect(piece(large).querySelectorAll(".work-diff-row")).toHaveLength(400);
+  expect(piece(large).querySelector(".work-diff-rest")!.textContent).toBe("50 more lines in big.ts");
+  const long = line(/app\.min\.js/);
+  fireEvent.click(long);
+  expect(piece(long).querySelector(".work-diff-text")!.textContent).toHaveLength(1001);
+  expect(piece(long).querySelector(".work-diff-rest a")!.textContent).toBe("app.min.js in full");
 });

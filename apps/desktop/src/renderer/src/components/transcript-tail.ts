@@ -64,33 +64,46 @@ export function useTail(parentRef: RefObject<HTMLElement | null>, pinned: RefObj
 }
 
 /**
+ * A row that opens in place, such as a turn's steps. A menu or popover's trigger also says whether it is open, but it
+ * names what pops up, and that is drawn over the conversation instead of in it.
+ */
+const ROW = "[aria-expanded]:not([aria-haspopup])";
+
+/**
  * Hands the view to the reader and takes it back. Scrolling, wheeling, dragging or paging up lets go of the newest
- * turn, and so does opening something to read, such as a turn's steps, which then stays where it was pressed instead
- * of following the newest turn away; arriving at the bottom again takes hold. `moved` hears each scroll once that is
- * settled.
+ * turn, and arriving at the bottom again takes hold. Opening a row to read, such as a turn's steps, lets go too, so
+ * the row stays where it was pressed instead of following the newest turn away; closing it takes hold again, unless
+ * the reader has moved away since. A key that presses a row sends the same click, so it reads as the pointer does.
+ * `moved` hears each scroll once that is settled.
  */
 export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: RefObject<boolean>, lastScrollTop: RefObject<number>, moved?: (el: HTMLElement) => void) {
   useEffect(() => {
     const el = parentRef.current;
     if (!el) return;
     const atBottom = () => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+    // The rows opened from the newest turn and still open. While there are any, the view is held only for reading them.
+    const reading = new Set<Element>();
+    const hold = (following: boolean) => {
+      pinned.current = following;
+      reading.clear();
+    };
     const onScroll = () => {
       const top = el.scrollTop;
       // The browser also moves up to stay in range when the view grows or the content shrinks, such as the
       // composer emptying after a send. That leaves the view at the bottom, so only rising above it lets go.
-      if (top < lastScrollTop.current && !atBottom()) pinned.current = false;
-      else if (top > lastScrollTop.current && atBottom()) pinned.current = true;
+      if (top < lastScrollTop.current && !atBottom()) hold(false);
+      else if (top > lastScrollTop.current && atBottom()) hold(true);
       lastScrollTop.current = top;
       moved?.(el);
     };
     // Input arrives before scroll events. Release the tail before a render or
     // ResizeObserver can undo the first few pixels of an upward gesture.
     const readUp = () => {
-      if (el.scrollTop > 0) pinned.current = false;
+      if (el.scrollTop > 0) hold(false);
     };
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) readUp();
-      else if (event.deltaY > 0 && atBottom()) pinned.current = true;
+      else if (event.deltaY > 0 && atBottom()) hold(true);
     };
     let touchY: number | undefined;
     const onTouchStart = (event: TouchEvent) => {
@@ -106,8 +119,19 @@ export function useReaderHold(parentRef: RefObject<HTMLElement | null>, pinned: 
       if (event.key === " " && event.target instanceof Element && event.target.closest('button, [role="button"], summary')) return;
       if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) readUp();
     };
+    // The click arrives before the row changes, so it still says what it was.
     const onClick = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('[aria-expanded="false"]')) pinned.current = false;
+      const row = event.target instanceof Element ? event.target.closest(ROW) : null;
+      if (!row) return;
+      if (row.getAttribute("aria-expanded") === "false") {
+        if (pinned.current || reading.size > 0) reading.add(row);
+        pinned.current = false;
+        return;
+      }
+      if (!reading.delete(row)) return;
+      // A row that has left the conversation, as a turn's work does when it folds, is no longer being read.
+      for (const other of reading) if (!other.isConnected) reading.delete(other);
+      if (reading.size === 0) pinned.current = true;
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });

@@ -518,7 +518,8 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
   grid-template-columns: minmax(0, 1fr);
 }
 /* The rows are cut at the stuck label's foot, 28px under the list's top, following the scroll: nothing while
-   they start below that line, all of them once they end above it. */
+   they start below that line, all of them once they end above it. Only the top edge cuts: the other three run
+   4px past the list, the reach of a row's focus ring, which would lose its sides and foot at the list's own box. */
 .sidebar-project-head + .sidebar-thread-list {
   animation: sidebar-rows-under-label linear forwards;
   animation-timeline: view(block 28px 0px);
@@ -526,10 +527,10 @@ button.sidebar-nav-row:active:not([aria-current="page"]) {
 }
 @keyframes sidebar-rows-under-label {
   from {
-    clip-path: inset(0 0 0 0);
+    clip-path: inset(0 -4px -4px);
   }
   to {
-    clip-path: inset(100% 0 0 0);
+    clip-path: inset(100% -4px -4px);
   }
 }
 .sidebar-project-head > * {

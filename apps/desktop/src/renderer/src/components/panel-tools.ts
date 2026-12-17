@@ -11,8 +11,11 @@ export type PanelContext =
   /** `thread`: the one the task runs in, whose folder the task's terminal and files are in. */
   | { kind: "task"; task: Task; project: Project; thread?: ThreadSummary | null | undefined }
   | { kind: "project"; project: Project }
-  /** `agent` and `claudeAccountId`: the ones chosen to start it. `agent` is null on OpenOrc Cloud, whose machine runs it. */
-  | { kind: "newthread"; project: Project; workingDirectory: string; changes: boolean; agent: AgentKind | null; claudeAccountId: string };
+  /**
+   * `worktree`: it will start in a new worktree instead of `workingDirectory`. `agent` and `claudeAccountId`: the ones
+   * chosen to start it. `agent` is null on OpenOrc Cloud, whose machine runs it.
+   */
+  | { kind: "newthread"; project: Project; workingDirectory: string; changes: boolean; worktree: boolean; agent: AgentKind | null; claudeAccountId: string };
 
 export const panelTools = {
   newtab: { label: panelToolLabels.newtab, icon: Globe },
@@ -68,10 +71,13 @@ export function panelFileScope(context: PanelContext): FileSelection["scope"] {
   return { kind: "project", id: context.project.id };
 }
 
-/** Whose instruction files the panel shows: its thread's, or before one starts, those its chosen agent would read. */
+/**
+ * Whose instruction files the panel shows: its thread's, or before one starts, those its chosen agent would read. None
+ * before a worktree start: that folder is made from the last commit, so the checkout's files are not the ones it reads.
+ */
 export function instructionsOf(context: PanelContext): RpcParams<"instructions.list"> | null {
   if (context.kind === "thread") return { threadId: context.thread.id };
-  if (context.kind !== "newthread" || !context.agent) return null;
+  if (context.kind !== "newthread" || !context.agent || context.worktree) return null;
   return { threadId: null, project: newThreadFolder(context), agent: context.agent, claudeAccountId: context.claudeAccountId };
 }
 
