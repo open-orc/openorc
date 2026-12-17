@@ -17,8 +17,6 @@ allowBuilds:
   # Its install script only downloads ~350 MB of CUDA providers on Linux x64. Embeddings run on the CPU binaries the
   # package already ships.
   onnxruntime-node: false
-  "@vgpu/adapter-node": false
-  webgpu: false
 
 patchedDependencies:
   "@legendapp/list@3.6.0": patches/@legendapp__list@3.6.0.patch

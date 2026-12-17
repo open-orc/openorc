@@ -275,7 +275,7 @@ export function Main({ children }: { children: React.ReactNode }) {
 function ScreenFailure({ title, failure }: { title: string; failure: Failure }) {
   return (
     <>
-      <TopBar orcling={false}>
+      <TopBar>
         <span />
       </TopBar>
       <div className="flex-1 min-h-0">

@@ -1,4 +1,4 @@
-import { WORKSPACE_ID, type Project, type Task, type ThreadSummary } from "@openorc/protocol";
+import { WORKSPACE_ID, type AgentKind, type Project, type ProjectScope, type RpcParams, type Task, type ThreadSummary } from "@openorc/protocol";
 import { fileCount, pageLabel, panelToolLabels, tabsFor as sharedTabsFor, type PanelTool } from "@openorc/client";
 import type { FileSelection, PanelTab } from "../lib/layout";
 import { pageType, type PanelPage } from "../lib/panel-tabs";
@@ -11,7 +11,11 @@ export type PanelContext =
   /** `thread`: the one the task runs in, whose folder the task's terminal and files are in. */
   | { kind: "task"; task: Task; project: Project; thread?: ThreadSummary | null | undefined }
   | { kind: "project"; project: Project }
-  | { kind: "newthread"; project: Project; workingDirectory: string; changes: boolean };
+  /**
+   * `worktree`: it will start in a new worktree instead of `workingDirectory`. `agent` and `claudeAccountId`: the ones
+   * chosen to start it. `agent` is null on OpenOrc Cloud, whose machine runs it.
+   */
+  | { kind: "newthread"; project: Project; workingDirectory: string; changes: boolean; worktree: boolean; agent: AgentKind | null; claudeAccountId: string };
 
 export const panelTools = {
   newtab: { label: panelToolLabels.newtab, icon: Globe },
@@ -54,11 +58,27 @@ export function panelDirectory(context: PanelContext): string {
   return context.project.rootPath;
 }
 
+/** The folder a new thread would start in: the one chosen for a Workspace conversation, any other project's checkout. */
+function newThreadFolder(context: Extract<PanelContext, { kind: "newthread" }>): ProjectScope {
+  const { id } = context.project;
+  return id === WORKSPACE_ID ? { kind: "project", id, workingDirectory: context.workingDirectory } : { kind: "project", id };
+}
+
 export function panelFileScope(context: PanelContext): FileSelection["scope"] {
   if (context.kind === "thread") return { kind: "thread", id: context.thread.id };
   if (context.kind === "task") return { kind: "task", id: context.task.id };
-  if (context.kind === "newthread" && context.project.id === WORKSPACE_ID) return { kind: "project", id: context.project.id, workingDirectory: context.workingDirectory };
+  if (context.kind === "newthread") return newThreadFolder(context);
   return { kind: "project", id: context.project.id };
+}
+
+/**
+ * Whose instruction files the panel shows: its thread's, or before one starts, those its chosen agent would read. None
+ * before a worktree start: that folder is made from the last commit, so the checkout's files are not the ones it reads.
+ */
+export function instructionsOf(context: PanelContext): RpcParams<"instructions.list"> | null {
+  if (context.kind === "thread") return { threadId: context.thread.id };
+  if (context.kind !== "newthread" || !context.agent || context.worktree) return null;
+  return { threadId: null, project: newThreadFolder(context), agent: context.agent, claudeAccountId: context.claudeAccountId };
 }
 
 /** A tool every OpenOrc app has, which a cloud thread's server may hold back. The rest are this window's own. */
@@ -80,40 +100,73 @@ const drawsHere = (context: PanelContext) => context.kind !== "thread" || contex
  */
 export function tabsFor(context: PanelContext): PanelTab[] {
   const tools: PanelTab[] = sharedTabsFor(context);
+  if (context.kind === "project") return tools;
   const own: PanelTab[] = drawsHere(context) ? ["canvas", "device"] : ["device"];
-  if (context.kind === "thread") return ["overview", ...(onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools), ...own];
-  return context.kind === "task" ? [...tools, ...own] : tools;
+  if (context.kind === "task") return [...tools, ...own];
+  const listed = onGitHub(context.project.gitRemote) ? withPullRequests(tools) : tools;
+  return context.kind === "thread" ? ["overview", ...listed, ...own] : [...listed, ...own];
 }
 
-/** The tools that can stand empty. */
-const countedTools = ["changes", "plan", "tasks", "commits", "pulls", "device", "canvas"] as const satisfies readonly PanelTab[];
+/** A tool a panel launches: any but the New tab and Preview pages, which the tab strip and the address bar open. */
+type Launcher = Exclude<PanelTab, "newtab" | "browser">;
+const launcher = (tool: PanelTab): tool is Launcher => tool !== "newtab" && tool !== "browser";
+
+/** The New tab page's groups: what the code holds, the conversation's own record, what runs, and what the project keeps. */
+const toolGroup = {
+  changes: "code",
+  file: "code",
+  commits: "code",
+  pulls: "code",
+  overview: "thread",
+  task: "thread",
+  plan: "thread",
+  tasks: "thread",
+  checkpoints: "thread",
+  orcling: "thread",
+  terminal: "run",
+  device: "run",
+  memory: "project",
+  instructions: "project",
+  canvas: "project",
+} as const satisfies Record<Launcher, string>;
+
+export type ToolGroup = (typeof toolGroup)[Launcher];
+const groupOrder: readonly ToolGroup[] = ["code", "thread", "run", "project"];
+
+/** A New tab page's tools in their groups, each in launcher order. A group the panel offers nothing in is left out. */
+export function groupTools(tools: readonly PanelTab[]): { group: ToolGroup; tools: Launcher[] }[] {
+  const offered = tools.filter(launcher);
+  return groupOrder.map((group) => ({ group, tools: offered.filter((tool) => toolGroup[tool] === group) })).filter((each) => each.tools.length > 0);
+}
+
+/** A group's name on the page. A task's panel holds the task's own record where a thread's holds the thread's. */
+export function groupLabel(group: ToolGroup, context: PanelContext): string {
+  if (group === "thread") return context.kind === "task" ? "Task" : "Thread";
+  return { code: "Code", run: "Run", project: "Project" }[group];
+}
+
+/** The tools whose New tab row says what they hold. */
+const countedTools = ["changes", "commits", "pulls", "tasks", "device", "canvas"] as const satisfies readonly PanelTab[];
 type CountedTool = (typeof countedTools)[number];
 const counted = (tool: PanelTab): tool is CountedTool => countedTools.some((each) => each === tool);
 
-/** The tools looked up now and then, whatever they hold. */
-const referenceTools: readonly PanelTab[] = ["checkpoints", "memory", "instructions"];
-
-/** How much a thread has in each tool that can stand empty: absent until read, and for Commits one where it has any. */
+/** How much a thread has in each counted tool: absent until read. Commits counts the ones origin lacks. */
 export type ToolFacts = Partial<Record<CountedTool, number>>;
 
-/**
- * A thread's tools as its New tab page lays them out: the ones always at hand, then those the thread has something in,
- * each group in launcher order. The empty ones and the ones looked up now and then wait under More. Any other panel has
- * no facts, and shows its few tools whole.
- */
-export function arrangeTools(tools: PanelTab[], facts: ToolFacts | null): { shown: PanelTab[]; more: PanelTab[] } {
-  if (!facts) return { shown: tools, more: [] };
-  const filled = (tool: PanelTab) => counted(tool) && (facts[tool] ?? 0) > 0;
-  const atHand = (tool: PanelTab) => !counted(tool) && !referenceTools.includes(tool);
-  return { shown: [...tools.filter(atHand), ...tools.filter(filled)], more: tools.filter((tool) => !atHand(tool) && !filled(tool)) };
-}
+/** What a row says its tool holds. `running` marks something live on this computer, as a running simulator is. */
+export type ToolDetail = { text: string; running: boolean };
 
-/** What a listed tool holds, said at the end of its row: Changes its files, Tasks and Pull requests how many. */
-export function toolCount(tool: PanelTab, facts: ToolFacts | null): string | null {
+/**
+ * What a listed tool holds, said at the end of its row: Changes its files, Commits the ones waiting to be pushed, Device
+ * what runs, the rest how many.
+ */
+export function toolDetail(tool: PanelTab, facts: ToolFacts | null): ToolDetail | null {
   const count = facts && counted(tool) ? facts[tool] : undefined;
   if (!count) return null;
-  if (tool === "changes") return fileCount(count);
-  return tool === "tasks" || tool === "pulls" ? String(count) : null;
+  if (tool === "changes") return { text: fileCount(count), running: false };
+  if (tool === "commits") return { text: `${count} to push`, running: false };
+  if (tool === "device") return { text: `${count} running`, running: true };
+  return { text: String(count), running: false };
 }
 
 /** A tab's name: a page's title or host, a shell's number, a file's name, else its tool's. */
