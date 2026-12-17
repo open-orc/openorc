@@ -214,7 +214,7 @@ it("shows a thread this window is starting from what it sent, with Retry and Edi
     params: { projectId: "project", agent: "codex", model: "gpt-5", mode: "act", permissionMode: "trusted", workspaceMode: "current", prompt: draft.text },
     choice: { agent: "codex", model: "gpt-5", effort: null, fastMode: false },
     draft,
-    line: { launch: (params) => new Promise((_started, refused) => (sent.push(params), (refuse = refused))), exists: async () => false, forget: () => undefined },
+    line: { launch: (params) => new Promise((_started, refused) => (sent.push(params), (refuse = refused))), started: async () => false, forget: () => undefined },
     giveBack: () => () => undefined,
     reopen,
   });

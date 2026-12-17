@@ -384,7 +384,7 @@ it("opens the thread at once on a Mac that takes the phone's ids, its first mess
 it("settles the starts iOS ended before the Mac answered: one the Mac holds is done, the words of one it does not come back", async () => {
   const saved = (threadId: string, text: string) => ({ threadId, projectId: "openorc", draft: { text, images: [] } });
   mac.phone!.saved.set("starts.mac-1", JSON.stringify([saved("held", "Started after all")]));
-  mac.reads["threads.get"] = { id: "held" };
+  mac.reads["threads.get"] = { id: "held", hasStarted: true };
   const first = open("openorc");
   await waitFor(() => expect(mac.phone!.saved.has("starts.mac-1")).toBe(false));
   expect(first.result.current.draft.prompt).toBe("");
@@ -392,6 +392,14 @@ it("settles the starts iOS ended before the Mac answered: one the Mac holds is d
 
   mac.phone!.saved.set("starts.mac-1", JSON.stringify([saved("cut-off", "Trim the access logs")]));
   mac.reads["threads.get"] = null;
+  const sheet = open("openorc");
+  await waitFor(() => expect(sheet.result.current.draft.prompt).toBe("Trim the access logs"));
+  expect(mac.phone!.saved.has("starts.mac-1")).toBe(false);
+});
+
+it("gives back the words of a start whose thread the Mac made and never started, cut off while it set the worktree up", async () => {
+  mac.phone!.saved.set("starts.mac-1", JSON.stringify([{ threadId: "unstarted", projectId: "openorc", draft: { text: "Trim the access logs", images: [] } }]));
+  mac.reads["threads.get"] = { id: "unstarted", hasStarted: false };
   const sheet = open("openorc");
   await waitFor(() => expect(sheet.result.current.draft.prompt).toBe("Trim the access logs"));
   expect(mac.phone!.saved.has("starts.mac-1")).toBe(false);

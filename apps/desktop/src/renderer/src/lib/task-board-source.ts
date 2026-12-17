@@ -161,7 +161,7 @@ function useProjectBoard(owner: Extract<BoardOwner, { place: "local" | "online" 
   const keeper: BoardKeeper = online ? "online" : "local";
   const columns = boardColumnsOf(owner, kept.data, shared.data?.columns);
   const slots = useMemo(() => board?.slots ?? boardSlots(columns ?? []), [board, columns]);
-  const columnsFor = useCallback((tasks: readonly TaskRecord[]) => taskBoardColumns(tasks, columns, keeper), [columns, keeper]);
+  const columnsFor = useCallback((tasks: readonly TaskRecord[]) => taskBoardColumns(tasks, slots, keeper), [slots, keeper]);
   const save = (next: BoardSlot[]) => {
     if (local) saveLocal.mutate({ projectId: local, columns: next });
     else if (board) saves.save([{ ...board, slots: next }]);

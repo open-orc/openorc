@@ -12,6 +12,8 @@ import { spaceNavigation } from "../lib/space-navigation";
 
 const start = vi.fn();
 const resetStart = vi.fn();
+/** The threads the Mac holds, as `threads.get` answers them by id. */
+let macThreads: Record<string, { hasStarted: boolean }>;
 let projects: Project[];
 /** The project list's first answer has not arrived. */
 let listLoading = false;
@@ -60,7 +62,13 @@ vi.mock("../lib/client", async (original) => ({
   usePermissionSelection: () => ({ permission: "review", ready: true, select: vi.fn(), error: null }),
 }));
 // A start on this Mac goes from the window's port, as it outlives the screen; it reaches the same stand-in.
-vi.mock("../lib/rpc", () => ({ core: { call: async (method: string, params: unknown) => (method === "threads.start" ? start(params) : null), onReady: () => () => {}, onPush: () => () => {} } }));
+vi.mock("../lib/rpc", () => ({
+  core: {
+    call: async (method: string, params: { id: string }) => (method === "threads.start" ? start(params) : (method === "threads.get" && macThreads[params.id]) || null),
+    onReady: () => () => {},
+    onPush: () => () => {},
+  },
+}));
 vi.mock("../lib/skill-commands", async (original) => ({
   projectScope: (await original<typeof import("../lib/skill-commands")>()).projectScope,
   useSkillCommands: (scope: unknown) => (reads.push(["skills.list", { scope }]), { commands: [], onCommandsWanted: () => {} }),
@@ -120,6 +128,7 @@ afterEach(() => {
   if (spaceNavigation.getState().key) spaceNavigation.getState().end();
 });
 beforeEach(() => {
+  macThreads = {};
   gitState = "ready";
   localStorage.clear();
   projects = [makeProject("p1"), makeProject("p2")];
@@ -329,6 +338,19 @@ describe("NewThread", () => {
     render(<NewThread projectId="p1" />);
     const message = screen.getByRole("textbox", { name: "Message" });
     await waitFor(() => expect(messageOf(message)).toBe("Trim the access logs"));
+    expect(localStorage.getItem("openorc.starts.cut-off"), "settled").toBeNull();
+  });
+
+  it("gives back the words of a start a quit cut off while the Mac set its worktree up, which left the thread without a turn", async () => {
+    saveModelDraft("p1", "");
+    macThreads = { "cut-off": { hasStarted: false }, taken: { hasStarted: true } };
+    localStorage.setItem("openorc.starts.cut-off", JSON.stringify({ threadId: "cut-off", projectId: "p1", draft: { text: "Trim the access logs", attachments: [] } }));
+    localStorage.setItem("openorc.starts.taken", JSON.stringify({ threadId: "taken", projectId: "p1", draft: { text: "Sent already", attachments: [] } }));
+    render(<NewThread projectId="p1" />);
+    const message = screen.getByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(messageOf(message)).toBe("Trim the access logs"));
+    await waitFor(() => expect(localStorage.getItem("openorc.starts.taken"), "the Mac holds its first turn").toBeNull());
+    expect(messageOf(message), "sent once, never given back").toBe("Trim the access logs");
     expect(localStorage.getItem("openorc.starts.cut-off"), "settled").toBeNull();
   });
 

@@ -1,10 +1,13 @@
+// @vitest-environment jsdom
 import { spawnSync } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
-import { requestKeys, runInTerminal, runsScripts, typeAtPrompt, type TerminalRequest } from "./terminal-requests";
+import { renderHook } from "@testing-library/react";
+import { REQUEST_WAIT_MS, requestKeys, runInTerminal, runsScripts, typeAtPrompt, useTerminalRefusal, type TerminalRequest } from "./terminal-requests";
 
 vi.mock("./layout", () => ({ useLayout: { getState: () => ({ openThreadPanel: () => {}, setPanel: () => {} }) } }));
 
 const PROMPT = "\x1b[?2004h";
+const TAKEN = "\x1b[?2004l";
 
 /** What a panel shell does with the keys of a request, then whether it is still there and how it reads the next line. */
 function typedInto(shell: string, request: TerminalRequest): string {
@@ -52,7 +55,13 @@ it("takes a shell with no name, as inside a WSL distribution, for a POSIX one, a
   expect(requestKeys(script, { name: "nu", pastes: true })).toBe("\x1b[200~# first\recho one\x1b[201~\r");
 });
 
-it("keeps a request waiting while a program the shell started holds the terminal, and types it once at the shell's own prompt", async () => {
+/** Why the terminal of thread `id` refused `text`, as a block beside it reads it. */
+const refusal = (id: string, text: string) => renderHook(() => useTerminalRefusal({ kind: "thread", id }, text)).result.current;
+
+/** Lets the shell's answer to what was typed arrive. */
+const answered = () => new Promise((done) => setTimeout(done));
+
+it("forgets a request a program holding the terminal did not take, says why, and types it at no later prompt", async () => {
   let holds = false;
   const typed: string[] = [];
   const shell = typeAtPrompt("thread:remote", async (request) => {
@@ -62,13 +71,49 @@ it("keeps a request waiting while a program the shell started holds the terminal
   runInTerminal({ kind: "thread", id: "remote" }, "claude auth login");
   // The far shell's prompt, drawn through ssh.
   shell.output(`far % ${PROMPT}`);
-  await Promise.resolve();
-  expect(typed).toEqual([]);
+  await answered();
+  expect(refusal("remote", "claude auth login")).toBe("Not run. A program is using this terminal.");
   holds = true;
   shell.output(`repo % ${PROMPT}`);
-  await Promise.resolve();
-  shell.output(`repo % ${PROMPT}`);
-  await Promise.resolve();
+  await answered();
+  expect(typed).toEqual([]);
+  // Asked again at the shell's own prompt, it is typed, and the old reason goes.
+  runInTerminal({ kind: "thread", id: "remote" }, "claude auth login");
+  await answered();
   shell.dispose();
   expect(typed).toEqual(["claude auth login"]);
+  expect(refusal("remote", "claude auth login")).toBeNull();
+});
+
+it("refuses a request asked while a command runs, and types it at no later prompt", async () => {
+  const typed: string[] = [];
+  const shell = typeAtPrompt("thread:busy", async (request) => typed.push(request.text) > 0);
+  shell.output(`repo % ${PROMPT}sleep 600${TAKEN}\r\n`);
+  runInTerminal({ kind: "thread", id: "busy" }, "echo later");
+  await answered();
+  expect(refusal("busy", "echo later")).toBe("Not run. A command is still running in this terminal.");
+  expect(refusal("busy", "echo other"), "another block's").toBeNull();
+  shell.output(`^C\r\nrepo % ${PROMPT}`);
+  await answered();
+  shell.dispose();
+  expect(typed).toEqual([]);
+});
+
+it("waits for a new shell's first prompt only so long, then refuses the request and types it at no later prompt", async () => {
+  vi.useFakeTimers();
+  try {
+    const typed: string[] = [];
+    const shell = typeAtPrompt("thread:slow", async (request) => typed.push(request.text) > 0);
+    runInTerminal({ kind: "thread", id: "slow" }, "echo late");
+    vi.advanceTimersByTime(REQUEST_WAIT_MS - 1);
+    expect(refusal("slow", "echo late")).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(refusal("slow", "echo late")).toBe("Not run. This terminal has no prompt to type at.");
+    shell.output(`repo % ${PROMPT}`);
+    await Promise.resolve();
+    shell.dispose();
+    expect(typed).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

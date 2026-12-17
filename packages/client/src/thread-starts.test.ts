@@ -25,7 +25,7 @@ function mac() {
         asked.push(`start ${start.id}`);
         answers.push({ resolve: () => resolve({ thread: { id: start.id } } as RpcResults["threads.start"]), reject });
       }),
-    exists: async () => {
+    started: async () => {
       asks += 1;
       if (!reachable) throw new Error("Your Mac did not answer in time.");
       return holds;

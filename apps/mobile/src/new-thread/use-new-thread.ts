@@ -135,7 +135,7 @@ function useSheetImages(project: ProjectChoice, setDraft: ReturnType<typeof useS
   return { uploading: attach.uploading, chooseImages };
 }
 
-/** The words of starts a kill cut off come back to the sheet once the Mac, reached, says it holds no such thread. */
+/** The words of starts a kill cut off come back to the sheet once the Mac, reached, says it holds no such thread, or one it never started. */
 function useRecoveredStarts(macReach: string | null) {
   useEffect(() => {
     if (!macReach) starts.recover(macHolds, giveBackToSheet);
@@ -221,7 +221,7 @@ function startOnMac(projectId: string, draft: SheetDraft, sent: Sent, held: { ch
     draft: { text: taken.prompt, images: taken.images },
     line: {
       launch: async ({ id, messageId }) => client.mutate("threads.start", { ...macStart(draft, sent, await macPlace(projectId, preferred)), id, messageId }),
-      exists: macHolds,
+      started: macHolds,
       forget: client.forgetThread,
     },
     giveBack: giveBackToSheet,
@@ -229,7 +229,7 @@ function startOnMac(projectId: string, draft: SheetDraft, sent: Sent, held: { ch
   });
 }
 
-const macHolds = async (id: string) => Boolean(await call("threads.get", { id }));
+const macHolds = async (id: string) => Boolean((await call("threads.get", { id }))?.hasStarted);
 
 const giveBackToSheet = (back: TakenBack<Draft>) => returnToSheet(back.projectId, { prompt: back.draft.text, images: back.draft.images });
 

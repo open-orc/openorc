@@ -87,3 +87,49 @@ it("keeps a rename and the stage picked straight after it on a shared board, wit
   await waitFor(() => expect(board.columns[1]).toMatchObject({ name: "Building", stage: "review" }));
   expect(screen.queryByText(/This board changed while you were editing it/)).toBeNull();
 });
+
+/** A shared board of three columns whose save is answered only when the test lets it. */
+function slowBoard() {
+  mayEdit = true;
+  const columns = [column("backlog", "Backlog", "backlog"), column("build", "Build", "in_progress"), column("done", "Done", "done")];
+  const saves: { columns: { id?: string }[] }[] = [];
+  vi.mocked(core.call).mockImplementation(async (method: string, input: unknown) => {
+    if (method === "spaces.status" || method === "spaces.refresh") return taskAccess();
+    if (method === "tasks.online.board") return { revision: 1, columns, mayEdit };
+    if (method !== "tasks.online.saveBoard") throw new Error(`Unexpected board RPC: ${method}`);
+    saves.push(input as (typeof saves)[number]);
+    return new Promise(() => {});
+  });
+  return saves;
+}
+const headings = () => screen.getAllByRole("heading", { level: 2 }).map((each) => each.textContent);
+/** Each column's heading with the column its settings button names, as the board draws them. */
+const settingsByColumn = () => screen.getAllByRole("region").map((each) => [each.querySelector("h2")?.textContent, each.querySelector("button.task-board-column-more")?.getAttribute("aria-label")]);
+
+it("draws a shared board without a column removed from it while the save is unanswered", async () => {
+  const saves = slowBoard();
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Backlog settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove column" }));
+  await waitFor(() => expect(saves).toHaveLength(1));
+  expect(headings()).toEqual(["Build", "Done"]);
+  expect(settingsByColumn()).toEqual([
+    ["Build", "Build settings"],
+    ["Done", "Done settings"],
+  ]);
+  expect(screen.getByText(card.task.title).closest("section")?.querySelector("h2")?.textContent).toBe("Build");
+});
+
+it("draws a shared board's columns in their new order, each with its own settings, while a move's save is unanswered", async () => {
+  const saves = slowBoard();
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Backlog settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move right" }));
+  await waitFor(() => expect(saves).toHaveLength(1));
+  expect(saves[0]!.columns.map((each) => each.id)).toEqual(["build", "backlog", "done"]);
+  expect(settingsByColumn()).toEqual([
+    ["Build", "Build settings"],
+    ["Backlog", "Backlog settings"],
+    ["Done", "Done settings"],
+  ]);
+});

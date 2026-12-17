@@ -139,6 +139,54 @@ it("starts a thread under the id its owner chose, and refuses that id once it is
   expect(threads.list(core.db, { projectId: project.id }).filter((each) => each.id === named.id)).toHaveLength(1);
 });
 
+it("lets a start take over the thread an earlier try of it made and never started, and sends its first message once", async () => {
+  const named = {
+    id: "7c9d1e2f-3a4b-4c5d-8e6f-0a1b2c3d4e5f",
+    messageId: "user-cut-off",
+    projectId: project.id,
+    agent: "codex",
+    model: "fixture-codex",
+    mode: "act",
+    permissionMode: "trusted",
+    prompt: "Cut off",
+  } as const;
+  // As a quit while the worktree is set up leaves it: the thread, and no turn or message.
+  threads.insert(core.db, { id: named.id, projectId: project.id, title: "Cut off", agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "trusted", workspaceMode: "current" });
+  expect(await call("threads.get", { id: named.id })).toMatchObject({ hasStarted: false });
+  const { thread, run } = await call("threads.start", named);
+  expect(thread.id).toBe(named.id);
+  expect(threads.list(core.db, { projectId: project.id }).filter((each) => each.id === named.id)).toHaveLength(1);
+  expect(runs.listForThread(core.db, named.id)).toHaveLength(1);
+  core.ledger.flush();
+  expect(listEvents(core.db, run!.id).filter((event) => event.type === "message.completed" && event.role === "user")).toEqual([
+    expect.objectContaining({ messageId: "user-cut-off", text: "Cut off" }),
+  ]);
+  await expect(call("threads.start", named)).rejects.toThrow(THREAD_EXISTS);
+});
+
+it("refuses a start that names a thread another start is making now, or one of another project", async () => {
+  const server = await core.mcpServer();
+  let connect!: () => void;
+  const connecting = vi.spyOn(core, "mcpServer").mockReturnValueOnce(
+    new Promise((resolve) => {
+      connect = () => resolve(server);
+    }),
+  );
+  const named = { id: "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901", projectId: project.id, agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "trusted", prompt: "Once" } as const;
+  const starting = call("threads.start", named);
+  try {
+    await vi.waitFor(() => expect(connecting).toHaveBeenCalled());
+    // Asked of the service itself: a call about a thread being started waits for the start to end.
+    await expect(core.threads.start({ ...named, effort: undefined, attachments: undefined, title: undefined })).rejects.toThrow(THREAD_EXISTS);
+  } finally {
+    connect();
+    await starting;
+  }
+  const other = projects.insert(core.db, { name: "Other", rootPath: path.join(folder, "other"), defaultBranch: "main", gitRemote: null, settings: {} });
+  const elsewhere = threads.insert(core.db, { projectId: other.id, title: "Elsewhere", agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "trusted" });
+  await expect(call("threads.start", { ...named, id: elsewhere.id })).rejects.toThrow(THREAD_EXISTS);
+});
+
 it("holds reads of a thread its starter already shows until the start ends, and keeps its first message under the starter's id", async () => {
   const id = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
   const starting = call("threads.start", {

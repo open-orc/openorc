@@ -95,30 +95,30 @@ it("types into a shell already waiting at its prompt as soon as the command is a
   expect(terminal.type).toHaveBeenCalledWith("thread:open", "claude auth login\r");
 });
 
-it("holds what is asked while a command runs in the shell, and types it at the next prompt", async () => {
+it("types nothing asked while a command runs in the shell, at its next prompt either", async () => {
   await openShell("thread:busy");
   // The line was taken after the prompt was drawn: `cat`, say, has the keyboard.
   await act(async () => output(`repo % ${PROMPT}cat${TAKEN}\r\n`));
   await act(async () => runInTerminal({ kind: "thread", id: "busy" }, "claude auth login"));
-  expect(terminal.type).not.toHaveBeenCalled();
   await act(async () => output(`repo % ${PROMPT}`));
+  expect(terminal.type).not.toHaveBeenCalled();
+  await act(async () => runInTerminal({ kind: "thread", id: "busy" }, "claude auth login"));
   expect(terminal.type).toHaveBeenCalledExactlyOnceWith("thread:busy", "claude auth login\r");
-  // What was typed is running now, so a second request waits for its prompt too.
+  // What was typed is running now, so a second request is not typed after it.
   await act(async () => runInTerminal({ kind: "thread", id: "busy" }, "claude auth status"));
+  await act(async () => output(`repo % ${PROMPT}`));
   expect(terminal.type).toHaveBeenCalledTimes(1);
 });
 
-it("holds what is asked while ssh shows the far shell's prompt, and types it at the panel shell's own", async () => {
+it("offers what is asked once while ssh shows the far shell's prompt, and types it at no later prompt of the panel shell's own", async () => {
   terminal.type.mockResolvedValueOnce(false);
   await openShell("thread:ssh");
   await act(async () => output(`far % ${PROMPT}`));
   await act(async () => runInTerminal({ kind: "thread", id: "ssh" }, "claude auth login"));
   expect(terminal.type).toHaveBeenCalledTimes(1);
   await act(async () => output(`repo % ${PROMPT}`));
-  expect(terminal.type).toHaveBeenCalledTimes(2);
-  // Typed now, it is not asked for again.
   await act(async () => output(`repo % ${PROMPT}`));
-  expect(terminal.type).toHaveBeenCalledTimes(2);
+  expect(terminal.type).toHaveBeenCalledTimes(1);
 });
 
 it("hands a script to a shell of its own language, as one paste of a here-document", async () => {

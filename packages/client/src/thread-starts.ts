@@ -11,8 +11,12 @@ type StartParams = RpcParams<"threads.start">;
  */
 export interface StartLine {
   launch(params: StartParams): Promise<RpcResults["threads.start"]>;
-  /** Whether the Mac holds the thread. A rejection means no answer came: it is asked again. */
-  exists(threadId: string): Promise<boolean>;
+  /**
+   * Whether the Mac holds the thread with its first turn, which is where it records the first message. A thread it made
+   * and was cut off before starting, as a quit while it sets a worktree up does, is not held: its words are only here,
+   * and a start sent again takes that thread over. A rejection means no answer came: it is asked again.
+   */
+  started(threadId: string): Promise<boolean>;
   forget(threadId: string): void;
 }
 
@@ -83,13 +87,13 @@ export interface ThreadStarts<D> {
   start(input: StartInput<D>): string;
   read(threadId: string): ThreadStart | null;
   subscribe(threadId: string, listener: () => void): () => void;
-  /** A screen read the Mac's own copy of the thread: whatever the start heard, the Mac took it. */
+  /** A screen read the Mac's own copy of the thread, its first turn started: whatever the start heard, the Mac took it. */
   held(threadId: string): void;
   /**
    * Settles the starts a quit or reload cut off, as saved: one the Mac holds is done, and the words of one it does not
    * go back to New thread. One the Mac cannot be asked about now waits for the next time.
    */
-  recover(exists: StartLine["exists"], giveBack: (taken: TakenBack<D>) => void): void;
+  recover(started: StartLine["started"], giveBack: (taken: TakenBack<D>) => void): void;
 }
 
 /** How long a start the Mac took stays shown from here, while the screens read the Mac's own copy. */
@@ -199,14 +203,14 @@ function startStandings<D>(outbox: Outbox<D>, store: StartStore<D>, started: Ret
 /** How the starts a quit or reload cut off are settled, as saved. One shown from here is its own start's to settle. */
 function savedRecovery<D>(store: StartStore<D>, shownHere: (threadId: string) => boolean): ThreadStarts<D>["recover"] {
   const recovering = new Set<string>();
-  return (exists, giveBack) => {
+  return (started, giveBack) => {
     for (const saved of store.read()) {
       const threadId = saved.threadId;
       const settleSaved = async () => {
         if (shownHere(threadId) || recovering.has(threadId) || !store.read().some((each) => each.threadId === threadId)) return;
         recovering.add(threadId);
         try {
-          if (!(await exists(threadId))) giveBack(saved);
+          if (!(await started(threadId))) giveBack(saved);
           store.remove(threadId);
         } catch {
           // No answer, or New thread could not take the words: it stays saved for the next time.
@@ -242,7 +246,7 @@ export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, ke
     if (start?.standing.kind !== "sending") return;
     let held: boolean;
     try {
-      held = await start.input.line.exists(threadId);
+      held = await start.input.line.started(threadId);
     } catch {
       if (started.get(threadId) !== start) return;
       if (asked < ASKS) setTimeout(() => void settle(threadId, failed, asked + 1), ASK_AGAIN_MS);
@@ -320,7 +324,7 @@ export function createThreadStarts<D>(outbox: Outbox<D>, newId: () => string, ke
 
 /**
  * A thread this device is starting, as it changes; null once the Mac holds it, or for any other thread. `held` says the
- * screen read the Mac's own copy of the thread, which settles the start as taken.
+ * screen read the Mac's own copy of the thread with its first turn started, which settles the start as taken.
  */
 export function useThreadStart<D>(starts: ThreadStarts<D>, threadId: string, held = false): ThreadStart | null {
   useEffect(() => {

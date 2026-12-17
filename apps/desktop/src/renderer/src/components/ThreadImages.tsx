@@ -29,7 +29,7 @@ import { RichText } from "./RichText";
 import { codePathLinks } from "../lib/code-path-links";
 import { rehypeMentionNames } from "../lib/mention-names";
 import { CoversPreview } from "../lib/browser-preview";
-import { runScriptInTerminal, useRunsScripts } from "../lib/terminal-requests";
+import { runScriptInTerminal, useRunsScripts, useTerminalRefusal } from "../lib/terminal-requests";
 import { FilePathMenu } from "./FilePathMenu";
 import { ImageDownload } from "./ImageDownload";
 
@@ -404,15 +404,21 @@ const shellFiles: Record<string, string> = { bash: "sh", sh: "sh", shell: "sh", 
 /**
  * A shell block: the code block every language gets, and Run where the conversation has a terminal on this Mac whose
  * shell reads such a block. Run opens that terminal, in the conversation's folder, and hands the block to a shell of
- * its own language as a script.
+ * its own language as a script. A terminal that did not take it says why beside Run, and runs nothing later.
  */
 function ShellBlock({ code, language, isIncomplete }: CustomRendererProps) {
   const { fileScope, commits } = useContext(MediaContext);
   const runs = useRunsScripts();
   const terminal = runs && fileScope && fileScope.kind !== "project" && !commits?.hosted ? fileScope : null;
+  const refusal = useTerminalRefusal(terminal, code);
   const saveAs = `Download as .${shellFiles[language] ?? "sh"}`;
   return (
     <CodeBlock code={code} language={language} isIncomplete={isIncomplete} lineNumbers={false}>
+      {refusal ? (
+        <span role="status" className="truncate">
+          {refusal}
+        </span>
+      ) : null}
       {terminal ? (
         <button type="button" className="p-1" data-tip="Run in terminal" aria-label="Run in terminal" disabled={isIncomplete} onClick={() => runScriptInTerminal(terminal, code, language)}>
           <Play size={14} />

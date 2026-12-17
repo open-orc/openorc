@@ -64,9 +64,9 @@ export function startHere(input: NewThreadSent & { choice: ModelChoice; line: St
   return threadId;
 }
 
-/** The words of starts a quit or reload cut off come back to New thread once the Mac says it holds no such thread. */
+/** The words of starts a quit or reload cut off come back to New thread once the Mac says it holds no such thread, or one it never started. */
 export function recoverStarts(line: StartLine): void {
-  starts.recover(line.exists, giveBack);
+  starts.recover(line.started, giveBack);
 }
 
 const giveBack = (taken: TakenBack<SentDraft>) => returnToNewThread(taken.projectId, taken.draft);

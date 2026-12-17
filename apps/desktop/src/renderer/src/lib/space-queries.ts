@@ -83,7 +83,7 @@ export function useSpaceThread(id: string, options?: RpcQueryOptions<"threads.ge
   const unavailable = Boolean(useUnavailableThread(id)) || frozen;
   const result = useRpc("threads.get", { id }, { ...options, ...(unavailable && { enabled: false }) });
   const known = useSpaceNavigation((state) => state.inventory.find((space) => space.id === state.current)?.threads.find((thread) => thread.id === id));
-  const start = useThreadStart(starts, id, Boolean(result.data));
+  const start = useThreadStart(starts, id, Boolean(result.data?.hasStarted));
   const starting = result.data ? null : start;
   const awaitingAccess = !unavailable && result.isSuccess && result.data === null && known?.owner?.brain === "hosted";
   const data = result.data && known?.projectId ? { ...result.data, projectId: known.projectId } : result.data;

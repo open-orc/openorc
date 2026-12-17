@@ -56,3 +56,15 @@ it("offers no Run until main has said what the panel's shell is", async () => {
   await screen.findByRole("button", { name: "Download as .sh" });
   expect(screen.queryByRole("button", { name: "Run in terminal" })).toBeNull();
 });
+
+it("says beside Run why the terminal did not take the block, until it is run again", async () => {
+  const { requests } = await bashBlock("zsh");
+  const shell = requests.typeAtPrompt("thread:t1", async () => false);
+  shell.output("far % \x1b[?2004h");
+  fireEvent.click(await screen.findByRole("button", { name: "Run in terminal" }));
+  expect((await screen.findByRole("status")).textContent).toBe("Not run. A program is using this terminal.");
+  shell.output("\x1b[?2004l");
+  fireEvent.click(screen.getByRole("button", { name: "Run in terminal" }));
+  expect((await screen.findByRole("status")).textContent).toBe("Not run. A command is still running in this terminal.");
+  shell.dispose();
+});

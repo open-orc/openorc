@@ -20,7 +20,7 @@ import { realpath } from "node:fs/promises";
 import type { Logger } from "../transport.js";
 import { checkpointRefs, unpinProjectRefs } from "./checkpoint-refs.js";
 import { executionFolder } from "./conversation-folder.js";
-import { PendingThreads, newThreadId } from "./pending-threads.js";
+import { PendingThreads, startedThread } from "./pending-threads.js";
 import { inUnvettedCopy } from "./review-copies.js";
 import type { RunService } from "./runs.js";
 import { ThreadAgentTools } from "./thread-agent-tools.js";
@@ -175,7 +175,7 @@ export class ThreadService {
     const project = input.projectId === WORKSPACE_ID ? { ...home, rootPath: await directory(input.workingDirectory ?? home.rootPath) } : home;
     const workspaceMode = input.checkout ? "worktree" : (input.workspaceMode ?? "current");
     await this.workspaces.assertNewThreadWorkspace(project, workspaceMode, Boolean(input.checkout));
-    const id = newThreadId(this.db, input.id);
+    const { id, leftover } = startedThread(this.db, input.id, project.id, (threadId) => this.runs.threadActivity(threadId) !== "idle");
     const title = input.title?.trim() || titleFromPrompt(input.prompt);
     const destination = this.workspaces.threadPath({ id, title, workspaceMode, worktreePath: input.checkout?.path ?? null }, project);
     const started = await this.whileStarting(id, () =>
@@ -185,9 +185,7 @@ export class ThreadService {
         async (workspaceLease) => {
           let thread = this.db.transaction(() => {
             internal?.assertCanAdmit();
-            const admitted = threads.insert(this.db, {
-              id,
-              projectId: project.id,
+            const settings = {
               title,
               agent: input.agent,
               claudeAccountId: input.claudeAccountId,
@@ -197,14 +195,18 @@ export class ThreadService {
               mode: input.mode,
               permissionMode: input.permissionMode,
               workspaceMode,
-            });
-            audit.record(this.db, {
-              actor: "user",
-              action: "thread.create",
-              resourceType: "thread",
-              resourceId: admitted.id,
-              metadata: { projectId: project.id, agent: input.agent, workspaceMode: admitted.workspaceMode },
-            });
+            };
+            // A thread an earlier try of this start left without a turn starts as this try asks.
+            const admitted = leftover ? threads.update(this.db, id, settings) : threads.insert(this.db, { id, projectId: project.id, ...settings });
+            if (!leftover) {
+              audit.record(this.db, {
+                actor: "user",
+                action: "thread.create",
+                resourceType: "thread",
+                resourceId: admitted.id,
+                metadata: { projectId: project.id, agent: input.agent, workspaceMode: admitted.workspaceMode },
+              });
+            }
             if (project.id === WORKSPACE_ID) admitted.workingDirectory = threads.update(this.db, admitted.id, { workingDirectory: project.rootPath }).workingDirectory;
             const adopted = input.checkout ? threads.update(this.db, admitted.id, { worktreePath: input.checkout.path, baseSha: input.checkout.baseSha, branch: input.checkout.branch }) : admitted;
             internal?.onAdmitted(adopted);
