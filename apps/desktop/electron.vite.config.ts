@@ -3,7 +3,6 @@ import { defineConfig } from "electron-vite";
 import { loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import typegpu from "unplugin-typegpu/vite";
 import { builtAccountServer } from "./src/shared/account-server";
 
 // Electron and native modules load at runtime instead of being bundled; they
@@ -60,10 +59,7 @@ export default defineConfig(({ mode }) => {
           },
         },
       },
-      // typegpu compiles the shader components' "use gpu" function bodies to WGSL at
-      // build time. Without it every orb throws "Missing metadata for tgpu.fn function
-      // body" the moment its chunk loads. The shadercn install steps omit this.
-      plugins: [react(), tailwindcss(), typegpu()],
+      plugins: [react(), tailwindcss()],
       define,
       resolve: {
         alias: { "@": resolve(import.meta.dirname, "src/renderer/src") },

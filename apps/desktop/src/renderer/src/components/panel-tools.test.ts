@@ -39,6 +39,7 @@ describe("a thread not started yet", () => {
     project: github,
     workingDirectory: "/repo",
     changes: true,
+    worktree: false,
     agent: "claude",
     claudeAccountId: "work",
     ...patch,
@@ -58,6 +59,16 @@ describe("a thread not started yet", () => {
     expect(instructionsOf(draft({ project: workspace, workingDirectory: "/notes" }))).toMatchObject({ project: { kind: "project", id: WORKSPACE_ID, workingDirectory: "/notes" } });
     expect(tabsFor(draft({ agent: null }))).not.toContain("instructions");
     expect(instructionsOf(draft({ agent: null }))).toBeNull();
+  });
+
+  it("leaves Instructions out while it will start in a worktree, which is made from the last commit and not from the checkout's files", () => {
+    const worktree = draft({ changes: false, worktree: true });
+    expect(groupTools(tabsFor(worktree))).toEqual([
+      { group: "code", tools: ["file", "pulls"] },
+      { group: "run", tools: ["terminal", "device"] },
+      { group: "project", tools: ["memory", "canvas"] },
+    ]);
+    expect(instructionsOf(worktree)).toBeNull();
   });
 });
 

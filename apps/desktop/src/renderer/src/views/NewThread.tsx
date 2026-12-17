@@ -270,6 +270,7 @@ function NewThreadProject({
           project: selected,
           workingDirectory: draft.workingDirectory ?? selected.rootPath,
           changes: git.tracks && workspaceMode === "current",
+          worktree: workspaceMode === "worktree",
           agent: startingAgent(onCloud, choice),
           claudeAccountId,
         }
