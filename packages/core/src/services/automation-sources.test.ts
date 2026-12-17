@@ -89,6 +89,12 @@ it("says a check whose shell does not start could not start, not that it ran out
   await expect(runCheck({ file: "/no/such/shell", args: [], options: {} }, os.tmpdir(), 0)).rejects.toThrow("Its check could not start: spawn /no/such/shell ENOENT");
 });
 
+it("says a project's folder is missing, not that gh or the shell is", async () => {
+  const gone = path.join(os.tmpdir(), "openorc-sources-no-such-project");
+  await expect(liveAutomationSources.pulls(gone, "open")).rejects.toThrow(`The project's folder is missing: ${gone}`);
+  await expect(liveAutomationSources.check(gone, "echo found", 0)).rejects.toThrow(`The project's folder is missing: ${gone}`);
+});
+
 it("runs a command in cmd.exe on Windows, which reads the line as written, and in a login bash elsewhere", () => {
   expect(shellLaunch('gh issue list --search "created:>=%OPENORC_SINCE%"', "win32", "C:\\Windows\\System32\\cmd.exe")).toEqual({
     file: "C:\\Windows\\System32\\cmd.exe",

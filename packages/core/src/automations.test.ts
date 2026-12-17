@@ -189,6 +189,60 @@ describe("automations", () => {
     expect(started.mock.calls[0]![0].prompt).toContain("An issue was opened: #12 Login fails");
   });
 
+  it("waits a check's interval between looks that fail, from its first look on", async () => {
+    outside.checkFails = "boom";
+    await call("automations.save", {
+      projectId: project.id,
+      name: "Watch the nightly build",
+      trigger: { kind: "check", what: "The nightly build failed", command: "exit 3", everyMinutes: 1440 },
+      actions: [{ kind: "agent", prompt: "Look into it.", choice: null }],
+    });
+    // Each a few minutes after the last, and a new task nudging between them: none of it is a day.
+    await look();
+    core.taskAutomation.rules.nudge();
+    await look();
+    await look();
+    expect(outside.since).toHaveLength(1);
+    expect((await call("automations.list", {}))[0]!.problem).toBe("boom");
+    await core.taskAutomation.rules.tick((clock += 1440 * 60_000));
+    expect(outside.since).toHaveLength(2);
+  });
+
+  it("shows no problem on an automation the person switched off, and takes none from a look that was still out", async () => {
+    outside.pullsFail = "gh: not signed in";
+    const saved = await call("automations.save", {
+      projectId: project.id,
+      name: "Triage new pull requests",
+      trigger: { kind: "pull_request", on: "opened", scope: "any" },
+      actions: [{ kind: "agent", prompt: "Triage it.", choice: null }],
+    });
+    await look();
+    expect((await call("automations.list", {}))[0]!.problem).toBe("gh: not signed in");
+    const looking = look();
+    await call("automations.switch", { id: saved.id, enabled: false });
+    await looking;
+    expect((await call("automations.list", {}))[0]).toMatchObject({ enabled: false, problem: null });
+  });
+
+  it("waits for a reviewer app before it reviews, then reviews what opened meanwhile", async () => {
+    const review = newThread("Review #2: Change 2");
+    const reviewing = vi.spyOn(core.pullRequests, "startPosting").mockResolvedValue({ threadId: review.id });
+    const saved = await call("automations.save", {
+      projectId: project.id,
+      name: "Review new pull requests",
+      trigger: { kind: "pull_request", on: "opened", scope: "any" },
+      actions: [{ kind: "review", choice: null }],
+    });
+    outside.open = [pull(2)];
+    await look();
+    expect(reviewing).not.toHaveBeenCalled();
+    expect((await call("automations.list", {}))[0]).toMatchObject({ enabled: true, problem: "Set up a reviewer app in Settings to post its reviews.", lastRun: null });
+    vi.spyOn(core.pullRequests, "postingProblem").mockReturnValue(null);
+    await look();
+    expect(reviewing).toHaveBeenCalledTimes(1);
+    expect((await call("automations.list", {}))[0]).toMatchObject({ id: saved.id, problem: null, lastRun: { pull: 2 } });
+  });
+
   it("tells a check when its automation was switched on, and a check tried the time it is tried", async () => {
     const saved = await call("automations.save", {
       projectId: project.id,
@@ -203,33 +257,34 @@ describe("automations", () => {
     expect(outside.since.at(-1)).toBeGreaterThanOrEqual(before);
   });
 
-  it("reviews each new pull request in a review of its own that posts as the step says, and reviews only open ones", async () => {
+  it("reviews each new pull request in a review of its own that posts by itself, and reviews only open ones", async () => {
     const review = newThread("Review #2: Change 2");
     const reviewing = vi.spyOn(core.pullRequests, "startPosting").mockResolvedValue({ threadId: review.id });
+    vi.spyOn(core.pullRequests, "postingProblem").mockReturnValue(null);
     await expect(
       call("automations.save", {
         projectId: project.id,
         name: "Review merged work",
         trigger: { kind: "pull_request", on: "merged", scope: "any" },
-        actions: [{ kind: "review", as: "app", choice: null }],
+        actions: [{ kind: "review", choice: null }],
       }),
     ).rejects.toThrow("Only an open pull request can be reviewed");
     const saved = await call("automations.save", {
       projectId: project.id,
       name: "Review new pull requests",
       trigger: { kind: "pull_request", on: "opened", scope: "any" },
-      actions: [{ kind: "review", as: "app", choice: { agent: "claude", model: "claude-opus-5-5", effort: "high" } }],
+      actions: [{ kind: "review", choice: { agent: "claude", model: "claude-opus-5-5", effort: "high" } }],
     });
     await look();
     outside.open = [pull(2)];
     await look();
     expect(reviewing).toHaveBeenCalledTimes(1);
-    expect(reviewing).toHaveBeenCalledWith({ projectId: project.id, number: 2 }, { agent: "claude", model: "claude-opus-5-5", effort: "high", fastMode: false }, "app", undefined);
+    expect(reviewing).toHaveBeenCalledWith({ projectId: project.id, number: 2 }, { agent: "claude", model: "claude-opus-5-5", effort: "high", fastMode: false }, undefined);
     expect(started).not.toHaveBeenCalled();
     // Its run tells how the review went once its model is done: why it did not post, then the verdict it posted with.
     const key = { projectId: project.id, number: 2 };
     pullReviews.open(core.db, key, "sha2aaaaaaa");
-    pullReviews.update(core.db, key, { threadId: review.id, postAs: "app", modelVerdict: "approve", summary: "Looks right." });
+    pullReviews.update(core.db, key, { threadId: review.id, postsItself: true, modelVerdict: "approve", summary: "Looks right." });
     vi.spyOn(core.pullRequests, "submit").mockRejectedValueOnce(new Error("The reviewer app is not installed on studio/app.")).mockResolvedValueOnce({ url: null, event: "comment" });
     const run = { pull: 2, threadId: review.id };
     await core.pullRequests.postWhenDone(review.id);
@@ -271,7 +326,7 @@ describe("automations", () => {
     expect(started.mock.calls[0]![0].prompt).toContain(`In their words: "${words}"`);
     expect(await call("automations.described", { projectId: project.id })).toMatchObject([{ threadId, projectId: project.id, words }]);
     runs.insert(core.db, { id: "run-drafter", taskId: null, threadId, agent: "codex", model: null, mode: "act", permissionMode: "trusted" });
-    await core.taskAutomation.rules.propose("run-drafter", { name: "Review new pull requests", when: { kind: "pull_request", on: "opened", scope: "any" }, do: [{ kind: "review", as: "app" }] });
+    await core.taskAutomation.rules.propose("run-drafter", { name: "Review new pull requests", when: { kind: "pull_request", on: "opened", scope: "any" }, do: [{ kind: "review" }] });
     expect(await call("automations.described", {})).toEqual([]);
     // One the person lets go leaves its thread as it is.
     const other = await call("automations.describe", { projectId: project.id, words: "Make a task for each new issue", choice: null });

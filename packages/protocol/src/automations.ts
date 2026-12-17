@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BoardStage, ThreadChoice } from "./domain.js";
 import { AgentKind } from "./events.js";
-import { PullRequestReviewAuthor, PullRequestReviewEvent } from "./pull-requests.js";
+import { PullRequestReviewEvent } from "./pull-requests.js";
 
 /** How often a check of the person's or an agent's own may run, in minutes: from every minute to once a week. */
 export const AUTOMATION_CHECK_MINUTES = { min: 1, max: 10_080 } as const;
@@ -77,13 +77,13 @@ const Place = { stage: BoardStage, columnId: z.string().nullable() };
  * One thing an automation does, in the order its steps are listed. An agent works on the task of what happened when
  * there is one, in a thread of its own under the automation's name; with no task it starts a thread in the project. A
  * task made by one step is the task of the steps after it. A review is the pull request's own, as one started from it:
- * once its model finishes, it posts to GitHub by itself, as the step says, with the verdict the model gave.
+ * once its model finishes, it posts to GitHub by itself as the person's reviewer app, with the verdict the model gave.
  */
 export const AutomationAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("agent"), prompt: z.string().trim().min(1).max(8000), choice: ThreadChoice.nullable() }),
   z.object({ kind: z.literal("move"), ...Place }),
   z.object({ kind: z.literal("task"), ...Place }),
-  z.object({ kind: z.literal("review"), as: PullRequestReviewAuthor, choice: ThreadChoice.nullable() }),
+  z.object({ kind: z.literal("review"), choice: ThreadChoice.nullable() }),
 ]);
 export type AutomationAction = z.infer<typeof AutomationAction>;
 
@@ -184,10 +184,7 @@ export const AutomationProposal = z.object({
         z.object({ kind: z.literal("agent"), prompt: z.string().trim().min(1).max(8000).describe("What the agent is told to do. It is also told what happened.") }),
         z.object({ kind: z.literal("move"), ...NamedPlace }),
         z.object({ kind: z.literal("task"), ...NamedPlace }),
-        z.object({
-          kind: z.literal("review"),
-          as: PullRequestReviewAuthor.describe("Who the review posts as on GitHub once it is done: you for the person's own account, app for their reviewer app"),
-        }),
+        z.object({ kind: z.literal("review") }),
       ]),
     )
     .min(1)

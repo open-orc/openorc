@@ -1,4 +1,14 @@
-import { automationProblem, triggerHasOpenPull, type Automation, type AutomationAction, type AutomationTrigger, type BoardColumn, type BoardStage, type ReadyMadeAutomation } from "@openorc/protocol";
+import {
+  REVIEWER_APP_NEEDED,
+  automationProblem,
+  triggerHasOpenPull,
+  type Automation,
+  type AutomationAction,
+  type AutomationTrigger,
+  type BoardColumn,
+  type BoardStage,
+  type ReadyMadeAutomation,
+} from "@openorc/protocol";
 import { statusLabel } from "../components/status";
 
 /** An automation as its form holds it: what it waits for and its steps, before it is saved. */
@@ -41,11 +51,11 @@ export function triggerFor(key: TriggerKey, last: AutomationTrigger, taskId: str
   return { kind: "pull_request", on: key, scope: taskId || last.kind !== "pull_request" ? "ours" : last.scope };
 }
 
-/** The step for a choice, keeping the model or the place the last one had. A review posts as the reviewer app until another is chosen. */
+/** The step for a choice, keeping the model or the place the last one had. */
 export function stepFor(kind: AutomationAction["kind"], last: AutomationAction): AutomationAction {
   const choice = last.kind === "agent" || last.kind === "review" ? last.choice : null;
   if (kind === "agent") return last.kind === "agent" ? last : { kind, prompt: "", choice };
-  if (kind === "review") return last.kind === "review" ? last : { kind, as: "app", choice };
+  if (kind === "review") return last.kind === "review" ? last : { kind, choice };
   return last.kind === "move" || last.kind === "task" ? { kind, stage: last.stage, columnId: last.columnId } : { kind, stage: kind === "move" ? "done" : "backlog", columnId: null };
 }
 
@@ -67,12 +77,12 @@ export function draftComplete(draft: RuleDraft): boolean {
 }
 
 /**
- * Why the draft cannot be saved as it stands, once it is complete. `appReady` says whether a reviewer app is set up to
- * post reviews as, unknown while it is read.
+ * Why the draft cannot be saved as it stands, once it is complete. `appReady` says whether a reviewer app is set up,
+ * which its reviews post as, unknown while it is read.
  */
 export function draftProblem(draft: RuleDraft, appReady: boolean | undefined): string | null {
   if (!draftComplete(draft)) return null;
-  if (appReady === false && draft.actions.some((action) => action.kind === "review" && action.as === "app")) return "Set up a reviewer app in Settings to post as it, or post as you.";
+  if (appReady === false && draft.actions.some((action) => action.kind === "review")) return REVIEWER_APP_NEEDED;
   return automationProblem(draft);
 }
 

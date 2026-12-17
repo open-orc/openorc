@@ -296,7 +296,7 @@ export class OpenOrc {
     this.textGeneration = new TextGenerationService(db, providers, invalidate);
     this.orclings = new OrclingService({ db, dataDir: options.dataDir, memory: this.memory, runs: () => this.runs, threads: () => this.threads, invalidate, log: this.log });
     this.memory.extractionOwner = (run, thread) => this.orclings.memoryOwner(run, thread);
-    const hooks = coreRunHooks(this, { options, toolImages: this.toolImages, accountSwitch: () => this.claudeAccountSwitch, signInRetry: () => this.claudeSignInRetry, notify });
+    const hooks = coreRunHooks(this, { options, toolImages: this.toolImages, accountSwitch: () => this.claudeAccountSwitch, signInRetry: () => this.claudeSignInRetry, notify, log: this.log });
     this.runs = new RunService(db, this.ledger, this.frames, () => this.mcpServer(), invalidate, this.log, hooks, undefined, this.workspaceWriters);
     this.threads = new ThreadService(
       db,

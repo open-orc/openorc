@@ -9,6 +9,7 @@ import type { ClaudeSignInRetry } from "./services/claude-sign-in-retry.js";
 import { inUnvettedCopy } from "./services/review-copies.js";
 import type { Notification, RunHooks } from "./services/runs.js";
 import type { ToolImageStore } from "./services/tool-images.js";
+import type { Logger } from "./transport.js";
 
 /** What the run hooks reach that the core keeps to itself. */
 interface OwnParts {
@@ -18,10 +19,11 @@ interface OwnParts {
   accountSwitch: () => ClaudeAccountSwitch;
   signInRetry: () => ClaudeSignInRetry;
   notify: (n: Omit<Notification, "type">) => void;
+  log: Logger;
 }
 
 /** What the run module asks of the rest of the app: briefs, permissions, the environment, and what to do as turns end. */
-export function coreRunHooks(core: OpenOrc, { options, toolImages, accountSwitch, signInRetry, notify }: OwnParts): RunHooks {
+export function coreRunHooks(core: OpenOrc, { options, toolImages, accountSwitch, signInRetry, notify, log }: OwnParts): RunHooks {
   const { db } = core;
   return {
     browserAvailable: Boolean(options.browser),
@@ -64,7 +66,11 @@ export function coreRunHooks(core: OpenOrc, { options, toolImages, accountSwitch
       core.comments?.settled(run, outcome);
       core.refines?.settled(run, outcome);
       if (scope.comment) return;
-      if (scope.thread && outcome.status === "success") void core.pullRequests.postWhenDone(scope.thread.id);
+      if (scope.thread && outcome.status === "success") {
+        const { id } = scope.thread;
+        // It tells the user itself when a review does not post; what is caught here is the ledger closing under it.
+        void core.pullRequests.postWhenDone(id).catch((error: unknown) => log.warn(`pull requests: a review of thread ${id} could not be posted: ${String(error)}`));
+      }
       accountSwitch().settled(run, scope, outcome);
       signInRetry().settled(run, scope, outcome);
       core.slack?.settled(run.id, outcome);

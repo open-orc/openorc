@@ -1,5 +1,5 @@
 import { everyWords, type AccountsProject } from "@openorc/client";
-import { triggerHasTask, type AutomationAction, type AutomationTrigger, type PullRequestReviewAuthor } from "@openorc/protocol";
+import { triggerHasTask, type AutomationAction, type AutomationTrigger } from "@openorc/protocol";
 import { ChoicePicker } from "../AgentBrief";
 import { HarnessLogo } from "../HarnessLogo";
 import { ArrowRight, Automation as AutomationMark, CircleReview, Plus, SquarePlus, X } from "../icons";
@@ -27,7 +27,7 @@ import "./automations.css";
 
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
-/** Whether a reviewer app is set up to post reviews as; unknown while it is read. */
+/** Whether a reviewer app is set up, which an automation's reviews post as; unknown while it is read. */
 export function useAppReady(): boolean | undefined {
   const status = useRpc("reviewerApp.get", {}).data;
   return status ? status.app !== null : undefined;
@@ -106,24 +106,9 @@ function StepMark({ step }: { step: AutomationAction }) {
   return step.kind === "move" ? <ArrowRight size={16} /> : <SquarePlus size={16} />;
 }
 
-/** Who a review step posts as: you, or your reviewer app once one is set up. */
-function ReviewAuthor({ as, appReady, onChange }: { as: PullRequestReviewAuthor; appReady: boolean | undefined; onChange: (as: PullRequestReviewAuthor) => void }) {
-  return (
-    <>
-      <span className="automation-form-word">as</span>
-      <Select aria-label="Who the review posts as" value={as} onChange={(event) => onChange(event.target.value as PullRequestReviewAuthor)}>
-        <option value="you">You</option>
-        <option value="app" disabled={!appReady}>
-          Your reviewer app
-        </option>
-      </Select>
-    </>
-  );
-}
-
 /**
  * One step on its tile: what it does and what that needs on one line, the model it runs on at the line's end, and an
- * agent's brief under it. A review posts as who it says; a task is put in a place on the board.
+ * agent's brief under it. A review posts as the reviewer app; a task is put in a place on the board.
  */
 function StepTile({
   step,
@@ -131,7 +116,6 @@ function StepTile({
   places,
   project,
   hasTask,
-  appReady,
   onChange,
   onRemove,
 }: {
@@ -141,7 +125,6 @@ function StepTile({
   project: AccountsProject | undefined;
   /** Whether there is a task when this step runs, which decides whose model an agent left without one takes. */
   hasTask: boolean;
-  appReady: boolean | undefined;
   onChange: (step: AutomationAction) => void;
   onRemove: (() => void) | null;
 }) {
@@ -158,7 +141,7 @@ function StepTile({
             </option>
           ))}
         </Select>
-        {step.kind === "review" ? <ReviewAuthor as={step.as} appReady={appReady} onChange={(as) => onChange({ ...step, as })} /> : null}
+        {step.kind === "review" ? <span className="automation-form-word">as your reviewer app</span> : null}
         {step.kind === "move" || step.kind === "task" ? (
           <>
             <span className="automation-form-word">{step.kind === "move" ? "to" : "in"}</span>
@@ -205,17 +188,7 @@ function StepTile({
 }
 
 /** The steps in order, up to four, each on its tile and removable while another is left. */
-export function StepsFields({
-  draft,
-  project,
-  appReady,
-  onChange,
-}: {
-  draft: RuleDraft;
-  project: AccountsProject | undefined;
-  appReady: boolean | undefined;
-  onChange: (actions: AutomationAction[]) => void;
-}) {
+export function StepsFields({ draft, project, onChange }: { draft: RuleDraft; project: AccountsProject | undefined; onChange: (actions: AutomationAction[]) => void }) {
   const columns = useRpc("board.columns", { projectId: draft.projectId }, { enabled: Boolean(draft.projectId) });
   const places = placeOptions(columns.data ?? []);
   const { actions } = draft;
@@ -231,7 +204,6 @@ export function StepsFields({
           places={places}
           project={project}
           hasTask={taskAt(index)}
-          appReady={appReady}
           onChange={(next) => onChange(actions.map((each, place) => (place === index ? next : each)))}
           onRemove={actions.length > 1 ? () => onChange(actions.filter((_, place) => place !== index)) : null}
         />

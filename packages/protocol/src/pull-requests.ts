@@ -305,8 +305,8 @@ export interface PullRequestReview {
   modelSummary: string | null;
   /** The verdict the reviewing model gave with its summary, which the review posts with unless the user picks another. */
   modelVerdict: PullRequestReviewEvent | null;
-  /** Who the review posts as by itself once its model finishes, for one an automation started; null while the user posts it. */
-  postAs: PullRequestReviewAuthor | null;
+  /** Whether it posts by itself once its model finishes, as the reviewer app, for one an automation started. The user posts any other. */
+  postsItself: boolean;
   /** The conversation where a model reviews this pull request, once one was started. */
   threadId: string | null;
   /** Where that model's checkout says the changes start: the commit the pull request left its base branch at. */
@@ -350,7 +350,7 @@ export interface ProjectOpenPulls {
   pulls: OpenPull[];
 }
 
-/** Who a review posts as on GitHub: your gh account, or your reviewer app. */
+/** Who a review the user posts is posted as on GitHub: their gh account, or their reviewer app. One that posts by itself is the app's. */
 export const PullRequestReviewAuthor = z.enum(["you", "app"]);
 export type PullRequestReviewAuthor = z.infer<typeof PullRequestReviewAuthor>;
 
@@ -364,6 +364,9 @@ export function verdictBlocked(event: PullRequestReviewEvent, author: PullReques
   if (author === "app" && event === "approve" && !allowApprove) return "Turn on approvals for the reviewer app in Settings.";
   return null;
 }
+
+/** Why a review that is to post by itself cannot: it posts as the reviewer app and never as the user, so it needs one set up. */
+export const REVIEWER_APP_NEEDED = "Set up a reviewer app in Settings to post its reviews.";
 
 /** The GitHub App reviews can post as, and how setting one up stands. */
 export interface ReviewerAppStatus {

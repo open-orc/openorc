@@ -71,9 +71,9 @@ export const READY_MADE_AUTOMATIONS: readonly ReadyMadeAutomation[] = [
     id: "review_new_pull_requests",
     kind: "rule",
     name: "Review new pull requests",
-    what: "When a pull request opens in the repository, an agent reviews it and posts the review on GitHub.",
+    what: "When a pull request opens in the repository, an agent reviews it and posts the review on GitHub as your reviewer app.",
     trigger: { kind: "pull_request", on: "opened", scope: "any" },
-    actions: [{ kind: "review", as: "app", choice: null }],
+    actions: [{ kind: "review", choice: null }],
   },
   {
     id: "triage_new_tasks",

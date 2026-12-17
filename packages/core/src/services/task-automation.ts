@@ -42,7 +42,7 @@ type Dependencies = {
   options: Pick<OpenOrcOptions, "dataDir" | "automationSources" | "automationSecrets">;
   threads: ThreadService;
   /** Where a review step's model reviews a pull request. */
-  reviews: Pick<PullRequestService, "startPosting">;
+  reviews: Pick<PullRequestService, "startPosting" | "postingProblem">;
   /** The signed-in OpenOrc account, whose team boards' column agents may wait for this computer. */
   account: () => Pick<Hosted, "taskRuns" | "taskAnswers" | "tasks" | "spaces"> | null;
   /** What a thread's agent is doing right now. */

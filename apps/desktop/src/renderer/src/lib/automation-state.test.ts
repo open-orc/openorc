@@ -12,7 +12,7 @@ const automation = (more: Partial<Automation>): Automation => ({
   taskId: null,
   name: "Review new pull requests",
   trigger: { kind: "pull_request", on: "opened", scope: "any" },
-  actions: [{ kind: "review", as: "app", choice: null }],
+  actions: [{ kind: "review", choice: null }],
   enabled: true,
   proposed: false,
   madeBy: null,

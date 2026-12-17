@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import {
   WORKSPACE_ID,
   type AgentKind,
@@ -70,6 +71,32 @@ CREATE TABLE automation_drafts (
 );
 `;
 
+/**
+ * When an automation last tried to look, kept apart from when a look last worked, so one that fails from its first look
+ * still waits its interval. A review that posts by itself posts as the reviewer app, so a review step no longer says who
+ * it posts as, and a review waiting to post as the person posts as the app.
+ */
+export function automationTriesMigration(raw: DatabaseSync): void {
+  raw.exec(`
+    ALTER TABLE automations ADD COLUMN tried_at INTEGER;
+    UPDATE automations SET tried_at = looked_at;
+    UPDATE pull_request_reviews SET post_as = 'app' WHERE post_as = 'you';
+  `);
+  const rewrite = raw.prepare("UPDATE automations SET actions = ? WHERE id = ?");
+  for (const row of raw.prepare("SELECT id, actions FROM automations WHERE json_valid(actions)").all() as { id: string; actions: string }[]) {
+    const steps: unknown = JSON.parse(row.actions);
+    if (!Array.isArray(steps)) continue;
+    const named = (step: unknown): step is { kind: "review"; as: unknown } => typeof step === "object" && step !== null && (step as { kind?: unknown }).kind === "review" && "as" in step;
+    if (!steps.some(named)) continue;
+    const kept = steps.map((step: unknown) => {
+      if (!named(step)) return step;
+      const { as: _as, ...rest } = step;
+      return rest;
+    });
+    rewrite.run(JSON.stringify(kept), row.id);
+  }
+}
+
 interface AutomationRow {
   id: string;
   project_id: string;
@@ -84,13 +111,17 @@ interface AutomationRow {
   made_by_title: string | null;
   watching_since: number | null;
   looked_at: number | null;
+  tried_at: number | null;
   problem: string | null;
   last_run: string | null;
   created_at: number;
 }
 
-/** An automation with what its engine keeps on it: since when it acts, and when it last looked. Never looked, its next look only notes what is there. */
-export type WatchedAutomation = Automation & { watchingSince: number; lookedAt: number | null };
+/**
+ * An automation with what its engine keeps on it: since when it acts, when a look last worked, and when it last tried
+ * one. Never looked, its next look only notes what is there; its interval counts from its last try, working or not.
+ */
+export type WatchedAutomation = Automation & { watchingSince: number; lookedAt: number | null; triedAt: number | null };
 
 /** A run is a firing it acted on, or failed to: what it only noted, on the look after it was switched on, is none. */
 const RUN = "(acted = 1 OR problem IS NOT NULL)";
@@ -117,9 +148,10 @@ const fromRow = (row: AutomationRow): WatchedAutomation => ({
   createdAt: row.created_at,
   watchingSince: row.watching_since ?? row.created_at,
   lookedAt: row.looked_at,
+  triedAt: row.tried_at,
 });
 
-const publicOf = ({ lookedAt: _looked, ...automation }: WatchedAutomation): Automation => ({ ...automation, watchingSince: automation.enabled ? automation.watchingSince : null });
+const publicOf = ({ lookedAt: _looked, triedAt: _tried, ...automation }: WatchedAutomation): Automation => ({ ...automation, watchingSince: automation.enabled ? automation.watchingSince : null });
 
 /** What a pull request belongs to here: the thread that opened it, and the task that thread works on. */
 export const pullRequestOwners = {
@@ -187,7 +219,7 @@ export const automations = {
   rewrite(db: Db, id: string, draft: Pick<AutomationDraft, "name" | "trigger" | "actions">): Automation {
     const now = Date.now();
     db.transaction(() => {
-      db.stmt("UPDATE automations SET name = ?, trigger = ?, actions = ?, watching_since = ?, looked_at = NULL, problem = NULL, updated_at = ? WHERE id = ?").run(
+      db.stmt("UPDATE automations SET name = ?, trigger = ?, actions = ?, watching_since = ?, looked_at = NULL, tried_at = NULL, problem = NULL, updated_at = ? WHERE id = ?").run(
         draft.name,
         JSON.stringify(draft.trigger),
         JSON.stringify(draft.actions),
@@ -199,12 +231,15 @@ export const automations = {
     });
     return automations.get(db, id) as Automation;
   },
-  /** Switched on, it acts on what happens from now, and one an agent proposed is the person's from then. */
+  /**
+   * Switched on, it acts on what happens from now, and one an agent proposed is the person's from then. Switched off by
+   * the person, it stops looking, so what went wrong with its last look goes with it.
+   */
   setEnabled(db: Db, id: string, enabled: boolean): void {
     const now = Date.now();
-    if (!enabled) return void db.stmt("UPDATE automations SET enabled = 0, updated_at = ? WHERE id = ?").run(now, id);
+    if (!enabled) return void db.stmt("UPDATE automations SET enabled = 0, problem = NULL, updated_at = ? WHERE id = ?").run(now, id);
     db.transaction(() => {
-      db.stmt("UPDATE automations SET enabled = 1, proposed = 0, watching_since = ?, looked_at = NULL, problem = NULL, updated_at = ? WHERE id = ?").run(now, now, id);
+      db.stmt("UPDATE automations SET enabled = 1, proposed = 0, watching_since = ?, looked_at = NULL, tried_at = NULL, problem = NULL, updated_at = ? WHERE id = ?").run(now, now, id);
       db.stmt(`DELETE FROM automation_firings WHERE automation_id = ? AND NOT ${RUN}`).run(id);
     });
   },
@@ -212,11 +247,11 @@ export const automations = {
     db.stmt("DELETE FROM automations WHERE id = ?").run(id);
   },
   /**
-   * A look done: when, and what went wrong with it, if anything did. One that fails before any has worked leaves it
-   * never looked, so its first look that works still only notes what is there.
+   * A look tried by one still switched on: when, and what went wrong with it, if anything did. Only a look that works
+   * counts as looked, so after one that fails its first look that works still only notes what is there.
    */
   looked(db: Db, id: string, problem: string | null): void {
-    db.stmt("UPDATE automations SET looked_at = CASE WHEN ?2 IS NULL OR looked_at IS NOT NULL THEN ?1 END, problem = ?2 WHERE id = ?3").run(Date.now(), problem, id);
+    db.stmt("UPDATE automations SET tried_at = ?1, looked_at = CASE WHEN ?2 IS NULL THEN ?1 ELSE looked_at END, problem = ?2 WHERE id = ?3 AND enabled = 1").run(Date.now(), problem, id);
   },
   /** Switched off by the app itself, with why. */
   halt(db: Db, id: string, problem: string): void {

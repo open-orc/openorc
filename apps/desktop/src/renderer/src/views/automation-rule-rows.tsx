@@ -12,10 +12,10 @@ import { openThread, useRouter } from "../lib/router";
 import { GlanceMark } from "./automation-runs";
 import "./automations-page.css";
 
-/** Who acts and how, in a few words: an agent by its model, a review by who it posts as, a task by where it goes. */
+/** Who acts and how, in a few words: an agent by its model, a review as the reviewer app that posts it, a task by where it goes. */
 function doerWords(action: AutomationAction, columns: readonly BoardColumn[], models: readonly ModelOption[] | undefined): string {
   if (action.kind === "agent") return action.choice ? modelLabel(action.choice, models) : "An agent";
-  if (action.kind === "review") return action.as === "app" ? "Review as your reviewer app" : "Review as you";
+  if (action.kind === "review") return "Review as your reviewer app";
   return action.kind === "move" ? `Move to ${placeWords(action, columns)}` : `New task in ${placeWords(action, columns)}`;
 }
 

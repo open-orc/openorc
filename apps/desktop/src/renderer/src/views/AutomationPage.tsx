@@ -116,7 +116,7 @@ function useDraftStanding(draft: RuleDraft) {
   const project = projects.find((each) => each.id === draft.projectId);
   const appReady = useAppReady();
   const ruledOut = draftProblem(draft, appReady) ?? (projects.length > 0 && !project ? NO_FOLDER : null);
-  return { project, appReady, ruledOut, ready: Boolean(project) && draftComplete(draft) && !ruledOut };
+  return { project, ruledOut, ready: Boolean(project) && draftComplete(draft) && !ruledOut };
 }
 
 /**
@@ -248,7 +248,7 @@ function AutomationEditor({ automation, fresh }: { automation: Automation | null
   const put = (patch: Partial<RuleDraft>) => setEdits({ ...draft, ...patch });
   const [runLimit, setRunLimit] = useState(RUNS_PAGE);
   const runs = useRpc("automations.runs", { id: automation?.id ?? "", limit: runLimit }, { enabled: Boolean(automation), placeholderData: keepPreviousData });
-  const { project, appReady, ruledOut, ready } = useDraftStanding(draft);
+  const { project, ruledOut, ready } = useDraftStanding(draft);
   const writer = useWriterChoice();
   const writes = useAutomationWrites({ automation, draft, edits, setEdits, writer });
   const { busy } = writes;
@@ -296,7 +296,7 @@ function AutomationEditor({ automation, fresh }: { automation: Automation | null
         <h2 id="automation-do" className="automation-heading">
           Do
         </h2>
-        <StepsFields draft={draft} project={project} appReady={appReady} onChange={(actions) => put({ actions })} />
+        <StepsFields draft={draft} project={project} onChange={(actions) => put({ actions })} />
       </section>
       {automation && listed.length > 0 ? <AutomationRunList automation={automation} runs={listed} more={listed.length === runLimit} onMore={() => setRunLimit(runLimit + RUNS_PAGE)} /> : null}
     </PageFrame>

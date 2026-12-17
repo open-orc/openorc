@@ -27,7 +27,7 @@ const automation = (more: Partial<Automation>): Automation => ({
   taskId: null,
   name: "Review new pull requests",
   trigger: { kind: "pull_request", on: "opened", scope: "any" },
-  actions: [{ kind: "review", as: "app", choice: null }],
+  actions: [{ kind: "review", choice: null }],
   enabled: true,
   proposed: false,
   madeBy: null,
@@ -143,15 +143,20 @@ it("starts a ready-made one filled in, and once turned on, opens as its own page
   );
 });
 
-it("says why a review can't post as the reviewer app before one is set up, until it posts as you", async () => {
+it("keeps a review from being turned on before a reviewer app is set up, and offers no posting as you", async () => {
   appSetUp = false;
   page(<AutomationPage automationId={null} fresh={{ view: "newautomation", projectId: "project", made: "review_new_pull_requests" }} />);
-  expect((await screen.findByRole("alert")).textContent).toBe("Set up a reviewer app in Settings to post as it, or post as you.");
-  const turnOn = screen.getByRole<HTMLButtonElement>("button", { name: "Turn on" });
-  expect(turnOn.disabled).toBe(true);
-  fireEvent.change(screen.getByRole("combobox", { name: "Who the review posts as" }), { target: { value: "you" } });
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(turnOn.disabled).toBe(false);
+  expect((await screen.findByRole("alert")).textContent).toBe("Set up a reviewer app in Settings to post its reviews.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Turn on" }).disabled).toBe(true);
+  expect(screen.getByText("as your reviewer app")).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Who the review posts as" })).toBeNull();
+});
+
+it("says on a kept review's page to set up a reviewer app once there is none", async () => {
+  appSetUp = false;
+  rules = [automation({})];
+  page(<AutomationPage automationId="review" />);
+  expect((await screen.findByRole("alert")).textContent).toBe("Set up a reviewer app in Settings to post its reviews.");
 });
 
 it("says so when the automation is gone", async () => {

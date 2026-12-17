@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import type { CommandLaunch } from "@openorc/agents";
 import { GitError, pullRequestChecks, run } from "@openorc/git";
 
@@ -80,6 +81,14 @@ function explained(what: string, code: number | null, stderr: string): Error {
   return new Error(said ? `${what}: ${said}` : `${what}.`);
 }
 
+/**
+ * A command started in a folder that is gone fails as one whose program is missing does, so the folder is looked for
+ * first, and a program that then cannot be found is the one missing.
+ */
+function assertFolder(cwd: string): void {
+  if (!existsSync(cwd)) throw new Error(`The project's folder is missing: ${cwd}`);
+}
+
 /** Why gh did not answer, for the person. A gh that is not there says so, not that it ran out of time. */
 function ghFailure(what: string, error: unknown): Error {
   if (!(error instanceof GitError)) return error instanceof Error ? error : new Error(String(error));
@@ -108,6 +117,7 @@ export function runCheck({ file, args, options }: CommandLaunch, cwd: string, si
   // Never waiting on a password prompt, and saying why it failed in English, as the app's own git and gh commands do.
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", OPENORC_SINCE: new Date(since).toISOString().replace(/\.\d+Z$/, "Z") };
   return new Promise((resolve, reject) => {
+    assertFolder(cwd);
     execFile(file, args, { ...options, cwd, env, timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (error?.syscall?.startsWith("spawn")) return reject(new Error(`Its check could not start: ${error.message}`));
       if (error) return reject(explained("Its check did not run", typeof error.code === "number" ? error.code : null, String(stderr)));
@@ -129,6 +139,7 @@ export const liveAutomationSources: AutomationSources = {
     // Open ones come with their checks. Merged ones are asked for by when they last changed, so one that just merged leads.
     const args =
       state === "open" ? ["--state", "open", "--limit", "100", "--json", `${FIELDS},statusCheckRollup`] : ["--state", "merged", "--limit", "30", "--search", "sort:updated-desc", "--json", FIELDS];
+    assertFolder(cwd);
     const result = await run("gh", cwd, ["pr", "list", ...args], { timeoutMs: 30_000 }).catch((error: unknown) => {
       throw ghFailure("GitHub's pull requests could not be read", error);
     });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentKind, PullRequestDraftComment, PullRequestReview, PullRequestReviewAuthor, PullRequestReviewEvent, PullRequestSide } from "@openorc/protocol";
+import type { AgentKind, PullRequestDraftComment, PullRequestReview, PullRequestReviewEvent, PullRequestSide } from "@openorc/protocol";
 import type { Db } from "./database.js";
 
 /** The pull request a draft review belongs to. */
@@ -15,7 +15,7 @@ export interface PullReviewPatch {
   summary?: string;
   modelSummary?: string | null;
   modelVerdict?: PullRequestReviewEvent | null;
-  postAs?: PullRequestReviewAuthor | null;
+  postsItself?: boolean;
   threadId?: string | null;
   baseCommit?: string | null;
 }
@@ -27,7 +27,8 @@ interface ReviewRow {
   summary: string;
   model_summary: string | null;
   model_verdict: PullRequestReviewEvent | null;
-  post_as: PullRequestReviewAuthor | null;
+  /** Set while the review posts by itself, which it does as the reviewer app. */
+  post_as: "app" | null;
   thread_id: string | null;
   base_commit: string | null;
   updated_at: number;
@@ -53,7 +54,7 @@ const reviewColumns: Record<keyof PullReviewPatch, string> = {
   summary: "summary",
   modelSummary: "model_summary",
   modelVerdict: "model_verdict",
-  postAs: "post_as",
+  postsItself: "post_as",
   threadId: "thread_id",
   baseCommit: "base_commit",
 };
@@ -82,7 +83,7 @@ function reviewFromRow(db: Db, row: ReviewRow): PullRequestReview {
     summary: row.summary,
     modelSummary: row.model_summary,
     modelVerdict: row.model_verdict,
-    postAs: row.post_as,
+    postsItself: row.post_as !== null,
     threadId: row.thread_id,
     baseCommit: row.base_commit,
     comments: comments.map(commentFromRow),
@@ -117,7 +118,10 @@ export const pullReviews = {
     return pullReviews.get(db, key)!;
   },
   update(db: Db, key: PullReviewKey, patch: PullReviewPatch): void {
-    const entries = Object.entries(patch).filter(([, value]) => value !== undefined) as [keyof PullReviewPatch, string | null][];
+    const { postsItself, ...written } = patch;
+    // Posting by itself is kept as who posts it: the reviewer app.
+    const stored: Record<string, string | null | undefined> = { ...written, ...(postsItself === undefined ? {} : { postsItself: postsItself ? "app" : null }) };
+    const entries = Object.entries(stored).filter(([, value]) => value !== undefined) as [keyof PullReviewPatch, string | null][];
     if (entries.length === 0) return;
     const assignments = entries.map(([name]) => `${reviewColumns[name]} = ?`).join(", ");
     db.stmt(`UPDATE pull_request_reviews SET ${assignments}, updated_at = ? WHERE project_id = ? AND number = ?`).run(...entries.map(([, value]) => value), Date.now(), key.projectId, key.number);
@@ -162,14 +166,16 @@ export const pullReviews = {
   },
   /**
    * Removes what a posted review carried, as the draft stood when it was sent. A comment edited or added while it
-   * was posting, and a summary changed since, stay in the draft. The verdict went with it, and nothing is left to post by itself.
+   * was posting, and a summary changed since, stay in the draft. The model's verdict goes with the summary it came
+   * with. A draft nothing touched while it posted has nothing left to post by itself; one a new round started on, or
+   * that was written to, keeps what that round set.
    */
-  clearPosted(db: Db, key: PullReviewKey, sent: Pick<PullRequestReview, "summary" | "modelSummary" | "comments">): void {
+  clearPosted(db: Db, key: PullReviewKey, sent: Pick<PullRequestReview, "summary" | "modelSummary" | "comments" | "updatedAt">): void {
+    db.stmt("UPDATE pull_request_reviews SET post_as = NULL WHERE project_id = ? AND number = ? AND updated_at = ?").run(key.projectId, key.number, sent.updatedAt);
     const remove = db.stmt("DELETE FROM pull_request_review_comments WHERE id = ? AND project_id = ? AND number = ? AND body = ?");
     for (const comment of sent.comments) remove.run(comment.id, key.projectId, key.number, comment.body);
     db.stmt("UPDATE pull_request_reviews SET summary = '' WHERE project_id = ? AND number = ? AND summary = ?").run(key.projectId, key.number, sent.summary);
-    db.stmt("UPDATE pull_request_reviews SET model_summary = NULL WHERE project_id = ? AND number = ? AND model_summary IS ?").run(key.projectId, key.number, sent.modelSummary);
-    db.stmt("UPDATE pull_request_reviews SET model_verdict = NULL, post_as = NULL WHERE project_id = ? AND number = ?").run(key.projectId, key.number);
+    db.stmt("UPDATE pull_request_reviews SET model_summary = NULL, model_verdict = NULL WHERE project_id = ? AND number = ? AND model_summary IS ?").run(key.projectId, key.number, sent.modelSummary);
     touch(db, key, Date.now());
   },
   /** Empties the draft once it is discarded, and nothing posts by itself. The review keeps its conversation for the next round. */

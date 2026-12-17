@@ -294,6 +294,7 @@ export function PullRequestReviewBar({ projectId, pull, review }: { projectId: s
           <span className="text-sm text-ink-3">No draft comments</span>
         )}
         {earlier ? <span className="text-sm text-warn">Written on an earlier version ({review.commitId.slice(0, 7)}). They post there.</span> : null}
+        {review?.postsItself ? <span className="text-sm text-ink-3">Posts by itself as your reviewer app when its model finishes.</span> : null}
         {posted ? (
           <span role="status" className="inline-flex items-center gap-1 text-sm text-ink-3">
             Review posted.

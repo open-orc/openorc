@@ -65,8 +65,8 @@ type Dependencies = {
   agents: Pick<TaskAgents, "threadOf" | "open" | "tell">;
   threads: Pick<ThreadService, "start" | "queueAutomatic">;
   board: Pick<BoardJobs, "put">;
-  /** Where a review step's model reviews the pull request, as one started from it does. */
-  reviews: Pick<PullRequestService, "startPosting">;
+  /** Where a review step's model reviews the pull request, as one started from it does, and why its review could not post by itself. */
+  reviews: Pick<PullRequestService, "startPosting" | "postingProblem">;
   sources: AutomationSources;
   /** Where trigger programs are kept, and the values they read. */
   programs: { dataDir: string; values: TriggerValues };
@@ -347,28 +347,42 @@ export class AutomationService {
     }
   }
 
-  /** Whether it is time to look for it. A program is never looked for: it tells of what happens itself. */
+  /**
+   * Whether it is time to look for it, counted from its last try, so a look that keeps failing waits as long as one that
+   * works. A program is never looked for: it tells of what happens itself.
+   */
   private due(automation: WatchedAutomation, now: number): boolean {
-    const { trigger, lookedAt } = automation;
+    const { trigger, triedAt } = automation;
     if (trigger.kind === "program") return false;
-    if (trigger.kind === "task_created" || lookedAt === null) return true;
+    if (trigger.kind === "task_created" || triedAt === null) return true;
     const every = trigger.kind === "check" ? trigger.everyMinutes * 60_000 : PULLS_EVERY;
-    return now - lookedAt >= every - EARLY;
+    return now - triedAt >= every - EARLY;
+  }
+
+  /**
+   * What happened that it waits for, or why it could not look. One that reviews does not look while there is no
+   * reviewer app for its reviews to post as: what happens meanwhile is acted on once there is one.
+   */
+  private async read(automation: WatchedAutomation, project: Project, pulls: Map<string, Promise<Pull[]>>): Promise<{ found: Occurrence[] } | { problem: string }> {
+    const unposted = automation.actions.some((action) => action.kind === "review") ? this.deps.reviews.postingProblem() : null;
+    if (unposted) return { problem: unposted };
+    try {
+      return { found: await this.occurrences(automation, project, pulls) };
+    } catch (error) {
+      return { problem: errorText(error) };
+    }
   }
 
   private async look(automation: WatchedAutomation, pulls: Map<string, Promise<Pull[]>>): Promise<void> {
     const project = projects.get(this.db, automation.projectId);
     if (!project?.rootPath) return;
     const polled = automation.trigger.kind !== "task_created";
-    let found: Occurrence[];
-    try {
-      found = await this.occurrences(automation, project, pulls);
-    } catch (error) {
-      return this.looked(automation, errorText(error));
-    }
-    // It may have been switched off or rewritten while its look was out.
+    const read = await this.read(automation, project, pulls);
+    // It may have been switched off or rewritten while its look was out: what that look found, or why it failed, is no longer its own.
     const current = automations.watching(this.db).find((each) => each.id === automation.id);
     if (!current || current.watchingSince !== automation.watchingSince) return;
+    if ("problem" in read) return this.looked(automation, read.problem);
+    const { found } = read;
     const seen = automationFirings.seen(
       this.db,
       automation.id,
@@ -435,7 +449,7 @@ export class AutomationService {
     if (occurrence.pull === undefined) throw new Error("There is no pull request to review.");
     const { choice } = action;
     const reviewer = { agent: choice?.agent ?? new AppSettingsService(this.db).defaultAgent(), model: choice?.model ?? null, effort: choice?.effort ?? null, fastMode: false };
-    const { threadId } = await this.deps.reviews.startPosting({ projectId: project.id, number: occurrence.pull.number }, reviewer, action.as, choice?.claudeAccountId);
+    const { threadId } = await this.deps.reviews.startPosting({ projectId: project.id, number: occurrence.pull.number }, reviewer, choice?.claudeAccountId);
     return threadId;
   }
 
