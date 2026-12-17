@@ -30,7 +30,7 @@ import { useDefaultHarness } from "../lib/default-harness";
 import { focusedProject, useLayout } from "../lib/layout";
 import { swapInPlace } from "../lib/motion";
 import { evaluateNewThreadAvailability, initialThreadChoice, type NewThreadIssue } from "../lib/new-thread-availability";
-import { readNewThreadDraft, readNewThreadProject, rememberNewThreadProject, writeNewThreadDraft } from "../lib/new-thread-draft";
+import { readNewThreadDraft, readNewThreadProject, rememberNewThreadProject, useNewThreadDraft, writeNewThreadDraft } from "../lib/new-thread-draft";
 import { useNewThreadLocation } from "../lib/new-thread-location";
 import { useNewThreadPreparation } from "../lib/new-thread-preparation";
 import { useNewThreadFiles } from "../lib/new-thread-files";
@@ -41,7 +41,7 @@ import { newThread, openThread, useRouter } from "../lib/router";
 import { useComposerSuggestions } from "../lib/connector-mentions";
 import { projectScope } from "../lib/skill-commands";
 import { useUi } from "../lib/ui";
-import { startHere, startNewThread } from "./new-thread-start";
+import { recoverStarts, startHere, startNewThread } from "./new-thread-start";
 import { macStartLine, startSpaceThread } from "../lib/space-start";
 import { spaceNavigation, useSpaceNavigation } from "../lib/space-navigation";
 
@@ -57,6 +57,8 @@ export function NewThread({ projectId }: { projectId?: string }) {
   const focused = useLayout(focusedProject);
   const wanted = projectId ?? focused;
   const [project, setProject] = useState(() => wanted ?? readNewThreadProject() ?? WORKSPACE_ID);
+  const spaceId = useSpaceNavigation((state) => state.current);
+  useEffect(() => recoverStarts(macStartLine(spaceId, null)), [spaceId]);
   const chooseProject = (id: string) => {
     rememberNewThreadProject(id);
     setProject(id);
@@ -145,14 +147,16 @@ function listedPlace(projects: Project[] | undefined, projectId: string, spaceId
   return { cloudOnly: Boolean(spaceId && listed && !listed.rootPath), macFolder: Boolean(listed?.rootPath) };
 }
 
+/** Why a start on this Mac waits: a Claude model's accounts while they are read, or why they could not be, else what holds its target. */
+function macStartReason(usesClaude: boolean, accounts: ReturnType<typeof useNewThreadAccount>["list"], targetReason: string | null): string | null {
+  return usesClaude && !accounts.data ? (accounts.error?.message ?? "Loading Claude accounts…") : targetReason;
+}
+
 /** Edit on a start the Mac refused: New thread opens where its thread was, on the words and files given back. */
 function reopenNewThread({ threadId, projectId }: TakenBack<SentDraft>): void {
   useRouter.getState().closeThreadPane(threadId);
   newThread(projectId);
 }
-
-/** The agent a thread not started yet would run, which its panel reads instructions for; none on OpenOrc Cloud. */
-const startingAgent = <Agent,>(onCloud: boolean, choice: { agent: Agent } | null | undefined): Agent | null => (onCloud ? null : (choice?.agent ?? null));
 
 function NewThreadProject({
   projectId,
@@ -171,7 +175,7 @@ function NewThreadProject({
   const { cloudOnly, macFolder } = listedPlace(projects, projectId, spaceId);
   const isWorkspace = projectId === WORKSPACE_ID;
   const git = useProjectGit(macFolder ? projectId : null);
-  const [draft, setDraft] = useState(() => readNewThreadDraft(projectId));
+  const draft = useNewThreadDraft(projectId);
   useNewThreadPreparation(projectId, draft.prompt);
   const orclings = useOrclings();
   // An Orcling runs on its own account; the account chosen here is for models.
@@ -187,9 +191,9 @@ function NewThreadProject({
   const mounted = useMounted();
   const cloudStart = useCloudStart();
   const changeDraft = (patch: Partial<NewThreadDraft>) => {
-    const next = { ...draft, ...patch };
+    // Over the draft as it stands, which a refused start may have added its words to since this render.
+    const next = { ...readNewThreadDraft(projectId), ...patch };
     setStorageError(writeNewThreadDraft(next) ? null : "This draft could not be saved on your device. Keep this task open while you work.");
-    setDraft(next);
     start.reset();
   };
   const picked = targetModel(draft.target);
@@ -235,7 +239,7 @@ function NewThreadProject({
     onCloud && choice ? cloudPicker(account, { agent: choice.agent, model: choice.model, accountId: draft.cloudAccountId }, (id) => changeDraft({ cloudAccountId: id }), starting) : undefined;
   const macAccounts = orcling ? undefined : newThreadAccounts(accountChoices, claudeAccountId, starting, (id) => changeDraft({ claudeAccountId: id }), otherAgentSection(settings.data, choice));
   const pickerAccounts = onCloud ? cloudAccounts : macAccounts;
-  const localReason = usesClaude && !accounts.data ? (accounts.error?.message ?? "Loading Claude accounts…") : targetDisabledReason;
+  const localReason = macStartReason(usesClaude, accounts, targetDisabledReason);
   // A cloud start from this Mac's folder carries its work, said on the line above Start before anything leaves.
   const macStart = useMacStart(cloudOnly ? null : projectId, spaceId ?? undefined, onCloud);
   const disabledReason = onCloud ? (hosted.blocked?.words ?? macStart.refusal ?? (!hosted.shown ? "Checking OpenOrc Cloud…" : targetDisabledReason)) : localReason;
@@ -271,7 +275,7 @@ function NewThreadProject({
           workingDirectory: draft.workingDirectory ?? selected.rootPath,
           changes: git.tracks && workspaceMode === "current",
           worktree: workspaceMode === "worktree",
-          agent: startingAgent(onCloud, choice),
+          agent: onCloud ? null : (choice?.agent ?? null),
           claudeAccountId,
         }
       : null;

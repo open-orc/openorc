@@ -4,7 +4,7 @@ import { taskRefineMigration } from "./task-refine-schema.js";
 import { taskThreadsMigration } from "./task-threads-schema.js";
 import { boardColumnJobSwitchMigration, boardColumnJobsMigration, boardColumnOwnJobMigration, boardColumnsMigration, taskChoiceMigration } from "./board-schema.js";
 import { taskEventsMigration } from "./task-events.js";
-import { automationsMigration } from "./automations.js";
+import { automationRunsMigration, automationTriesMigration, automationsMigration } from "./automations.js";
 import { canvasesMigration } from "./canvases.js";
 import { teamTaskRunMigration, teamTaskThreadsMigration } from "./team-task-threads.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -771,4 +771,6 @@ export const migrations: Migration[] = [
   `ALTER TABLE pull_request_reviews ADD COLUMN model_verdict TEXT CHECK(model_verdict IN ('comment', 'approve', 'request_changes'));
   ALTER TABLE pull_request_reviews ADD COLUMN post_as TEXT CHECK(post_as IN ('you', 'app'));`,
   claudeAccountRemovalMigration,
+  automationRunsMigration,
+  automationTriesMigration,
 ];

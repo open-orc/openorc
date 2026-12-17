@@ -17,7 +17,7 @@ import {
 import { createHash } from "node:crypto";
 import { checkoutBranch } from "./checkout-branch.js";
 import { ACCOUNTS_KEPT_SEPARATE, accountReach, accountsSeparate, listedAccount, reachesTask, runAccount, threadAccount } from "./claude-account-separation.js";
-import { projectGit } from "./project-git.js";
+import { hasGit } from "./project-git.js";
 import type { RunService } from "./runs.js";
 import { titleFromPrompt, type StartThreadInput } from "./thread-inputs.js";
 import type { SpawnTaskInput, ThreadService } from "./threads.js";
@@ -150,10 +150,11 @@ export class ThreadAgentTools {
         if (thread.projectId === WORKSPACE_ID || thread.workspaceMode !== "current" || thread.worktreePath) return thread;
         const project = projects.get(this.db, thread.projectId);
         if (!project) return { ...thread, branch: null };
+        // Both only read, so the branch is asked alongside the repository check and kept only when there is one.
         const pending =
           branches.get(project.rootPath) ??
-          projectGit(project).then(
-            (git) => (git === "none" ? null : checkoutBranch(project.rootPath)),
+          Promise.all([hasGit(project), checkoutBranch(project.rootPath)]).then(
+            ([repository, branch]) => (repository ? branch : null),
             () => null,
           );
         branches.set(project.rootPath, pending);

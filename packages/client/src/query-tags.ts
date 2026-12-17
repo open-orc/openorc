@@ -29,7 +29,7 @@ const readRules: Rules = {
   "organization.people": ({ spaceId }) => [`people:${spaceId}`, "spaces"],
   "organization.invitations": ({ spaceId }) => [`invitations:${spaceId}`, "spaces"],
   "organization.project.access": ({ spaceId, projectId }) => [`access:${spaceId}:${projectId}`, "spaces", "projects"],
-  "instructions.list": ({ threadId }) => ["instructions", "workspace-diff", `thread:${threadId}`],
+  "instructions.list": (of) => ["instructions", "workspace-diff", of.threadId === null ? `project:${of.project.id}` : `thread:${of.threadId}`],
   "review.comments.list": reviewCommentTags,
 };
 
@@ -126,6 +126,8 @@ const fixedTags: Partial<Record<RpcMethod, readonly string[]>> = {
   "board.allColumns": ["board", "projects"],
   "board.jobs": ["board", "projects"],
   "automations.list": ["automations", "projects"],
+  "automations.runs": ["automations"],
+  "automations.described": ["automations", "threads"],
   // Ordered by thread activity, so it follows the thread list.
   "projects.list": ["projects", "threads"],
   "projects.checkoutBranch": ["projects", "workspace-diff"],

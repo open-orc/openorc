@@ -155,9 +155,10 @@ export class TaskCommentService {
     try {
       // Resolve the same task images as execution, without preparing a workspace.
       const images = await new AttachmentService(this.dataDir).forTask(comment.context);
+      const { folder, thread } = await taskSideRunFolder(this.db, task, project);
       await this.runService.start({
-        scope: { task: null, thread: null, comment: { id, task, resumeRunId } },
-        project: { ...project, rootPath: await taskSideRunFolder(this.db, task, project) },
+        scope: { task: null, thread: null, comment: { id, task, resumeRunId, readsIn: thread } },
+        project: { ...project, rootPath: folder },
         ...item.recipient,
         model: item.recipient.model,
         effort: item.recipient.effort ?? undefined,

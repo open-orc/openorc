@@ -407,7 +407,7 @@ it("signs a signed-out Claude back in from the thread's Terminal, under the fold
   expect(useLayout.getState()).toMatchObject({ panelOpen: true, panelTab: "terminal", panelThreadId: "thread-1" });
   expect(useLayout.getState().panelRequest).toEqual({ tab: "terminal" });
   const typed: string[] = [];
-  const shell = typeAtPrompt("thread:thread-1", (request) => typed.push(request.text));
+  const shell = typeAtPrompt("thread:thread-1", async (request) => typed.push(request.text) > 0);
   shell.output("\x1b[?2004h");
   await Promise.resolve();
   shell.dispose();
