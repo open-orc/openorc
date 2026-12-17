@@ -23,7 +23,10 @@ import type { CanvasView } from "./view";
 /** How far a copy lands from what it copies. */
 export const COPY_OFFSET = 24;
 
-/** Applies ops as the person's edit: sent to the core, and a step of their undo history. `merge` joins steps, such as a drag's moves. */
+/**
+ * Applies ops as the person's edit: sent to the core, and a step of their undo history. `merge` joins steps, such as a
+ * drag's moves. Null when the canvas refused the edit, which then changed nothing.
+ */
 export function edit(view: CanvasView, ops: readonly CanvasOp[], merge?: string): Change | null {
   const change = view.live.edit(ops);
   if (change) view.live.history.record(change, merge, view.selection);
@@ -90,11 +93,11 @@ export function duplicate(view: CanvasView): void {
     const index = generateKeyBetween(original.index, next ? store.get(next)!.index : null);
     return movedBy(store, { ...node, parentId: original.parentId, index }, COPY_OFFSET, COPY_OFFSET);
   });
-  edit(
+  const made = edit(
     view,
     copies.map((node): CanvasOp => ({ op: "put", node })),
   );
-  view.select(copied.roots.filter((id) => copies.find((node) => node.id === id)?.type !== "connector"));
+  if (made) view.select(copied.roots.filter((id) => copies.find((node) => node.id === id)?.type !== "connector"));
 }
 
 /** What a copy carries: the layers, parents first, and where each copied layer sat on the canvas. */
@@ -131,11 +134,11 @@ export function pasteClip(view: CanvasView, clip: CanvasClip): void {
   const bounds = unionOf(Object.values(clip.rects));
   const shift = pasteShift(view, bounds);
   const moved = placed.map((node) => (copied.roots.includes(node.id) ? movedBy(store, node, shift.x, shift.y) : node));
-  edit(
+  const made = edit(
     view,
     moved.map((node): CanvasOp => ({ op: "put", node })),
   );
-  view.select(copied.roots.filter((id) => moved.find((node) => node.id === id)?.type !== "connector"));
+  if (made) view.select(copied.roots.filter((id) => moved.find((node) => node.id === id)?.type !== "connector"));
 }
 
 /** How far pasted layers move: a step aside when where they were is in view, else to the middle of the view. */
@@ -161,12 +164,12 @@ export function unionOf(rects: readonly Rect[]): Rect | null {
 
 /** Layers made elsewhere, such as an agent's HTML or a new shape, put on top of the canvas and selected. */
 export function addLayers(view: CanvasView, nodes: readonly CanvasNode[], roots: readonly string[], merge?: string): void {
-  edit(
+  const made = edit(
     view,
     nodes.map((node): CanvasOp => ({ op: "put", node })),
     merge,
   );
-  view.select(roots);
+  if (made) view.select(roots);
 }
 
 /** Moves the selection by a few pixels. Presses in a row undo together. */

@@ -97,6 +97,22 @@ export function pixels(value: string | number | undefined): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/** One url(): its address in double quotes, in single quotes, or bare. */
+const urlCall = /url\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^"'\\()\s]*))\s*\)/gi;
+/** What names an image any other way: a function that takes one, or an escape, which can spell any function. */
+const otherImageForm = /(?:url|src|image|image-set|cross-fade|element)\(|\\/i;
+
+/**
+ * A CSS value with each url() in it replaced by what `drawn` gives for its address and its text as written. Null when
+ * the value may name an image in a form not read here, such as image-set("…") or an escaped function name: what
+ * cannot be read cannot be checked, so the caller drops the value.
+ */
+export function mapImages(value: string, drawn: (address: string, written: string) => string): string | null {
+  if (!value.includes("(")) return value;
+  if (otherImageForm.test(value.replace(urlCall, ""))) return null;
+  return value.replace(urlCall, (written: string, double?: string, single?: string, bare?: string) => drawn(double ?? single ?? bare ?? "", written));
+}
+
 /** Splits on a separator that is not inside parentheses or quotes, so url(data:...;base64) survives. */
 export function splitOutside(text: string, separator: string): string[] {
   const parts: string[] = [];
