@@ -1,5 +1,6 @@
 import type { CanvasNode, CanvasNodePatch, CanvasOp, CanvasTextSpan } from "@openorc/protocol";
-import { droppedTags, keptAttribute, safeHref, sanitizeSvg } from "./html-read.js";
+import { droppedTags, keptAttribute, safeHref } from "./html-read.js";
+import { sanitizeSvg } from "./svg.js";
 
 /** An image a canvas keeps, by the SHA-256 of its bytes. Image layers name it as `asset:<file>`. */
 const assetFile = /^[a-f0-9]{64}\.(?:png|jpg|gif|webp)$/;
