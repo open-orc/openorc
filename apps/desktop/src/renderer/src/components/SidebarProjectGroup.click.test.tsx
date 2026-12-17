@@ -125,7 +125,10 @@ it.skipIf(noDisplay)(
     writeFileSync(entry, main);
     const out = path.join(folder, "report.json");
     const electron = createRequire(import.meta.url)("electron") as unknown as string;
-    spawnSync(electron, [entry, file, out], { encoding: "utf8", timeout: 60_000 });
+    const run = spawnSync(electron, [entry, file, out], { encoding: "utf8", timeout: 60_000 });
+    // A launch that failed says why here, before the report it never wrote is found missing.
+    expect(run.error, run.stderr).toBeUndefined();
+    expect(run.status, run.stderr).toBe(0);
     const report = JSON.parse(readFileSync(out, "utf8")) as Record<string, { id: string; points: Point[]; landed: Landed[] }>;
     expect(Object.keys(report)).toHaveLength(4);
     for (const [name, { id, points, landed }] of Object.entries(report)) {

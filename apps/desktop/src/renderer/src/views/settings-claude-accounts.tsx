@@ -336,7 +336,7 @@ function RemoveAccountDialog({ account, list, onClose }: { account: ClaudeAccoun
   };
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())} title={`Remove “${account.name}”?`}>
-      <p className="text-base text-ink-2 mb-3">Claude signs it out, and its folder on this Mac is deleted with its {separate ? "settings, sessions and memories" : "settings and sessions"}.</p>
+      <p className="text-base text-ink-2 mb-3">Claude signs it out, and its folder on this Mac is deleted with its {separate ? "settings, sessions and memories" : "settings"}.</p>
       <p className="text-base text-ink-2 mb-3">{removalOutcome(next, separate)}</p>
       {remove.error ? (
         <p role="alert" className="text-sm text-bad mb-3 break-words">

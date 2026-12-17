@@ -9,9 +9,10 @@ import { fromHtml } from "./html-read.js";
 import { toHtml } from "./html-write.js";
 import { UndoHistory } from "./history.js";
 import { wordsPatch } from "./names.js";
-import { layersPicture } from "./picture.js";
+import { drawnStyle, layersPicture, picturePage } from "./picture.js";
 import { commitPatch } from "./richtext.js";
 import { DocStore } from "./store.js";
+import { sanitizeSvg } from "./svg.js";
 
 const CANVAS = "11111111-1111-4111-8111-111111111111";
 
@@ -41,6 +42,22 @@ describe("editing", () => {
     expect(store.get("a")!.style["left"]).toBe(40);
   });
 
+  it("undoes a drag without taking back what an agent changed on the layer while it went on", () => {
+    const store = new DocStore(CANVAS, [box("a", 0, 0, { style: { left: 0, top: 0, width: 100, height: 60, background: "#fde047" } })]);
+    const history = new UndoHistory();
+    const ports = { store, selection: () => [], apply: (ops: CanvasOp[]) => store.apply(ops) };
+    const drag = history.beginGesture();
+    history.record(store.apply([{ op: "patch", id: "a", patch: { style: { left: 40 } } }]), drag, ["a"]);
+    store.apply([{ op: "patch", id: "a", patch: { name: "Header", style: { background: "#86efac" } } }], "remote");
+    history.record(store.apply([{ op: "patch", id: "a", patch: { style: { left: 80, top: 10 } } }]), drag, ["a"]);
+    history.endGesture(drag);
+
+    history.undo(ports);
+    expect(store.get("a")).toMatchObject({ name: "Header", style: { left: 0, top: 0, background: "#86efac" } });
+    history.redo(ports);
+    expect(store.get("a")).toMatchObject({ name: "Header", style: { left: 80, top: 10, background: "#86efac" } });
+  });
+
   it("brings two windows to the same canvas whatever order their edits race in", () => {
     const core = new DocStore(CANVAS, [box("a", 0, 0)]);
     const mine = new DocStore(CANVAS, [box("a", 0, 0)]);
@@ -68,6 +85,12 @@ describe("editing", () => {
 
     expect(toHtml(store, read.roots)).toBe(html);
     expect(store.get(read.roots[0]!)).toMatchObject({ type: "frame", name: "Card", style: { display: "flex", gap: 8, padding: 16 } });
+  });
+
+  it("refuses HTML nested too deep to be layers, with the reason", () => {
+    const deep = (levels: number) => `${"<div>".repeat(levels)}x${"</div>".repeat(levels)}`;
+    expect(fromHtml(deep(150), CANVAS).nodes).toHaveLength(150);
+    expect(() => fromHtml(deep(4_000), CANVAS)).toThrow("nests more than 200 elements deep");
   });
 
   it("names text and connectors by their words as the words change, until someone names them", () => {
@@ -140,6 +163,48 @@ describe("pictures", () => {
     expect([...picture.focus].sort()).toEqual(["a", "b"]);
     expect(["a", "label", "b", "c"].map(visibility)).toEqual(["visible", undefined, "visible", "hidden"]);
     expect(picture.nodes.filter((node) => node.connector).map((node) => node.id)).toEqual(["ab"]);
+  });
+});
+
+describe("drawing", () => {
+  const asset = `${"a".repeat(64)}.png`;
+  const drawn = (value: string) => drawnStyle(box("a", 0, 0, { style: { backgroundImage: value } }), false)["backgroundImage"];
+
+  it("loads a layer's images only from the canvas's own and inline ones", () => {
+    expect(drawn(`url(asset:${asset}) center / cover`)).toBe(`url("openorc-asset://canvas-assets/${asset}") center / cover`);
+    expect(drawn('url("data:image/png;base64,AAAA")')).toBe('url("data:image/png;base64,AAAA")');
+    expect(drawn("linear-gradient(#fff, #000)")).toBe("linear-gradient(#fff, #000)");
+    expect(drawn('url("http://example.com/a.png")')).toBe("none");
+    expect(drawn('URL("http://example.com/a.png")')).toBe("none");
+    expect(drawn('url("openorc-asset://local-image/?path=/tmp/example.png")')).toBe("none");
+    expect(drawn("url(asset:../local-image/a.png)")).toBe("none");
+  });
+
+  it("leaves out a value that names an image in a form it cannot read", () => {
+    for (const value of [
+      'image-set("http://example.com/a.png" 1x)',
+      '-webkit-image-set("http://example.com/a.png" 1x)',
+      'IMAGE-SET("http://example.com/a.png" 1x)',
+      "cross-fade(url(http://example.com/a.png), url(http://example.com/b.png), 50%)",
+      "u\\72l(http://example.com/a.png)",
+      'url("http://example.com/a.png',
+    ])
+      expect(drawn(value), value).toBeUndefined();
+  });
+
+  it("draws a picture's text runs and SVG as the editor does, whatever was kept before", () => {
+    const text: CanvasNode = {
+      ...box("t", 0, 0),
+      type: "text",
+      text: "ab",
+      spans: [{ text: "a", style: { backgroundImage: 'image-set("http://example.com/a.png" 1x)', color: "red" } }, { text: "b" }],
+    };
+    const kept: CanvasNode = { ...box("v", 0, 0), type: "svg", svg: "<svg><title><style>body{display:none}</style></title><rect/></svg>" };
+    const page = picturePage([text, kept], CANVAS);
+    expect(page.layers).toContain("color: red");
+    expect(page.layers).not.toContain("example.com");
+    expect(page.layers).not.toContain("style>");
+    expect(page.layers).toContain("<rect/>");
   });
 });
 
@@ -300,5 +365,70 @@ describe("canvas files", () => {
     expect(clean.svg).not.toContain("script");
     expect(clean.svg).not.toContain("onload");
     expect(clean.svg).toContain("<rect");
+  });
+});
+
+describe("SVG layers", () => {
+  /** Every tag a cleaned drawing opens, as any parser reads them: all text and values are escaped, so each `<` left is a tag. */
+  const tags = (markup: string) => [...markup.matchAll(/<([^\s/>]+)/g)].map((match) => match[1]!);
+
+  it("keeps ordinary drawing as it was written", () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f" stop-opacity="0.5"/></linearGradient>' +
+      '<clipPath id="c"><circle cx="12" cy="12" r="10"/></clipPath><mask id="m" maskUnits="userSpaceOnUse"><rect width="24" height="24" fill="#fff"/></mask>' +
+      '<filter id="f"><feGaussianBlur in="SourceGraphic" stdDeviation="2"/></filter></defs>' +
+      '<g clip-path="url(#c)" mask="url(#m)" filter="url(#f)" style="mix-blend-mode: multiply"><path d="M0 0L24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect width="24" height="24" fill="url(#g)"/></g>' +
+      '<text x="2" y="12" font-family="Inter" font-size="6" text-anchor="start">a &lt; b &amp; <tspan font-weight="700">c</tspan></text>' +
+      '<use href="#g"/><image href="data:image/png;base64,AAAA" width="4" height="4"/></svg>';
+    expect(sanitizeSvg(svg)).toBe(svg);
+  });
+
+  it("spells elements and attributes as SVG does, and leaves the layer's own attributes to the layer", () => {
+    const clean = sanitizeSvg(
+      '<SVG ID="logo" WIDTH="40" height="40" style="color: red" class="icon" data-name="Logo" VIEWBOX="0 0 40 40"><LINEARGRADIENT ID="g" GRADIENTUNITS="userSpaceOnUse"/><use xlink:href="#g"/></SVG>',
+    );
+    expect(clean).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><linearGradient id="g" gradientUnits="userSpaceOnUse"/><use href="#g"/></svg>');
+  });
+
+  it("holds nothing but drawing elements, whatever markup hides in it", () => {
+    const hostile = [
+      '<svg><title><style>body::after{content:"covered";position:fixed;inset:0}</style></title><rect/></svg>',
+      "<svg><desc><style>*{display:none}</style></desc><pre><style>a{}</style></pre><noscript><style>b{}</style></noscript><textarea><style>c{}</style></textarea><rect/></svg>",
+      '<svg><style/x>*{display:none}</style><iframe/x src="http://example.com"></iframe><rect/></svg>',
+      '<svg><embed src="http://example.com"><object data="http://example.com"></object><form><input></form><meta http-equiv="refresh" content="0"><link rel="stylesheet" href="http://example.com/a.css"><rect/></svg>',
+      '<svg><foreignObject><div style="position:fixed;inset:0">covered</div></foreignObject><a href="http://example.com"><rect/></a><animate attributeName="href" to="http://example.com"/><set attributeName="x"/><rect/></svg>',
+      "<svg><![CDATA[<style>*{display:none}</style>]]><text><![CDATA[<style>*{display:none}</style>]]>a < b</text><rect/></svg>",
+      "<svg><g><g><svg><style>*{display:none}</style><script>steal()</script></svg></g></g><rect/></svg>",
+      "<svg><math><style>*{display:none}</style></math><div><style>*{display:none}</style></div><rect/></svg>",
+    ];
+    const drawing = new Set(["svg", "g", "rect", "text"]);
+    for (const markup of hostile) {
+      const clean = sanitizeSvg(markup);
+      expect(
+        tags(clean).filter((tag) => !drawing.has(tag)),
+        markup,
+      ).toEqual([]);
+      expect(clean, markup).toContain("<rect/>");
+      expect(sanitizeSvg(clean), markup).toBe(clean);
+    }
+  });
+
+  it("drops attributes that act, restyle the page or reach outside the drawing", () => {
+    const clean = sanitizeSvg(
+      '<svg><rect onclick="steal()" class="fixed inset-0" data-node="other" tabindex="0" autofocus width="4"/>' +
+        '<use href="http://example.com/a.svg#x"/><image href="javascript:steal()"/><image xlink:href="data:text/html,x"/>' +
+        '<rect fill="url(http://example.com/a.svg#x)"/><rect style="fill: URL(http://example.com/a.png)"/><rect style="cursor: image-set(\'http://example.com/a.png\' 1x)"/>' +
+        '<rect filter="u\\72l(http://example.com/a.svg#f)"/><rect fill="url(#g)" stroke="&quot;><style>*{display:none}</style>"/></svg>',
+    );
+    expect(clean).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4"/><use/><image/><image/><rect/><rect/><rect/><rect/><rect fill="url(#g)" stroke="&quot;&gt;&lt;style&gt;*{display:none}&lt;/style&gt;"/></svg>',
+    );
+  });
+
+  it("leaves out what nests too deep to be a drawing, without running out of stack", () => {
+    const clean = sanitizeSvg(`<svg>${"<g>".repeat(28_000)}<rect/>${"</g>".repeat(28_000)}</svg>`);
+    expect(clean).not.toContain("<rect");
+    expect(tags(clean).length).toBeLessThan(100);
   });
 });

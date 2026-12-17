@@ -41,7 +41,7 @@ import { useTurnSize } from "./TurnFooter";
 import { ConversationVoice, useVoicedTurns } from "../lib/turn-authors";
 import { ToolRow } from "./ToolRow";
 import { SubagentCards } from "./SubagentCards";
-import { ApprovalCard } from "./ApprovalCard";
+import { ApprovalCard, pretty } from "./ApprovalCard";
 import { useDockedAsks } from "./ask-answer";
 import { StartedThreadCard } from "./StartedThreadCard";
 import { TaskToolCard } from "./task-online/TaskToolCard";
@@ -738,17 +738,17 @@ function ToolBlock({ block, cards, details = false }: { block: Extract<Block, { 
 }
 
 /**
- * An activity on a line of its own, in a step's quiet words: red when it failed. What it said shows while it runs
- * and when it failed; otherwise the line opens to it.
+ * An activity on a line of its own, in a step's quiet words: red when it failed, and how it was cut short at its end.
+ * What it said shows while it runs and when it failed; otherwise the line opens to it. One with no words of its own
+ * opens to what it carries, as it arrived, so an item the app does not read yet can still be read.
  */
 function ActivityRow({ block }: { block: Extract<Block, { kind: "activity" }> }) {
   const [open, setOpen] = useState(false);
   const live = block.status === "running";
   const words = noticeWords(block);
   const told = live || block.status === "error";
-  const showText = Boolean(block.text && (told || open));
-  const patch = showText && ((block.label === "Changes" && block.id.startsWith("activity-diff-")) || isUnifiedDiff(block.text));
-  const expandable = Boolean(block.text) && !told;
+  const raw = !block.text && block.detail !== undefined;
+  const expandable = raw || (Boolean(block.text) && !told);
   return (
     <div>
       <button
@@ -761,20 +761,26 @@ function ActivityRow({ block }: { block: Extract<Block, { kind: "activity" }> })
         className="work-notice"
       >
         <span className="min-w-0">{words.text}</span>
+        {words.end ? <span className="work-notice-end">{words.end}</span> : null}
         {live ? <WorkingMark size={14} /> : null}
         {expandable ? <ChevronRight size={12} className={cn("work-chevron", open && "rotate-90")} /> : null}
       </button>
-      {showText &&
-        (patch ? (
-          <div className="work-notice-detail">
-            <Suspense fallback={diffLoading}>
-              <InlineDiff patch={block.text} />
-            </Suspense>
-          </div>
-        ) : (
-          <div className="work-notice-text">{block.text}</div>
-        ))}
+      {block.text && (told || open) ? <ActivityText block={block} /> : null}
       {block.recovery ? <Recovery recovery={block.recovery} className="work-notice-detail" /> : null}
+      {raw && open ? <pre className="work-notice-raw">{pretty(block.detail, Infinity)}</pre> : null}
+    </div>
+  );
+}
+
+/** What an activity said, under its line: a set of changes as a diff, anything else as it was written. */
+function ActivityText({ block }: { block: Extract<Block, { kind: "activity" }> }) {
+  const patch = (block.label === "Changes" && block.id.startsWith("activity-diff-")) || isUnifiedDiff(block.text);
+  if (!patch) return <div className="work-notice-text">{block.text}</div>;
+  return (
+    <div className="work-notice-detail">
+      <Suspense fallback={diffLoading}>
+        <InlineDiff patch={block.text} />
+      </Suspense>
     </div>
   );
 }

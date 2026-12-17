@@ -1,4 +1,4 @@
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import {
   type Block,
   isLive,
@@ -20,6 +20,8 @@ import {
   showsLive,
   rolledLines,
   type ActLine,
+  type RolledLines,
+  type WorkObject,
   type StepSentence,
   type StepThoughts,
   workMarkKind,
@@ -251,12 +253,22 @@ const samePhase = (a: PhaseProps, b: PhaseProps) =>
 /**
  * Which of a step's lines are open. While the step runs, the newest thing it did is open when it moves as it happens,
  * and the ones before it are each one line; once it is done they all are. A line the reader pressed stays as they
- * left it.
+ * left it. `held` are the lines the reader has open or is on, which stay in view while the step's earlier lines roll up.
  */
 function useOpenLines(current: string | undefined) {
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [focused, setFocused] = useState<string | null>(null);
   const isOpen = (id: string) => chosen.get(id) ?? id === current;
-  return { isOpen, toggle: (id: string) => setChosen((known) => new Map(known).set(id, !isOpen(id))) };
+  const held = new Set([...chosen].flatMap(([id, open]) => (open ? [id] : [])));
+  if (focused) held.add(focused);
+  // Focus that moves to another line of the step, or out of it, lets go of this one.
+  const focus = (id: string) => ({
+    onFocus: () => setFocused(id),
+    onBlur: (event: FocusEvent) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocused((known) => (known === id ? null : known));
+    },
+  });
+  return { isOpen, held, focus, toggle: (id: string) => setChosen((known) => new Map(known).set(id, !isOpen(id))) };
 }
 
 /** The id a step's thoughts open under, beside the ids of its things. */
@@ -325,9 +337,8 @@ const PhaseView = memo(function PhaseView({ phase, headline, earlier, settled, m
   const { rows, alone } = useMemo(() => stepRows(phase, objects), [phase, objects]);
   // A single line already says what the step did; more fold into one sentence once the step is done.
   const sentence = useMemo(() => (acts.length + Number(thought(thoughts)) > 1 ? stepSentence(objects) : null), [acts.length, thoughts, objects]);
-  const folds = sentence !== null && !live;
-  // While it runs, the lines before its newest few fold into a sentence of their own.
-  const rolled = useMemo(() => (live ? rolledLines(acts, objects, KEPT) : null), [live, acts, objects]);
+  // A step the turn has moved on from folds once nothing of its own still runs: its sentence says what is over.
+  const folds = sentence !== null && !live && !objects.some((object) => object.state === "running");
   // What the reader chose stays; until then a finished step is folded.
   const [chosen, setChosen] = useState(false);
   const open = !folds || chosen;
@@ -341,7 +352,7 @@ const PhaseView = memo(function PhaseView({ phase, headline, earlier, settled, m
       <StepLead phase={phase} title={title} renderBlocks={renderBlocks} />
       {folds ? <SentenceRow sentence={sentence} open={open} controls={bodyId} onToggle={() => setChosen(!open)} /> : null}
       <div id={bodyId} hidden={!open} data-unfolding={unfolding || undefined} data-outline={folds || undefined} className="work-opened motion-collapse">
-        {open || seen ? <StepLines acts={acts} rolled={rolled} thoughts={thoughts} live={live && !headline?.thinking} outlined={folds} renderBlocks={renderBlocks} /> : null}
+        {open || seen ? <StepLines acts={acts} objects={objects} rolls={live} thoughts={thoughts} live={live && !headline?.thinking} outlined={folds} renderBlocks={renderBlocks} /> : null}
       </div>
       {rows.length ? <div className="work-group-blocks">{renderBlocks(rows)}</div> : null}
       {alone.length ? <div className="work-phase-extras">{renderBlocks(alone)}</div> : null}
@@ -373,34 +384,50 @@ function SentenceRow({ sentence, open, controls, onToggle }: { sentence: StepSen
 /** How many of a running step's lines stay in view; the ones before fold into a sentence. */
 const KEPT = 3;
 
+/** A step's earliest lines, rolled up to one sentence that opens to them. Nothing while none have rolled. */
+function RolledAway({ rolled, children }: { rolled: RolledLines | null; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  // Drawn from their first opening on, so they fold away as they opened.
+  const seen = useVisited(open);
+  const unfolding = useUnfolding(open);
+  const id = useId();
+  return (
+    <>
+      {rolled ? <SentenceRow sentence={rolled.sentence} open={open} controls={id} onToggle={() => setOpen(!open)} /> : null}
+      <div id={id} hidden={!rolled || !open} data-unfolding={(rolled && unfolding) || undefined} className="motion-collapse">
+        {rolled && seen ? <ol className="work-acts">{children}</ol> : null}
+      </div>
+    </>
+  );
+}
+
 /**
  * A step's lines: everything it did, each thing on its own line in the order it happened, its thoughts first. While
  * the step runs the newest line is open; the ones before it have folded to a line each, and once there are more than
- * a few, the earliest of them to one sentence above the rest (`rolled`). Opened from its sentence, the lines are
- * `outlined`: rows in one outline, a hairline between each.
+ * a few (`rolls`), the earliest that are over to one sentence above the rest. A line the reader has open or is on
+ * stays in view, and the lines in view keep their place in the tree as others roll away, so focus stays where it was.
+ * Opened from its sentence, the lines are `outlined`: rows in one outline, a hairline between each.
  */
 function StepLines({
   acts,
-  rolled,
+  objects,
+  rolls,
   thoughts,
   live,
   outlined,
   renderBlocks,
 }: {
   acts: ActLine[];
-  rolled: { lines: ActLine[]; sentence: StepSentence } | null;
+  objects: WorkObject[];
+  rolls: boolean;
   thoughts: StepThoughts;
   live: boolean;
   outlined: boolean;
   renderBlocks: RenderBlocks;
 }) {
   const newest = acts[acts.length - 1]?.object;
-  const { isOpen, toggle } = useOpenLines(live && newest && showsLive(newest) ? newest.id : undefined);
-  const [earlier, setEarlier] = useState(false);
-  // Drawn from their first opening on, so they fold away as they opened.
-  const seenEarlier = useVisited(earlier);
-  const unfolding = useUnfolding(earlier);
-  const earlierId = useId();
+  const { isOpen, toggle, held, focus } = useOpenLines(live && newest && showsLive(newest) ? newest.id : undefined);
+  const rolled = rolls ? rolledLines(acts, objects, KEPT, held) : null;
   const thoughtRow = thought(thoughts) ? (
     <ThoughtRow said={firstThought(thoughts)} took={thoughts.took} open={isOpen(THOUGHTS)} outlined={outlined} onToggle={() => toggle(THOUGHTS)}>
       <StepThoughts titled={thoughts.titled} texts={thoughts.texts} />
@@ -417,28 +444,20 @@ function StepLines({
       outlined={outlined}
       said={said}
       onToggle={() => toggle(line.object.id)}
+      focus={focus(line.object.id)}
       renderBlocks={renderBlocks}
     />
   );
-  if (!rolled)
-    return (
-      <ol className="work-acts" data-outline={outlined || undefined}>
-        {thoughtRow}
-        {acts.map(row)}
-      </ol>
-    );
   return (
     <>
-      <SentenceRow sentence={rolled.sentence} open={earlier} controls={earlierId} onToggle={() => setEarlier(!earlier)} />
-      <div id={earlierId} hidden={!earlier} data-unfolding={unfolding || undefined} className="motion-collapse">
-        {seenEarlier ? (
-          <ol className="work-acts">
-            {thoughtRow}
-            {rolled.lines.map(row)}
-          </ol>
-        ) : null}
-      </div>
-      <ol className="work-acts">{acts.slice(rolled.lines.length).map(row)}</ol>
+      <RolledAway rolled={rolled}>
+        {thoughtRow}
+        {rolled?.lines.map(row)}
+      </RolledAway>
+      <ol className="work-acts" data-outline={outlined || undefined}>
+        {rolled ? null : thoughtRow}
+        {(rolled?.kept ?? acts).map(row)}
+      </ol>
     </>
   );
 }

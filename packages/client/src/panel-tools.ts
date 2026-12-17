@@ -24,15 +24,19 @@ export type PanelToolContext =
   | { kind: "thread"; thread: Pick<ThreadSummary, "worktreePath" | "branch" | "orclingId">; project: Pick<Project, "id"> }
   | { kind: "task"; project: Pick<Project, "id"> }
   | { kind: "project"; project: Pick<Project, "id"> }
-  /** `changes`: it will work in the checkout, whose changes and commits these are. `agent`: the one chosen to start it, null on OpenOrc Cloud. */
-  | { kind: "newthread"; project: Pick<Project, "id">; changes: boolean; agent: AgentKind | null };
+  /**
+   * `changes`: it will work in the checkout, whose changes and commits these are. `worktree`: it will start in a new
+   * worktree, made from the last commit, so the checkout's files are not the ones its agent reads. `agent`: the one
+   * chosen to start it, null on OpenOrc Cloud.
+   */
+  | { kind: "newthread"; project: Pick<Project, "id">; changes: boolean; worktree: boolean; agent: AgentKind | null };
 
 /** Available tools are launchers, never tabs opened on the user's behalf. */
 export function tabsFor(context: PanelToolContext): PanelTool[] {
   if (context.kind === "project") return ["changes", "file"];
   if (context.kind === "newthread") {
     const checkout = (tool: PanelTool) => (context.changes ? [tool] : []);
-    return [...checkout("changes"), "terminal", "file", ...checkout("commits"), "memory", ...(context.agent ? (["instructions"] as const) : [])];
+    return [...checkout("changes"), "terminal", "file", ...checkout("commits"), "memory", ...(context.agent && !context.worktree ? (["instructions"] as const) : [])];
   }
   if (context.kind === "task") return context.project.id === WORKSPACE_ID ? ["terminal", "file", "task", "memory"] : ["changes", "terminal", "file", "task", "commits", "memory"];
   const tools: PanelTool[] =

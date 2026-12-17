@@ -74,16 +74,16 @@ const FILES = 8;
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 
 /**
- * What a run's own output says file by file, and the folder its paths start from. The output is read whole, fetched
- * when the page left it out; a run that printed no file reads as none.
+ * What a run's own output says file by file, the folder its paths start from, and that output. It is read whole,
+ * fetched when the page left it out; a run that printed no file reads as none.
  */
-export function useTestFiles(tests: TestsObject): { files: TestFile[]; cwd: string | null } {
+export function useTestFiles(tests: TestsObject): { files: TestFile[]; cwd: string | null; output: unknown } {
   const call = tests.blocks.findLast((block): block is ToolBlock => block.kind === "tool");
   const output = useToolOutput(call ?? NO_CALL, Boolean(call));
   return useMemo(() => {
     const input = call ? toolInputView(call) : null;
     const text = output === undefined || output === null ? "" : toolResult(output).text;
-    return { files: testReport(text), cwd: input?.kind === "command" ? input.cwd : null };
+    return { files: testReport(text), cwd: input?.kind === "command" ? input.cwd : null, output };
   }, [call, output]);
 }
 
