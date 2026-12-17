@@ -91,7 +91,7 @@ async function editedOutside(db: Db, fromEventId: number, own: Map<string, Run>,
 function sessionsOf(runs: Iterable<Run>, claudeFolder: ClaudeFolder): { folder: string; sessionId: string }[] {
   const sessions = new Map<string, { folder: string; sessionId: string }>();
   for (const run of runs) {
-    const session = run.externalSessionId ? { folder: claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT), sessionId: run.externalSessionId } : null;
+    const session = run.externalSessionId ? { folder: claudeFolder(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT, run.externalSessionId), sessionId: run.externalSessionId } : null;
     if (session) sessions.set(`${session.folder}\0${session.sessionId}`, session);
   }
   return [...sessions.values()];

@@ -1,4 +1,4 @@
-import { captureLaunchEnvironment, claudeConfigDir, recoverAgentProcesses } from "@openorc/agents";
+import { captureLaunchEnvironment, recoverAgentProcesses } from "@openorc/agents";
 import { claudeAccounts as storedClaudeAccounts, cloudMoves as moveJournal, Db, LedgerWriter, plans, redact, settings as storedSettings } from "@openorc/db";
 import type { Hosted, HostedThreads, OwnSkills } from "@openorc/hosted";
 import type { OpenOrcMcpServer } from "@openorc/mcp";
@@ -267,6 +267,7 @@ export class OpenOrc {
       },
       (id) => Boolean(this.runs?.agentUpdating("claude") || this.memory?.hasPendingWork || this.textGeneration?.hasPendingWork || this.runs?.hasClaudeSessions(id)),
       (id) => this.runs.retireIdleClaudeSessions(id),
+      this.log,
     );
     this.claudeChecks = new ClaudeAccountChecks(this.system, this.environment, this.claudeAccounts);
     this.agentUpdates = new AgentUpdateService({
@@ -297,7 +298,7 @@ export class OpenOrc {
       (exchange, agent, accountId) => this.textGeneration.title(exchange, agent, accountId),
       this.workspaceWriters,
       (id) => this.previewGone(id),
-      (id) => claudeConfigDir(undefined, this.claudeAccounts.environment(this.environment.current(), id).env),
+      (id, sessionId) => this.claudeAccounts.claudeFolder(id, sessionId),
       { flush: () => this.ledger.flush(), reload: (runIds) => options.transport.push({ type: "gap", runIds }) },
     );
     this.comments = new TaskCommentService(db, this.runs, this.threads, invalidate, options.dataDir);
@@ -554,6 +555,7 @@ export class OpenOrc {
       .catch((error: unknown) => this.log.warn(`moves between this Mac and OpenOrc Cloud couldn't be picked up: ${error instanceof Error ? error.message : String(error)}`));
     void this.devices.reapStale();
     void this.canvasFiles.sweep().catch(() => undefined);
+    void this.claudeAccounts.sweepRemoved().catch(() => undefined);
     // Embed any memories that predate the vector index, off the startup path.
     void this.memory.backfillVectors().catch(() => undefined);
   }

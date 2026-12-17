@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { defaultOrclingLook } from "@openorc/protocol";
 import { ClaudeAccountService } from "./claude-accounts.js";
 import { AppSettingsService } from "./settings.js";
 import type { EnvSnapshot } from "./shell-environment.js";
+import { claudeCliStandIn } from "./test-fixtures/claude-cli-stand-in.js";
 
 let root: string;
 let db: Db;
@@ -20,30 +21,7 @@ const changed = vi.fn();
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "openorc-accounts-"));
-  const binary = path.join(root, "fixture-claude");
-  await writeFile(
-    binary,
-    `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const dir = process.env.CLAUDE_CONFIG_DIR;
-if (process.argv.includes('logout')) {
-  if (process.env.FIXTURE_LOGOUT_FAILS) {
-    console.error('The keychain is locked.');
-    process.exit(1);
-  }
-  fs.appendFileSync(path.join(process.env.HOME, 'logouts'), dir + '\\n');
-} else if (process.argv.includes('login')) {
-  fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ dir, home: process.env.HOME, apiKey: process.env.ANTHROPIC_API_KEY, browser: process.env.BROWSER, args: process.argv.slice(2) }));
-  if (process.env.BROWSER) require('node:child_process').execFileSync(process.env.BROWSER, ['http://localhost:1/callback?code=a&state=$(nope)']);
-  if (process.env.FIXTURE_HOLD) setInterval(() => {}, 1000);
-  else setTimeout(() => { fs.writeFileSync(path.join(dir, 'connected'), 'fixture'); }, 100);
-} else {
-  console.log(JSON.stringify({ loggedIn: fs.existsSync(path.join(dir, 'connected')), email: path.basename(dir) + '@example.test', orgName: 'Fixture' }));
-}
-`,
-    { mode: 0o700 },
-  );
+  const binary = await claudeCliStandIn(root);
   db = Db.open(path.join(root, "accounts.sqlite"));
   snapshot = {
     revision: 1,
@@ -402,4 +380,112 @@ it("keeps the existing CLI login, and an added account while it signs in or work
   service.cancelLogin(account.id);
   await vi.waitFor(() => expect(service.hasPendingWork).toBe(false));
   expect(claudeAccounts.list(db).map((entry) => entry.id)).toContain(account.id);
+});
+
+it("lets nothing start on an account while it is being removed, and refuses a second removal of it", async () => {
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  snapshot = { ...snapshot, env: { ...snapshot.env, FIXTURE_LOGOUT_MS: "300" } };
+
+  const removal = service.remove(account.id);
+  // What a run that starts now asks for first, and what Settings asks when Remove is pressed twice.
+  expect(() => service.environment(snapshot, account.id)).toThrow("“Work” is being removed.");
+  await expect(service.remove(account.id)).rejects.toThrow("“Work” is already being removed.");
+  await expect(service.login(account.id)).rejects.toThrow("“Work” is being removed.");
+
+  await expect(removal).resolves.toEqual({ movedTo: "claude-cli" });
+  expect(await readFile(path.join(root, "logouts"), "utf8")).toBe(`${directory}\n`);
+});
+
+it("counts a start that got in ahead of a removal, and takes starts again once the removal was refused", async () => {
+  const account = service.add("Work");
+  let retired!: () => void;
+  const starting = new ClaudeAccountService(
+    db,
+    root,
+    () => snapshot,
+    changed,
+    busy,
+    () => new Promise<void>((resolve) => (retired = resolve)),
+  );
+
+  const removal = starting.remove(account.id);
+  // A run that started while idle sessions closed is one of the account's sessions by the time they are counted.
+  busy.mockReturnValue(true);
+  retired();
+  await expect(removal).rejects.toThrow(/active sessions/);
+  expect(starting.environment(snapshot, account.id).claudeAccountId).toBe(account.id);
+  expect(claudeAccounts.list(db).map((entry) => entry.id)).toContain(account.id);
+});
+
+it("removes an account that never signed in, or that holds no login now, though Claude calls signing such a folder out an error", async () => {
+  snapshot = { ...snapshot, env: { ...snapshot.env, FIXTURE_NO_LOGIN_IS_AN_ERROR: "1" } };
+  const never = service.add("Never");
+  await expect(service.remove(never.id)).resolves.toEqual({ movedTo: "claude-cli" });
+  await expect(stat(path.join(root, "logouts"))).rejects.toThrow();
+
+  // Sign-in made the folder and was cancelled before Claude kept a login in it, or Claude signed it out and the app quit before the rest.
+  const cancelled = service.add("Cancelled");
+  const directory = path.join(root, "claude-accounts", cancelled.id);
+  await mkdir(directory, { recursive: true });
+  await expect(service.remove(cancelled.id)).resolves.toEqual({ movedTo: "claude-cli" });
+  await expect(stat(directory)).rejects.toThrow();
+  expect(claudeAccounts.list(db).map((entry) => entry.id)).toEqual(["claude-cli"]);
+});
+
+it("keeps an account Claude refuses to sign out while Claude still says it is signed in", async () => {
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  snapshot = { ...snapshot, env: { ...snapshot.env, FIXTURE_LOGOUT_FAILS: "1", FIXTURE_NO_LOGIN_IS_AN_ERROR: "1" } };
+
+  await expect(service.remove(account.id)).rejects.toThrow("Claude couldn't sign “Work” out, so nothing was removed: The keychain is locked.");
+  expect(claudeAccounts.list(db).map((entry) => entry.id)).toContain(account.id);
+  // The refusal is over: the account takes work again.
+  expect(service.environment(snapshot, account.id).claudeAccountId).toBe(account.id);
+});
+
+it("counts the account removed though its folder can't be deleted, and deletes the folder at the next start", async () => {
+  const warn = vi.fn();
+  const logged = new ClaudeAccountService(db, root, () => snapshot, changed, busy, undefined, { warn });
+  const account = logged.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  const locked = path.join(directory, "locked");
+  await mkdir(locked, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  await writeFile(path.join(locked, "file"), "held");
+  await chmod(locked, 0o500);
+  changed.mockClear();
+
+  try {
+    await expect(logged.remove(account.id)).resolves.toEqual({ movedTo: "claude-cli" });
+    expect(claudeAccounts.list(db).map((entry) => entry.id)).toEqual(["claude-cli"]);
+    expect(changed).toHaveBeenCalledWith(account.id);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`the folder of the removed Claude account ${account.id} stays until the next start`));
+    expect(await readFile(path.join(locked, "file"), "utf8")).toBe("held");
+  } finally {
+    await chmod(locked, 0o700);
+  }
+
+  await logged.sweepRemoved();
+  await expect(stat(directory)).rejects.toThrow();
+});
+
+it("says what to fix when the CLI login's settings.json is broken, instead of asking for a sign-in", async () => {
+  const original = path.join(root, "original");
+  await mkdir(original, { recursive: true });
+  const account = service.add("Work");
+  const directory = path.join(root, "claude-accounts", account.id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "connected"), "fixture");
+  await writeFile(path.join(original, "settings.json"), '{"model":');
+
+  const row = (await service.list(true)).accounts.find((entry) => entry.id === account.id);
+  expect([row?.status, row?.message]).toEqual(["unavailable", `Claude Code's settings.json in ${original} can't be read, so added accounts can't use it. Fix the file and try again.`]);
+
+  await writeFile(path.join(original, "settings.json"), "{}");
+  expect((await service.list(true)).accounts.find((entry) => entry.id === account.id)?.status).toBe("ready");
 });
