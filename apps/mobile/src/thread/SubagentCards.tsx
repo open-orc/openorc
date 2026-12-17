@@ -12,10 +12,12 @@ import { FoldAway, FoldBody, RowChevron, useFold } from "./fold";
 import { Markdown } from "./Markdown";
 import { toneLineHeight } from "./markdown-style";
 import { HeldWords } from "./held-words";
+import { useRowState } from "./row-state";
 import { TranscriptPressable } from "./TranscriptPressable";
 import { useRpcs } from "../client";
 
 export function SubagentCards({ blocks }: { blocks: Extract<Block, { kind: "tool" }>[] }) {
+  const row = blocks[0]?.id ?? "";
   const children = useRpcs(
     "threads.get",
     blocks.map((block) => ({ id: block.subagent?.threadId ?? "" })),
@@ -27,7 +29,8 @@ export function SubagentCards({ blocks }: { blocks: Extract<Block, { kind: "tool
   const label = blocks[0]?.subagent?.group ?? (blocks.length > 1 && running ? `${blocks.length} agents` : null);
   const tally = [done ? `${done} done` : "", running ? `${running} working` : ""].filter(Boolean).join(" · ");
   // The head's words, kept while it folds away once every agent is done; a card that loads with them all done has none.
-  const [head, setHead] = useState(label);
+  // They are the row's own: a view the list hands on from another row starts from this row's words.
+  const [head, setHead] = useRowState(row, () => label);
   if (label !== null && label !== head) setHead(label);
   if (!blocks.length) return null;
   return (

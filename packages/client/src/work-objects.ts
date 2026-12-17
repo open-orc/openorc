@@ -281,7 +281,9 @@ function searchObject(block: ToolBlock, part: CallPart, alone: boolean): SearchO
   // A call that did more than the one search printed it all together; whose lines are whose cannot be told apart.
   const read = digest && alone && !block.isError ? searchHits([...digest.head, ...digest.tail], searchedPath(block), searchFolder(block)) : { hits: [], notes: 0, plain: false };
   const matches = alone ? matchCount(block.isError ? null : digest, chip, read) : null;
-  return { kind: "search", id: `${block.id}:search`, state: objectState(block), blocks: [block], chip, hits: read.hits, matches, opened: [] };
+  // A search that found nothing exits as a failure, and is none: it ran and says "No matches".
+  const state = matches === 0 && objectState(block) === "failed" ? "done" : objectState(block);
+  return { kind: "search", id: `${block.id}:search`, state, blocks: [block], chip, hits: read.hits, matches, opened: [] };
 }
 
 const touched = new WeakMap<ToolBlock, string[]>();

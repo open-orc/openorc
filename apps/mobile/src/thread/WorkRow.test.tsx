@@ -202,3 +202,68 @@ it("folds a finished step's lines into one sentence of what they did, which open
   act(() => sentence.click());
   expect(screen.getByRole("button", { name: /b\.mjs/ })).toBeTruthy();
 });
+
+it("says a step the turn's end stopped was stopped, and never that its work was done", () => {
+  workRow(...finishedTurn);
+  const row = workRow(
+    { type: "turn.started", turnId: "t6" },
+    { type: "message.completed", messageId: "ask-6", role: "user", text: "Build it" },
+    { type: "thinking.delta", messageId: "build", text: "**Building**\n\nReading first." },
+    { type: "tool.started", toolCallId: "src", name: "read_file", input: { path: "source.ts" }, parentToolCallId: null },
+    { type: "tool.completed", toolCallId: "src", name: "read_file", output: "source", isError: false },
+    { type: "tool.started", toolCallId: "build", name: "commandExecution", input: { command: "node build.mjs" }, parentToolCallId: null },
+    { type: "turn.completed", turnId: "t6", status: "cancelled", durationMs: 2_000 },
+  );
+  render(<WorkRow row={row} />);
+  act(() => screen.getByRole("button", { name: /step/ }).click());
+  const sentence = screen.getByRole("button", { name: "Read source.ts, 1\u00a0stopped" });
+  act(() => sentence.click());
+  expect(screen.getByRole("button", { name: /build\.mjs/ }).textContent).toContain("Stopped");
+});
+
+it("rolls a running step's finished lines into a sentence, and keeps a line still running in view", () => {
+  workRow(...finishedTurn);
+  const run = (id: string, done: boolean): Draft[] => [
+    { type: "tool.started", toolCallId: id, name: "commandExecution", input: { command: `node ${id}.mjs` }, parentToolCallId: null },
+    ...(done ? [{ type: "tool.completed", toolCallId: id, name: "commandExecution", output: "ok", isError: false } as Draft] : []),
+  ];
+  const row = workRow(
+    { type: "turn.started", turnId: "t7" },
+    { type: "message.completed", messageId: "ask-7", role: "user", text: "Run them" },
+    { type: "thinking.delta", messageId: "run", text: "**Running the scripts**\n\nAll of them." },
+    ...run("a", true),
+    ...run("b", false),
+    ...run("c", true),
+    ...run("d", false),
+    ...run("e", false),
+    ...run("f", false),
+  );
+  render(<WorkRow row={row} />);
+  // Only what is over is said to have run; the command still going stays a line of its own.
+  expect(screen.getByRole("button", { name: "Ran 2\u00a0commands" }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: /a\.mjs/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /b\.mjs/ })).toBeTruthy();
+});
+
+it("says where each step of a plan stands to a screen reader", () => {
+  workRow(...finishedTurn);
+  const row = workRow(
+    { type: "turn.started", turnId: "t8" },
+    { type: "message.completed", messageId: "ask-8", role: "user", text: "Plan it" },
+    {
+      type: "tool.started",
+      toolCallId: "todo",
+      name: "TodoWrite",
+      input: {
+        todos: [
+          { content: "Read the code", status: "completed" },
+          { content: "Start the build", status: "in_progress" },
+          { content: "Run the tests", status: "pending" },
+        ],
+      },
+      parentToolCallId: null,
+    },
+  );
+  render(<WorkRow row={row} />);
+  expect(["Done: Read the code", "In progress: Start the build", "Not started: Run the tests"].map((label) => screen.queryByLabelText(label) !== null)).toEqual([true, true, true]);
+});
