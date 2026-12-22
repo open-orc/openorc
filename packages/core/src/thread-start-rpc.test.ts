@@ -134,6 +134,14 @@ function endTurn(runId: string) {
   handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}`, status: "success", durationMs: 1, ts: Date.now() });
 }
 
+it("refuses to rename the parent conversation from a task run", async () => {
+  const thread = conversation("Original title");
+  const owned = task("Export", thread.id);
+  const run = await core.runs.start({ scope: { task: owned, thread: null }, project, agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "trusted", prompt: "Export", resume: false });
+  await expect(threadTool(run.id, "thread_rename", { title: "Changed" })).rejects.toThrow("Only a thread can rename itself.");
+  expect(threads.get(core.db, thread.id)?.title).toBe("Original title");
+});
+
 it("renames only the current conversation through the bundled thread tool", async () => {
   const { thread, runId } = await parent({ title: "Old title" });
   const other = await parent({ title: "Another thread" });

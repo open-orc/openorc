@@ -211,7 +211,7 @@ export class RunService {
       keysFor: (scope) => runScopeKeys(scope),
       log: this.log,
     });
-    this.notifications = new RunNotifications({ hooks: this.hooks, log: this.log, entry: (id) => this.live.get(id), pending: (id, approval) => this.approvals.hasPending(id, approval) });
+    this.notifications = new RunNotifications(this.db, { hooks: this.hooks, log: this.log, entry: (id) => this.live.get(id), pending: (id, approval) => this.approvals.hasPending(id, approval) });
     this.turnStarts = new TurnStartCapture({ db: this.db, log: this.log, invalidate: this.invalidate, live: this.live, editorSaves: (root, since) => this.hooks.editorSaves?.(root, since) ?? [] });
     this.subagents = new SubagentService({
       db,

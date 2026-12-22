@@ -377,9 +377,10 @@ describe("live direction transport", () => {
     hooks.onApprovalRequested = vi.fn((event) => {
       expect(service.pending()).toEqual(expect.arrayContaining([expect.objectContaining({ runId: event.runId, approvalId: event.approvalId })]));
     });
+    threads.update(db, thread.id, { title: "Renamed during the turn" });
     const external = service.requestApproval(run.id, "external", "Bash", { command: "echo check" });
     expect(hooks.onApprovalRequested).toHaveBeenCalledTimes(1);
-    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "approval", threadId: thread.id }));
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "approval", threadId: thread.id, title: "Renamed during the turn" }));
     service.resolveApproval(run.id, "external", "allow");
     await external;
     // A notification sink must never break the actual pending permission flow.

@@ -66,5 +66,6 @@ describe("parseTitle", () => {
   it("returns null when there is nothing usable", () => {
     expect(parseTitle('{"title":""}')).toBeNull();
     expect(parseTitle("")).toBeNull();
+    expect(parseTitle("Can you share a screenshot?")).toBeNull();
   });
 });

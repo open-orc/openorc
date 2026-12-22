@@ -1,3 +1,4 @@
+import { threads, type Db } from "@openorc/db";
 import { harnessShortName, type AgentEvent } from "@openorc/protocol";
 import type { Logger } from "../transport.js";
 import type { LiveRun, Notification, RunHooks, RunScope } from "./run-types.js";
@@ -22,13 +23,18 @@ interface Dependencies {
 }
 
 export class RunNotifications {
-  constructor(private readonly deps: Dependencies) {}
+  constructor(
+    private readonly db: Db,
+    private readonly deps: Dependencies,
+  ) {}
 
   forScope(scope: RunScope, kind: Notification["kind"], title: string, body: string, approval?: { runId: string; approvalId: string }): void {
     let threadId: string | null;
     if (scope.comment) threadId = null;
-    else if (scope.thread) threadId = scope.thread.id;
-    else threadId = scope.task.threadId;
+    else if (scope.thread) {
+      threadId = scope.thread.id;
+      title = threads.get(this.db, threadId)?.title ?? title;
+    } else threadId = scope.task.threadId;
     this.deps.hooks.notify({ kind, threadId, taskId: scope.comment?.task.id ?? scope.task?.id ?? null, title, body, ...approval });
   }
 

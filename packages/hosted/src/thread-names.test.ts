@@ -65,6 +65,27 @@ it("shows first-line names at creation and never gives a blank row or detail", a
   await vi.waitFor(() => expect(title(hosted, empty)).toBe("A later first message"));
 });
 
+it("rechecks a growing log when its opening message arrives late", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
+  stand.append(id, [{ type: "message.delta", ts: 1, messageId: "opening", role: "user", text: "Add" }], { by: `user-${SELF}` });
+  const naming = vi.fn(proposal);
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"waiting"'));
+  expect(naming).not.toHaveBeenCalled();
+  stand.append(id, [{ type: "message.completed", ts: 2, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenCalledOnce();
+});
+
+it("leaves a teammate's first message alone even when I created the thread", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
+  exchange(id, PROMPT, TEAMMATE);
+  const naming = vi.fn(proposal);
+  const { device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"examined"'));
+  expect(naming).not.toHaveBeenCalled();
+});
+
 it("names a newly started cloud thread before the agent sends any events", async () => {
   const naming = vi.fn(proposal);
   const { hosted } = await app(SELF, { nameThread: naming });

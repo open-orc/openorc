@@ -263,7 +263,7 @@ export function parseTitle(raw: string): string | null {
     } catch {
       title = "";
     }
-  } else title = cleaned.split("\n")[0] ?? "";
+  }
   title = title
     .trim()
     .replace(/^["'\u201c\u2018]+|["'\u201d\u2019.]+$/g, "")
