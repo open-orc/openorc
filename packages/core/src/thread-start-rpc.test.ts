@@ -167,6 +167,31 @@ it("names a thread from the first prompt while the agent is working, even with m
   expect(title).toHaveBeenCalledOnce();
 });
 
+it("waits for a slow opening title to fail before retrying with the first reply", async () => {
+  let fail!: () => void;
+  const pending = new Promise<null>((resolve) => {
+    fail = () => resolve(null);
+  });
+  const title = vi.mocked(core.textGeneration.title).mockReturnValueOnce(pending).mockResolvedValue("Sidebar spacing");
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(title).toHaveBeenCalledOnce();
+  fail();
+  await vi.waitFor(() => expect(threads.get(core.db, thread.id)?.title).toBe("Sidebar spacing"));
+  expect(title).toHaveBeenCalledTimes(2);
+  expect(title).toHaveBeenLastCalledWith({ request: "fix this", reply: "Done" }, "codex", "claude-cli");
+});
+
+it("skips a retry when the user renamed the thread before the first reply", async () => {
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  await call("threads.update", { id: thread.id, patch: { title: "My title" } });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledOnce();
+  expect(threads.get(core.db, thread.id)?.title).toBe("My title");
+});
+
 it("lets the agent start and keeps a manual rename while title generation is pending", async () => {
   let finishNaming!: (title: string) => void;
   const pending = new Promise<string>((resolve) => {

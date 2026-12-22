@@ -47,6 +47,7 @@ export class RunProcess {
       steerable: false,
       lastAgentEventAt: null,
       reply: null,
+      onFirstReply: input.onFirstReply,
       unprompted: Boolean(input.unprompted),
       sent: !input.unprompted,
       started: false,

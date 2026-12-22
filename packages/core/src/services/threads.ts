@@ -213,7 +213,7 @@ export class ThreadService {
             return adopted;
           });
           this.invalidate(["threads", `thread:${thread.id}`]);
-          if (input.promptRole !== "system" && !input.title?.trim()) void this.nameFromPrompt(thread, input.prompt).catch((error: unknown) => this.log.warn(`Title for ${id}: ${String(error)}`));
+          const onFirstReply = input.promptRole !== "system" && !input.title?.trim() ? this.startNaming(thread, input.prompt) : undefined;
           try {
             thread = await this.workspaces.prepareThread(thread, project, input.baseRef, workspaceLease);
             const run = await this.runs.start({
@@ -226,6 +226,7 @@ export class ThreadService {
               attachments: input.attachments,
               mode: input.mode,
               permissionMode: input.permissionMode,
+              onFirstReply,
               prompt: input.prompt,
               promptMessageId: input.promptMessageId,
               ...(input.promptRole ? { promptRole: input.promptRole } : {}),
@@ -401,11 +402,18 @@ export class ThreadService {
     void this.messageQueue.drainQueue(thread.id);
   }
 
-  private async nameFromPrompt(thread: Thread, prompt: string): Promise<void> {
-    const named = await nameThread(thread, prompt, this.titler, this.log);
-    if (!named || threads.get(this.db, thread.id)?.title !== named.expectedTitle) return;
-    threads.update(this.db, thread.id, { title: named.title });
-    this.invalidate(["threads", `thread:${thread.id}`]);
+  private startNaming(thread: Thread, prompt: string): (reply: string) => void {
+    const attempt = async (reply?: string) => {
+      const current = reply ? threads.get(this.db, thread.id) : thread;
+      const named = current && (await nameThread(current, prompt, this.titler, this.log, reply));
+      if (!named || threads.get(this.db, thread.id)?.title !== named.expectedTitle) return false;
+      threads.update(this.db, thread.id, { title: named.title });
+      this.invalidate(["threads", `thread:${thread.id}`]);
+      return true;
+    };
+    const warn = (error: unknown) => this.log.warn(`Title for ${thread.id}: ${String(error)}`);
+    const initial = attempt().catch(warn);
+    return (reply) => void initial.then((named) => named || attempt(reply)).catch(warn);
   }
 
   /** The thread went idle without a turn ending, as when its background work was stopped: send the next queued message. */

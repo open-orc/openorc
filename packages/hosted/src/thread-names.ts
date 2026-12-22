@@ -1,3 +1,4 @@
+import { titleFromPrompt } from "@openorc/protocol";
 import { z } from "zod";
 import type { HostedDeps } from "./index.js";
 import { READ_LIMIT } from "./follow.js";
@@ -9,7 +10,11 @@ export const TITLE_DISCOVERY_MS = 7 * 24 * 60 * 60_000;
 export const TITLE_RETRY_MS = 60_000;
 export const keptThreadNames = z.record(
   z.string(),
-  z.discriminatedUnion("state", [z.object({ state: z.literal("examined") }), z.object({ state: z.literal("waiting"), head: z.number() }), z.object({ state: z.literal("retry"), after: z.number() })]),
+  z.discriminatedUnion("state", [
+    z.object({ state: z.literal("examined") }),
+    z.object({ state: z.literal("waiting"), head: z.number().optional(), withReply: z.boolean().optional() }),
+    z.object({ state: z.literal("retry"), after: z.number(), withReply: z.boolean().optional() }),
+  ]),
 );
 type Visits = z.infer<typeof keptThreadNames>;
 type Deps = Pick<HostedDeps, "nameThread" | "now" | "log"> & { on(id: string): Requests; saved(row: WireThread): void; keep(): void };
@@ -86,7 +91,7 @@ export class ThreadNames {
     void this.#name(row, this.#me, generation)
       .catch((error: unknown) => {
         if (generation !== this.#generation) return;
-        this.#visits[row.id] = { state: "retry", after: this.deps.now() + TITLE_RETRY_MS };
+        this.#visits[row.id] = { state: "retry", after: this.deps.now() + TITLE_RETRY_MS, withReply: this.#needsReply(row.id) };
         this.deps.keep();
         this.deps.log.warn(`OpenOrc Cloud title: ${error instanceof Error ? error.message : String(error)}`);
       })
@@ -96,18 +101,34 @@ export class ThreadNames {
       });
   }
 
+  #needsReply(id: string): boolean {
+    const visit = this.#visits[id];
+    return visit?.state !== "examined" && !!visit?.withReply;
+  }
+
   async #name(row: WireThread, me: string, generation: number): Promise<void> {
     const on = this.deps.on(row.id);
     const detail = await on.request(ROUTES.thread(row.id));
     if (generation !== this.#generation) return;
-    const prompt = await firstPrompt(on, row.id, detail.turnEnds[0] ?? detail.head, me);
+    const withReply = this.#needsReply(row.id);
+    const end = detail.turnEnds[0];
+    const opening = withReply && !end ? undefined : await firstTurn(on, row.id, end ?? detail.head, me, withReply);
     if (generation !== this.#generation) return;
-    if (prompt === undefined) {
-      this.#visits[row.id] = { state: "waiting", head: row.head };
+    if (opening === undefined) {
+      this.#live.delete(row.id);
+      this.#visits[row.id] = { state: "waiting", head: row.head, withReply };
       return this.deps.keep();
     }
-    const named = prompt && (await this.deps.nameThread?.({ id: row.id, title: detail.title, agent: row.settings.agent }, prompt));
-    if (generation !== this.#generation) return;
+    const thread = { id: row.id, title: detail.title, agent: row.settings.agent };
+    let named;
+    if (opening && thread.title === titleFromPrompt(opening.prompt)) {
+      named = await this.deps.nameThread?.(thread, opening.prompt, opening.reply);
+      if (generation !== this.#generation) return;
+      if (!named && !withReply) {
+        this.#visits[row.id] = { state: "waiting", head: end ? undefined : row.head, withReply: true };
+        return this.deps.keep();
+      }
+    }
     if (named) {
       const saved = await on.request(ROUTES.update(row.id), named);
       if (generation !== this.#generation) return;
@@ -121,20 +142,33 @@ export class ThreadNames {
   }
 }
 
-/** Undefined means the opening message has not arrived yet. Null excludes another sender's turn. */
-async function firstPrompt(on: Requests, id: string, end: number, me: string): Promise<string | null | undefined> {
+/** Undefined waits for more events. Null skips another sender or a turn without a reply. */
+async function firstTurn(on: Requests, id: string, end: number, me: string, withReply: boolean): Promise<{ prompt: string; reply?: string } | null | undefined> {
+  let prompt: string | undefined;
+  let reply: string | undefined;
   let after = 0;
   while (after < end) {
     const page = await on.request(ROUTES.events(id, { after }, Math.min(READ_LIMIT, end - after)));
     for (const stored of page.events) {
       if (stored.seq > end) break;
       const event = toAppEvent(id, stored);
-      if (event.type === "message.completed" && event.role === "user") return stored.by === me ? event.text : null;
-      if (event.type === "turn.completed") return null;
+      if (event.type === "message.completed" && event.role === "user" && prompt === undefined) {
+        if (stored.by !== me) return null;
+        prompt = event.text;
+        if (!withReply) return { prompt };
+      }
+      if (event.type === "message.completed" && event.role === "assistant") reply = event.text;
+      if (event.type === "turn.completed") {
+        return completedOpening(prompt, event.resultText ?? reply);
+      }
     }
     const next = page.events.at(-1)?.seq;
     if (!next || next <= after) break;
     after = next;
   }
   return undefined;
+}
+
+function completedOpening(prompt: string | undefined, reply: string | undefined) {
+  return prompt && reply?.trim() ? { prompt, reply } : null;
 }

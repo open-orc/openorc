@@ -8,10 +8,11 @@ export async function nameThread(
   prompt: string,
   titler: ThreadTitler,
   log: Pick<Logger, "warn">,
+  reply: string | null = null,
 ): Promise<{ title: string; expectedTitle: string } | null> {
   if (!prompt || thread.title !== titleFromPrompt(prompt)) return null;
   try {
-    const title = await titler({ request: prompt, reply: null }, thread.agent, thread.claudeAccountId ?? "claude-cli");
+    const title = await titler({ request: prompt, reply }, thread.agent, thread.claudeAccountId ?? "claude-cli");
     return title?.trim() ? { title, expectedTitle: thread.title } : null;
   } catch (error) {
     log.warn(`could not name thread ${thread.id}: ${error instanceof Error ? error.message : String(error)}`);

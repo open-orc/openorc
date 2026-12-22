@@ -87,6 +87,7 @@ export function capturedTurnOutcome(turn: CompletedTurn, failure: string | null,
 }
 
 export interface StartRunInput {
+  onFirstReply?: ((reply: string) => void) | undefined;
   claudeAccountId?: string | null;
   scope: RunScope;
   project: Project;
@@ -150,6 +151,7 @@ export interface OrclingRunHooks {
 }
 
 export interface LiveRun {
+  onFirstReply?: StartRunInput["onFirstReply"];
   questionsInterrupted?: boolean;
   /** An Orcling's streaming replies that may yet be its quiet word, by message id; null once a reply is shown. */
   quietHeld?: Map<string, string | null>;

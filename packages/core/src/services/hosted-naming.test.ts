@@ -76,3 +76,12 @@ it("uses one eligibility rule for explicit names and failed or unavailable gener
   expect(title).not.toHaveBeenCalled();
   expect(await call("threads.get", { id })).toMatchObject({ title: "Quarterly export" });
 });
+
+it("includes the first Cloud reply only when prompt-only naming fails", async () => {
+  const title = vi.spyOn(core.textGeneration, "title").mockResolvedValueOnce(null).mockResolvedValue("Export filters");
+  await signIn();
+  finish();
+  await vi.waitFor(async () => expect(await call("threads.get", { id })).toMatchObject({ title: "Export filters" }));
+  expect(title).toHaveBeenCalledTimes(2);
+  expect(title).toHaveBeenLastCalledWith({ request: PROMPT, reply: "Export follows the filters." }, "codex", "claude-cli");
+});
