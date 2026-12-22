@@ -99,7 +99,7 @@ it("shows nothing for a cloud thread whose sign-in has no reading yet, rather th
 });
 
 it("keeps the local account's reported allowance in the meter", async () => {
-  host.thread = { ...localReviewThread, id: cloudReviewThread.id, agent: "claude" };
+  host.thread = { ...localReviewThread, id: cloudReviewThread.id, agent: "claude", claudeAccountId: "personal" };
   render(<AccountUsage choice={null} />, { wrapper });
   expect(await screen.findByRole("button", { name: /64% left this week/ })).toBeTruthy();
   expect(host.reads).toContain("claude.accounts.list");

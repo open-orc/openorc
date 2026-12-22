@@ -52,6 +52,7 @@ let thread: { id: string; agent: string; claudeAccountId: string | null; teamIns
 let fx: PlanLimits = { id: "fx", provider: "fx", name: "fx", plan: null, status: "available", refreshedAt: NOW, windows: [], credits: [] };
 let fxInstalled = false;
 const fxReads: (string | undefined)[] = [];
+const claudeReads: (string | undefined)[] = [];
 const usage = (costUsd: number) => ({ inputTokens: 10, outputTokens: 5, costUsd });
 const runs = [
   { id: "r1", externalSessionId: "ses_1", usage: usage(0.4) },
@@ -75,6 +76,7 @@ vi.mock("../lib/client", async (original) => {
     if (method === "agents.availability")
       return { data: ["codex", "claude", ...(thread.agent === "antigravity" ? ["antigravity"] : []), ...(fxInstalled ? ["fx"] : [])].map((id) => ({ id, state: "ready" })) };
     if (method === "providers.usage") {
+      if (params.provider === "claude") claudeReads.push(params.claudeAccountId);
       if (params.provider === "fx") {
         fxReads.push(params.fxModel);
         return { data: { ...fx, context: params.fxModel?.startsWith("codex/") ? "Codex subscription via fx" : "Vercel AI Gateway" } };
@@ -108,6 +110,7 @@ beforeEach(() => {
   );
   thread = claudeThread;
   fxReads.length = 0;
+  claudeReads.length = 0;
   fxInstalled = false;
 });
 afterEach(() => {
@@ -139,6 +142,14 @@ it("opens every account's 5-hour and weekly limits from the model chip's share l
   expect(rows[0]!.querySelector('[data-tone="low"]')?.textContent).toContain("in 21m");
   // Claude Code prices turns even on a plan, so a Claude conversation never shows a cost.
   expect(screen.queryByText(/This conversation/)).toBeNull();
+});
+
+it("on a thread whose Claude account was removed, never asks that account's usage", () => {
+  thread = { ...claudeThread, claudeAccountId: "gone" };
+  useRouter.setState({ route: { view: "thread", threadId: "notes" } });
+  render(<AccountUsage choice={null} />);
+  expect(claudeReads).not.toContain("gone");
+  expect(screen.queryByRole("button", { name: /Claude/ })).toBeNull();
 });
 
 it("on an OpenCode thread, which has no weekly limit, shows the usage glyph plain and opens with what the conversation has cost", async () => {

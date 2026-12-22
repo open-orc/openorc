@@ -525,6 +525,21 @@ describe("rewinding a Claude conversation", () => {
     expect(rewinds.list(core.db, thread.id)).toEqual([]);
   });
 
+  it("refuses before the files go back when Claude says something more as it closes", async () => {
+    const { thread, run } = await conversation();
+    const close = core.runs.closeAndWait.bind(core.runs);
+    vi.spyOn(core.runs, "closeAndWait").mockImplementationOnce(async (runId, timeoutMs) => {
+      live().handle.emit("event", { type: "message.completed", runId, ts: Date.now(), messageId: "last-words", role: "assistant", text: "One more thing" });
+      await close(runId, timeoutMs);
+    });
+
+    await expect(core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "all" })).rejects.toThrow("Wait for Claude to finish before rewinding.");
+
+    expect(await notes()).toBe("two\n");
+    expect(said(run.id)).toContain("One more thing");
+    expect(rewinds.list(core.db, thread.id)).toEqual([]);
+  });
+
   it("refuses a message sent while it reads Claude's session, from the composer or another conversation, and goes on", async () => {
     const { thread, run } = await conversation();
     let refused: string[] = [];
@@ -704,13 +719,15 @@ describe("rewinding a Claude conversation", () => {
     });
     handle.emit("event", { type: "turn.completed", runId: spec.runId, ts: Date.now(), turnId: "signed-out", status: "error", resultText: "Not logged in · Please run /login", durationMs: 1 });
     await vi.waitFor(() => expect(signedIn).toHaveBeenCalled());
-    cutPoint.mockImplementationOnce(async () => {
+    // Only the files go back, so the signed-out turn still ends the conversation.
+    const restore = core.threads.restore.bind(core.threads);
+    vi.spyOn(core.threads, "restore").mockImplementationOnce(async (id, checkpointId) => {
       answer(true);
       await new Promise((resolve) => setTimeout(resolve, 10));
-      return { at: "reply-to-first" };
+      await restore(id, checkpointId);
     });
 
-    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "conversation" })).toEqual({ draft: { text: "Second", attachments: [] } });
+    expect(await core.threads.rewinds.rewind({ id: thread.id, messageId: "m2", restore: "files" })).toEqual({ draft: null });
 
     await vi.waitFor(() => expect(live().spec.prompt).toContain("The account is signed in, so OpenOrc tried again."));
   });

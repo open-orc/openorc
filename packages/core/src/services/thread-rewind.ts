@@ -84,8 +84,9 @@ export class ThreadRewinds {
 
   /**
    * All or nothing: the conversation's cut is found, and the backups of files outside the folder are read and each of
-   * those files checked to be writable, before anything changes, and the files go back before the conversation does, so
-   * a failure in either leaves both as they were. Commands the agent left running stop first.
+   * those files checked to be writable, before anything changes. Every check that can refuse runs before the files go
+   * back, and the files go back before the conversation does, so a failure in either leaves both as they were.
+   * Commands the agent left running stop first.
    */
   rewind(params: RpcParams<"threads.rewind">): Promise<RpcResults["threads.rewind"]> {
     return this.alone(params.id, BUSY, () => this.rewindNow(params));
@@ -101,10 +102,10 @@ export class ThreadRewinds {
     const outside = restore === "conversation" ? [] : await readOutside((await this.outsideFiles(thread, this.folder(thread), message, messageId)).files);
     if (restore !== "conversation" && !checkpoint && !outside.length) throw new Error(NO_CHECKPOINT);
     await this.stopAgent(id, said);
+    if (conversation) this.assertUntouched(id, said);
     if (checkpoint) await this.restoreFiles(id, checkpoint.id, own);
     await writeOutside(outside);
     if (!conversation) return { draft: null };
-    this.assertUntouched(id, said);
     const fork = "fresh" in conversation ? null : conversation;
     const queued = this.deps.db.transaction(() => {
       rewinds.rewind(this.deps.db, {
@@ -236,7 +237,7 @@ export class ThreadRewinds {
     const run = runRepo.get(this.deps.db, message.runId);
     if (!run || !rewindableRun(thread, run)) throw new Error(NOT_OWN);
     if (!message.redacted || !run.externalSessionId || !isHarnessId(run.agent)) return message;
-    const folder = this.deps.claudeFolder?.(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
+    const folder = this.deps.claudeFolder?.(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT, run.externalSessionId);
     const sent = folder ? await this.deps.runs.sentText(run.agent, { folder, sessionId: run.externalSessionId, messageId }) : null;
     const text = sent ? unredact(message.text, sent) : null;
     return text === null ? message : { ...message, text };
@@ -251,7 +252,7 @@ export class ThreadRewinds {
     const run = runRepo.get(this.deps.db, message.runId);
     const sessionId = run?.externalSessionId ?? null;
     if (!run || !sessionId) return { fresh: true };
-    const folder = this.deps.claudeFolder?.(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT);
+    const folder = this.deps.claudeFolder?.(run.claudeAccountId ?? DEFAULT_CLAUDE_ACCOUNT, sessionId);
     const cut = folder && isHarnessId(run.agent) ? this.deps.runs.rewindCut(run.agent, { folder, sessionId, messageId, text: message.text }) : undefined;
     if (!cut) throw new Error(rewindUnavailable(run.agent) ?? MESSAGE_NOT_IN_SESSION);
     const point = await cut;

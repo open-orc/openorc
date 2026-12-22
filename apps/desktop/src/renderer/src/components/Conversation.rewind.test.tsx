@@ -16,7 +16,6 @@ vi.mock("../lib/client", async (original) => ({
   ...(await original<object>()),
   useRpc: (method: string) => ({ data: queries.get(method), isLoading: false, isPending: false, isError: false, error: null, refetch: () => undefined }),
 }));
-vi.mock("./AgentOrb", () => ({ AgentOrb: () => null }));
 Object.assign(globalThis, {
   IntersectionObserver: class {
     observe() {}

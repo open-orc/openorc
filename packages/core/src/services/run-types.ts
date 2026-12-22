@@ -9,8 +9,11 @@ import type { WorkspaceLease } from "./workspace-writers.js";
 export type RunScope =
   | { task: Task; thread: null; comment?: never }
   | { task: null; thread: Thread; comment?: never }
-  /** A read-only run about a task: a comment reply, or with `refine` a Refine whose one tool hands back a suggested document. */
-  | { task: null; thread: null; comment: { id: string; task: Task; resumeRunId?: string; refine?: true } };
+  /**
+   * A read-only run about a task: a comment reply, or with `refine` a Refine whose one tool hands back a suggested
+   * document. `readsIn` is the conversation whose folder it reads, when it reads one's.
+   */
+  | { task: null; thread: null; comment: { id: string; task: Task; resumeRunId?: string; refine?: true; readsIn?: Thread | null } };
 
 /**
  * One adapter per registry harness. Execution is injectable; model discovery still uses the installed provider catalogs.
