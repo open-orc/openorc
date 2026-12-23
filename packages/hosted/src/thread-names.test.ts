@@ -105,13 +105,47 @@ it("retries a failed opening title once with the first completed reply", async (
   const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
   stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
   const naming = vi.fn(proposal).mockResolvedValueOnce(null);
-  const { hosted } = await app(SELF, { nameThread: naming });
-  await vi.waitFor(() => expect(naming).toHaveBeenCalledOnce());
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"withReply":true'));
+  const reads = () => stand.requests.filter((r) => r.method === "GET" && r.path.endsWith(id)).length;
+  const initial = reads();
+  stand.append(id, [{ type: "message.delta", ts: 2, messageId: "reply", role: "assistant", text: "First" }]);
+  await vi.waitFor(() => expect(device.threads).toContain('"head":2'));
+  expect(reads()).toBe(initial);
+  expect(naming).toHaveBeenCalledOnce();
   stand.append(id, [{ type: "message.completed", ts: 2, messageId: "reply", role: "assistant", text: "First result" }]);
   stand.endTurn(id);
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
   expect(naming).toHaveBeenCalledTimes(2);
   expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
+});
+
+it("retries when the first turn ends during the opening title request", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  const gate = pause();
+  const naming = vi.fn(proposal).mockImplementationOnce(async () => {
+    await gate.promise;
+    return null;
+  });
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(naming).toHaveBeenCalledOnce());
+  stand.append(id, [{ type: "message.completed", ts: 2, messageId: "reply", role: "assistant", text: "First result" }]);
+  stand.endTurn(id);
+  await vi.waitFor(() => expect(device.threads).toContain('"head":3'));
+  gate.resolve();
+  await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
+});
+
+it("skips the retry after a silent first turn", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  stand.endTurn(id);
+  const naming = vi.fn(proposal).mockResolvedValueOnce(null);
+  const { device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"examined"'));
+  expect(naming).toHaveBeenCalledOnce();
 });
 
 it("names only the sender's opening prompt and shares the result live", async () => {
@@ -147,7 +181,7 @@ it("keeps an old blank cached row readable while the server is unavailable", asy
   expect(await restarted.threads.call("threads.get", { id })).toMatchObject({ title: "New thread" });
 });
 
-it("uses only the opening prompt after reconnecting to a long conversation", async () => {
+it("retries with the first reply across pages after reconnecting to a long conversation", async () => {
   const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
   stand.append(id, [{ type: "message.completed", ts: 1, messageId: "first", role: "user", text: PROMPT }], { by: `user-${SELF}` });
   stand.append(
@@ -157,10 +191,10 @@ it("uses only the opening prompt after reconnecting to a long conversation", asy
   stand.append(id, [{ type: "message.completed", ts: 3000, messageId: "reply", role: "assistant", text: "First result" }]);
   stand.endTurn(id);
   exchange(id, "A second request");
-  const naming = vi.fn(proposal);
+  const naming = vi.fn(proposal).mockResolvedValueOnce(null);
   const { hosted } = await app(SELF, { nameThread: naming });
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
-  expect(naming).toHaveBeenCalledWith(expect.anything(), PROMPT, undefined);
+  expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
 });
 
 it("keeps a manual rename made while the small model is answering", async () => {

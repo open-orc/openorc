@@ -9,10 +9,10 @@ export function runScopeKeys(scope: RunScope): string[] {
   return ["threads", `thread:${scope.thread.id}`, `runs:thread:${scope.thread.id}`, "inbox"];
 }
 
-export function runScopeTitle(scope: RunScope): string {
+function runScopeTitle(db: Db, scope: RunScope): string {
   if (scope.comment) return scope.comment.task.title;
   if (scope.task) return scope.task.title;
-  return scope.thread.title;
+  return threads.get(db, scope.thread.id)?.title ?? scope.thread.title;
 }
 
 interface Dependencies {
@@ -28,13 +28,9 @@ export class RunNotifications {
     private readonly deps: Dependencies,
   ) {}
 
-  forScope(scope: RunScope, kind: Notification["kind"], title: string, body: string, approval?: { runId: string; approvalId: string }): void {
-    let threadId: string | null;
-    if (scope.comment) threadId = null;
-    else if (scope.thread) {
-      threadId = scope.thread.id;
-      title = threads.get(this.db, threadId)?.title ?? title;
-    } else threadId = scope.task.threadId;
+  forScope(scope: RunScope, kind: Notification["kind"], body: string, approval?: { runId: string; approvalId: string }): void {
+    const threadId = scope.thread?.id ?? scope.task?.threadId ?? null;
+    const title = runScopeTitle(this.db, scope);
     this.deps.hooks.notify({ kind, threadId, taskId: scope.comment?.task.id ?? scope.task?.id ?? null, title, body, ...approval });
   }
 
@@ -50,7 +46,7 @@ export class RunNotifications {
       if (question) what = "has a question";
       else if (typeof input["command"] === "string") what = `wants to run ${input["command"]}`;
       else what = `wants to use ${ev.toolName ?? ev.kind}`;
-      this.forScope(entry.scope, question ? "question" : "approval", runScopeTitle(entry.scope), `${harnessShortName(entry.run.agent)} ${what}`, { runId: ev.runId, approvalId: ev.approvalId });
+      this.forScope(entry.scope, question ? "question" : "approval", `${harnessShortName(entry.run.agent)} ${what}`, { runId: ev.runId, approvalId: ev.approvalId });
     } catch (error) {
       this.deps.log.warn(`approval notification failed: ${String(error)}`);
     }

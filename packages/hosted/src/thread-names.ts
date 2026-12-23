@@ -77,6 +77,7 @@ export class ThreadNames {
     if (visit?.state === "examined" || (visit?.state === "retry" && visit.after > this.deps.now())) return false;
     if (visit?.state === "waiting" && visit.head === row.head && !this.#live.has(row.id)) return false;
     if (this.#live.has(row.id)) return true;
+    if (visit?.withReply && (row.turn || row.status === "working")) return false;
     return Date.parse(row.createdAt) >= this.deps.now() - TITLE_DISCOVERY_MS && row.head > 0;
   }
 
@@ -159,7 +160,7 @@ async function firstTurn(on: Requests, id: string, end: number, me: string, with
       }
       if (event.type === "message.completed" && event.role === "assistant") reply = event.text;
       if (event.type === "turn.completed") {
-        return completedOpening(prompt, event.resultText ?? reply);
+        return completedOpening(prompt, event.resultText?.trim() ? event.resultText : reply);
       }
     }
     const next = page.events.at(-1)?.seq;

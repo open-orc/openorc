@@ -128,10 +128,10 @@ async function firstSpec(threadId: string): Promise<RunSpec> {
   return spec!;
 }
 
-function endTurn(runId: string) {
+function endTurn(runId: string, text: string | null = "Done", resultText = "") {
   const { handle } = turns.get(runId)!;
-  handle.emit("event", { type: "message.completed", runId, role: "assistant", messageId: `reply-${runId}`, text: "Done", ts: Date.now() });
-  handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}`, status: "success", durationMs: 1, ts: Date.now() });
+  if (text !== null) handle.emit("event", { type: "message.completed", runId, role: "assistant", messageId: `reply-${runId}`, text, ts: Date.now() });
+  handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}`, resultText, status: "success", durationMs: 1, ts: Date.now() });
 }
 
 it("refuses to rename the parent conversation from a task run", async () => {
@@ -181,6 +181,23 @@ it("waits for a slow opening title to fail before retrying with the first reply"
   await vi.waitFor(() => expect(threads.get(core.db, thread.id)?.title).toBe("Sidebar spacing"));
   expect(title).toHaveBeenCalledTimes(2);
   expect(title).toHaveBeenLastCalledWith({ request: "fix this", reply: "Done" }, "codex", "claude-cli");
+});
+
+it("never retries naming on a later turn even when both attempts failed", async () => {
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  endTurn(runId, "First reply", "  ");
+  await vi.waitFor(() => expect(core.textGeneration.title).toHaveBeenCalledTimes(2));
+  await call("runs.send", { runId, text: "try again" });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledTimes(2);
+});
+
+it("does not retry naming after a silent first turn", async () => {
+  const { thread, runId } = await parent();
+  endTurn(runId, null);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledOnce();
 });
 
 it("skips a retry when the user renamed the thread before the first reply", async () => {

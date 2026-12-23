@@ -7,6 +7,7 @@ import type { HarnessId } from "@openorc/protocol";
 
 const TITLE_PROMPT = `Name this conversation between a user and a coding agent.
 Return ONLY minified JSON, no prose, no code fences: {"title":string}
+If the messages do not say what the work is about, return {"title":""}.
 Rules: 2 to 4 words and at most 28 characters, sentence case, no quotes and no trailing period. Name the subject, not the request: "Sidebar traffic lights", not "Fix the sidebar".`;
 
 /** A title's whole input is its prompt, so the namer needs none of the agent's own setup. */
