@@ -192,3 +192,35 @@ it("keeps failed-read pauses across lists and restart, then retries after the pa
   await vi.waitFor(() => expect(listedTitle(hosted, id)).toBe("CSV export with filters"));
   expect(reads).toBe(2);
 });
+
+it("uses the displayed reply when the final result is blank", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "idle" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  stand.append(id, [
+    { type: "message.completed", ts: 2, messageId: "reply", role: "assistant", text: "Export follows the filters." },
+    { type: "turn.completed", ts: 3, turnId: "first", status: "success", durationMs: 1, resultText: "" },
+  ]);
+  const nameThread = vi.fn(proposal).mockResolvedValueOnce(null);
+  const { hosted } = await app(newDevice(), { nameThread });
+  await vi.waitFor(() => expect(listedTitle(hosted, id)).toBe("CSV export with filters"));
+  expect(nameThread).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "Export follows the filters.");
+});
+
+it("keeps the reply on a naming retry after a failed detail read", async () => {
+  const id = thread(1000);
+  let now = Date.now();
+  let reads = 0;
+  const intercept: typeof fetch = (input, init) => {
+    if (detail(new URL(String(input))) && init?.method === "GET" && ++reads === 2) return Promise.resolve(Response.json({ message: "Try later." }, { status: 503 }));
+    return fetch(input, init);
+  };
+  const nameThread = vi.fn(proposal).mockResolvedValueOnce(null);
+  const { hosted, device, refresh } = await app(newDevice(), { nameThread, fetch: intercept, now: () => now });
+  await vi.waitFor(() => expect(device.threads).toContain('"retry"'));
+  expect(nameThread).toHaveBeenCalledOnce();
+  now += TITLE_RETRY_MS;
+  await refresh();
+  await vi.waitFor(() => expect(listedTitle(hosted, id)).toBe("CSV export with filters"));
+  expect(nameThread).toHaveBeenCalledTimes(2);
+  expect(nameThread).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "Export follows the filters.");
+});
