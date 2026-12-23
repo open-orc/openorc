@@ -103,7 +103,7 @@ function createAccount(deps: AccountDeps): Hosted {
     now: Date.now,
     log: deps.log,
     ...(deps.spaceLeft && { spaceLeft: deps.spaceLeft }),
-    nameThread: generator ? (thread, exchange) => nameThread(thread, exchange, (input, agent, account) => generator.title(input, agent, account), deps.log) : undefined,
+    nameThread: generator ? (thread, prompt, reply) => nameThread(thread, prompt, (input, agent, account) => generator.title(input, agent, account), deps.log, reply) : undefined,
   });
 }
 

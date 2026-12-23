@@ -67,7 +67,6 @@ beforeEach(async () => {
     model("gpt-6.1-mini", "GPT-6.1 Mini"),
     model("gpt-6-astra", "GPT-6 Astra", true),
   ]);
-  // An ended turn names its thread; a real titler would still be running when the core closes.
   vi.spyOn(core.textGeneration, "title").mockResolvedValue(null);
 });
 afterEach(async () => {
@@ -80,12 +79,12 @@ const call = rpcClient(() => core);
 
 type Started = { thread: { id: string; title: string }; agent: string; model: string | null; message: string };
 
-async function startThread(runId: string, args: Record<string, unknown>): Promise<Started> {
+async function threadTool(runId: string, name: string, args: Record<string, unknown>): Promise<string> {
   const url = (await core.mcpServer()).urlForRun(runId);
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "thread_start", arguments: args } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     signal: AbortSignal.timeout(8000),
   });
   const raw = await response.text();
@@ -98,7 +97,11 @@ async function startThread(runId: string, args: Record<string, unknown>): Promis
   const payload = JSON.parse(line) as { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } };
   if (payload.error) throw new Error(payload.error.message);
   if (payload.result?.isError) throw new Error(payload.result.content[0]?.text);
-  return JSON.parse(payload.result!.content[0]!.text) as Started;
+  return payload.result!.content[0]!.text;
+}
+
+async function startThread(runId: string, args: Record<string, unknown>): Promise<Started> {
+  return JSON.parse(await threadTool(runId, "thread_start", args)) as Started;
 }
 
 async function parent(input: Partial<RpcParams<"threads.start">> = {}) {
@@ -125,11 +128,108 @@ async function firstSpec(threadId: string): Promise<RunSpec> {
   return spec!;
 }
 
-function endTurn(runId: string) {
+function endTurn(runId: string, text: string | null = "Done", resultText = "") {
   const { handle } = turns.get(runId)!;
-  handle.emit("event", { type: "message.completed", runId, role: "assistant", messageId: `reply-${runId}`, text: "Done", ts: Date.now() });
-  handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}`, status: "success", durationMs: 1, ts: Date.now() });
+  if (text !== null) handle.emit("event", { type: "message.completed", runId, role: "assistant", messageId: `reply-${runId}`, text, ts: Date.now() });
+  handle.emit("event", { type: "turn.completed", runId, turnId: `turn-${runId}`, resultText, status: "success", durationMs: 1, ts: Date.now() });
 }
+
+it("refuses to rename the parent conversation from a task run", async () => {
+  const thread = conversation("Original title");
+  const owned = task("Export", thread.id);
+  const run = await core.runs.start({ scope: { task: owned, thread: null }, project, agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "trusted", prompt: "Export", resume: false });
+  await expect(threadTool(run.id, "thread_rename", { title: "Changed" })).rejects.toThrow("Only a thread can rename itself.");
+  expect(threads.get(core.db, thread.id)?.title).toBe("Original title");
+});
+
+it("renames only the current conversation through the bundled thread tool", async () => {
+  const { thread, runId } = await parent({ title: "Old title" });
+  const other = await parent({ title: "Another thread" });
+  expect((await firstSpec(thread.id)).systemPromptAppendix).toContain("thread_rename");
+  const reply = await threadTool(runId, "thread_rename", { title: "Landing page design" });
+  expect(JSON.parse(reply)).toEqual({ title: "Landing page design" });
+  expect(await call("threads.get", { id: thread.id })).toMatchObject({ title: "Landing page design" });
+  expect(await call("threads.get", { id: other.thread.id })).toMatchObject({ title: "Another thread" });
+});
+
+it("names a thread from the first prompt while the agent is working, even with memory off", async () => {
+  await core.memory.updateSettings({ provider: "off" });
+  const title = vi.mocked(core.textGeneration.title).mockResolvedValue("CSV export with filters");
+  const memory = vi.spyOn(core.memory, "extractor");
+  const prompt = "Add CSV export\nwith filters";
+  const { thread, runId } = await parent({ prompt });
+  await firstSpec(thread.id);
+  await vi.waitFor(() => expect(threads.get(core.db, thread.id)?.title).toBe("CSV export with filters"));
+  expect(title).toHaveBeenCalledWith({ request: prompt, reply: null }, "codex", "claude-cli");
+  expect(memory).not.toHaveBeenCalled();
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(title).toHaveBeenCalledOnce();
+});
+
+it("waits for a slow opening title to fail before retrying with the first reply", async () => {
+  let fail!: () => void;
+  const pending = new Promise<null>((resolve) => {
+    fail = () => resolve(null);
+  });
+  const title = vi.mocked(core.textGeneration.title).mockReturnValueOnce(pending).mockResolvedValue("Sidebar spacing");
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(title).toHaveBeenCalledOnce();
+  fail();
+  await vi.waitFor(() => expect(threads.get(core.db, thread.id)?.title).toBe("Sidebar spacing"));
+  expect(title).toHaveBeenCalledTimes(2);
+  expect(title).toHaveBeenLastCalledWith({ request: "fix this", reply: "Done" }, "codex", "claude-cli");
+});
+
+it("never retries naming on a later turn even when both attempts failed", async () => {
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  endTurn(runId, "First reply", "  ");
+  await vi.waitFor(() => expect(core.textGeneration.title).toHaveBeenCalledTimes(2));
+  await call("runs.send", { runId, text: "try again" });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledTimes(2);
+});
+
+it("does not retry naming after a silent first turn", async () => {
+  const { thread, runId } = await parent();
+  endTurn(runId, null);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledOnce();
+});
+
+it("skips a retry when the user renamed the thread before the first reply", async () => {
+  const { thread, runId } = await parent({ prompt: "fix this" });
+  await call("threads.update", { id: thread.id, patch: { title: "My title" } });
+  endTurn(runId);
+  await vi.waitFor(() => expect(core.threads.get(thread.id)?.activity).toBe("idle"));
+  expect(core.textGeneration.title).toHaveBeenCalledOnce();
+  expect(threads.get(core.db, thread.id)?.title).toBe("My title");
+});
+
+it("lets the agent start and keeps a manual rename while title generation is pending", async () => {
+  let finishNaming!: (title: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    finishNaming = resolve;
+  });
+  const title = vi.mocked(core.textGeneration.title).mockReturnValue(pending);
+  const { thread } = await parent();
+  await firstSpec(thread.id);
+  expect(title).toHaveBeenCalledOnce();
+  expect(thread.title).toBe("Build the landing page");
+  await call("threads.update", { id: thread.id, patch: { title: "My page" } });
+  finishNaming("Landing page");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(threads.get(core.db, thread.id)?.title).toBe("My page");
+});
+
+it("skips generation for a title supplied at creation", async () => {
+  const { thread } = await parent({ title: "Custom title" });
+  expect(thread.title).toBe("Custom title");
+  expect(core.textGeneration.title).not.toHaveBeenCalled();
+});
 
 it("starts a thread under the id its owner chose, and refuses that id once it is taken", async () => {
   const named = { id: "5b0e7a52-1c3f-4d8e-9a6b-2f4c8e1d7a90", projectId: project.id, agent: "codex", model: "fixture-codex", mode: "act", permissionMode: "autonomous", prompt: "Named" } as const;

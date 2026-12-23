@@ -356,7 +356,7 @@ describe("core", () => {
     const hooks = (core.runs as unknown as { hooks: RunHooks }).hooks;
     const told = vi.spyOn(core.taskAutomation.team, "finished").mockImplementation(() => {});
     try {
-      hooks.onThreadTurn(thread, { prompt: null, reply: null });
+      hooks.onThreadTurn(thread);
       hooks.onThreadIdle?.(thread);
       expect(told.mock.calls).toEqual([[thread.id], [thread.id]]);
     } finally {

@@ -32,7 +32,7 @@ import { RunEvents } from "./run-events.js";
 import { deliverable, steerable, steerBlocker, takesQueued, type RunInput } from "./run-input.js";
 import { RunLaunch, type StartFailureInput } from "./run-launch.js";
 import { RunLive } from "./run-live.js";
-import { RunNotifications, runScopeKeys, runScopeTitle } from "./run-notifications.js";
+import { RunNotifications, runScopeKeys } from "./run-notifications.js";
 import { RunProcess } from "./run-process.js";
 import { RunProgress } from "./run-progress.js";
 import { RunSettlement, threadSession } from "./run-settlement.js";
@@ -211,7 +211,7 @@ export class RunService {
       keysFor: (scope) => runScopeKeys(scope),
       log: this.log,
     });
-    this.notifications = new RunNotifications({ hooks: this.hooks, log: this.log, entry: (id) => this.live.get(id), pending: (id, approval) => this.approvals.hasPending(id, approval) });
+    this.notifications = new RunNotifications(this.db, { hooks: this.hooks, log: this.log, entry: (id) => this.live.get(id), pending: (id, approval) => this.approvals.hasPending(id, approval) });
     this.turnStarts = new TurnStartCapture({ db: this.db, log: this.log, invalidate: this.invalidate, live: this.live, editorSaves: (root, since) => this.hooks.editorSaves?.(root, since) ?? [] });
     this.subagents = new SubagentService({
       db,
@@ -294,8 +294,7 @@ export class RunService {
       isClosing: () => this.closing,
       invalidate: this.invalidate,
       keysFor: (scope) => runScopeKeys(scope),
-      notifyFor: (scope, kind, title, body) => this.notifications.forScope(scope, kind, title, body),
-      scopeTitle: (scope) => runScopeTitle(scope),
+      notifyFor: (scope, kind, body) => this.notifications.forScope(scope, kind, body),
       turnSettled: (run, scope, project, outcome) => this.turnSettled(run, scope, project, outcome),
       armIdle: (entry) => this.liveView.armIdle(entry),
       refreshDiffs: (entry, project) => this.liveView.refreshDiffs(entry, project),
@@ -322,7 +321,7 @@ export class RunService {
       emit: (event) => this.emit(event),
       invalidate: this.invalidate,
       keysFor: (scope) => runScopeKeys(scope),
-      notifyFor: (scope, kind, title, body) => this.notifications.forScope(scope, kind, title, body),
+      notifyFor: (scope, kind, body) => this.notifications.forScope(scope, kind, body),
       closeAndWait: (runId) => this.closeAndWait(runId),
       bindLiveProcess: (binding) => this.process.bindLiveProcess(binding),
       applyThreadPermissions: (thread) => this.applyThreadPermissions(thread),

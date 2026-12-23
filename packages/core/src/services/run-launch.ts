@@ -72,7 +72,7 @@ interface RunLaunchDependencies {
   emit: (event: AgentEvent) => void;
   invalidate: (keys: string[]) => void;
   keysFor: (scope: RunScope) => string[];
-  notifyFor: (scope: RunScope, kind: Notification["kind"], title: string, body: string) => void;
+  notifyFor: (scope: RunScope, kind: Notification["kind"], body: string) => void;
   closeAndWait: (runId: string) => Promise<void>;
   bindLiveProcess: (binding: LiveProcessBinding) => void;
   applyThreadPermissions: (thread: Thread) => void;
@@ -126,7 +126,7 @@ export class RunLaunch {
     this.deps.emit({ type: "error", runId, ts, fatal: true, message });
     this.deps.emit({ type: "session.completed", runId, ts, status: "error", durationMs: 0 });
     this.deps.invalidate(this.deps.keysFor({ task: null, thread }));
-    this.deps.notifyFor({ task: null, thread }, "error", thread.title, message);
+    this.deps.notifyFor({ task: null, thread }, "error", message);
   }
 
   async startSession(input: StartRunInput, environment: EnvSnapshot, launch: AgentLaunchEnvironment): Promise<Run> {

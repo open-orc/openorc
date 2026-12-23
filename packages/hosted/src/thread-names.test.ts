@@ -45,8 +45,7 @@ function exchange(id: string, prompt = PROMPT, by = SELF) {
   stand.append(id, [{ type: "message.completed", ts: Date.now(), messageId: crypto.randomUUID(), role: "assistant", text: "Export now follows the filters." }]);
   stand.endTurn(id);
 }
-const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, input) =>
-  thread.title === titleFromPrompt(input.prompt ?? "") ? { title: "CSV export with filters", expectedTitle: thread.title } : null;
+const proposal: NonNullable<HostedDeps["nameThread"]> = async (thread, prompt) => (thread.title === titleFromPrompt(prompt) ? { title: "CSV export with filters", expectedTitle: thread.title } : null);
 
 it("shows first-line names at creation and never gives a blank row or detail", async () => {
   const { hosted } = await app();
@@ -66,7 +65,90 @@ it("shows first-line names at creation and never gives a blank row or detail", a
   await vi.waitFor(() => expect(title(hosted, empty)).toBe("A later first message"));
 });
 
-it("names only the sender's first completed exchange and shares the result live", async () => {
+it("rechecks a growing log when its opening message arrives late", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
+  stand.append(id, [{ type: "message.delta", ts: 1, messageId: "opening", role: "user", text: "Add" }], { by: `user-${SELF}` });
+  const naming = vi.fn(proposal);
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"waiting"'));
+  expect(naming).not.toHaveBeenCalled();
+  stand.append(id, [{ type: "message.completed", ts: 2, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenCalledOnce();
+});
+
+it("leaves a teammate's first message alone even when I created the thread", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
+  exchange(id, PROMPT, TEAMMATE);
+  const naming = vi.fn(proposal);
+  const { device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"examined"'));
+  expect(naming).not.toHaveBeenCalled();
+});
+
+it("names a newly started cloud thread before the agent sends any events", async () => {
+  const naming = vi.fn(proposal);
+  const { hosted } = await app(SELF, { nameThread: naming });
+  const { thread } = await hosted.threads.call("threads.start", {
+    projectId: `openorc-cloud:${project}`,
+    spaceId: space,
+    prompt: PROMPT,
+    agent: "codex",
+    mode: "act",
+    permissionMode: "trusted",
+  });
+  await vi.waitFor(() => expect(title(hosted, thread.id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenCalledOnce();
+});
+
+it("retries a failed opening title once with the first completed reply", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  const naming = vi.fn(proposal).mockResolvedValueOnce(null);
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"withReply":true'));
+  const reads = () => stand.requests.filter((r) => r.method === "GET" && r.path.endsWith(id)).length;
+  const initial = reads();
+  stand.append(id, [{ type: "message.delta", ts: 2, messageId: "reply", role: "assistant", text: "First" }]);
+  await vi.waitFor(() => expect(device.threads).toContain('"head":2'));
+  expect(reads()).toBe(initial);
+  expect(naming).toHaveBeenCalledOnce();
+  stand.append(id, [{ type: "message.completed", ts: 2, messageId: "reply", role: "assistant", text: "First result" }]);
+  stand.endTurn(id);
+  await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenCalledTimes(2);
+  expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
+});
+
+it("retries when the first turn ends during the opening title request", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  const gate = pause();
+  const naming = vi.fn(proposal).mockImplementationOnce(async () => {
+    await gate.promise;
+    return null;
+  });
+  const { hosted, device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(naming).toHaveBeenCalledOnce());
+  stand.append(id, [{ type: "message.completed", ts: 2, messageId: "reply", role: "assistant", text: "First result" }]);
+  stand.endTurn(id);
+  await vi.waitFor(() => expect(device.threads).toContain('"head":3'));
+  gate.resolve();
+  await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
+  expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
+});
+
+it("skips the retry after a silent first turn", async () => {
+  const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
+  stand.append(id, [{ type: "message.completed", ts: 1, messageId: "opening", role: "user", text: PROMPT }], { by: `user-${SELF}` });
+  stand.endTurn(id);
+  const naming = vi.fn(proposal).mockResolvedValueOnce(null);
+  const { device } = await app(SELF, { nameThread: naming });
+  await vi.waitFor(() => expect(device.threads).toContain('"examined"'));
+  expect(naming).toHaveBeenCalledOnce();
+});
+
+it("names only the sender's opening prompt and shares the result live", async () => {
   const id = stand.addThread(SELF, { projectId: project, title: "", status: "working", agent: "codex" });
   const naming = vi.fn(proposal);
   const strangerNaming = vi.fn(proposal);
@@ -76,7 +158,7 @@ it("names only the sender's first completed exchange and shares the result live"
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
   await vi.waitFor(() => expect(title(teammate, id)).toBe("CSV export with filters"));
   expect(naming).toHaveBeenCalledOnce();
-  expect(naming).toHaveBeenCalledWith({ id, title: "Add CSV export", agent: "codex" }, { prompt: PROMPT, reply: "Export now follows the filters." });
+  expect(naming).toHaveBeenCalledWith({ id, title: "Add CSV export", agent: "codex" }, PROMPT, undefined);
   expect(strangerNaming).not.toHaveBeenCalled();
   exchange(id, "Now add tests");
   hosted.awoke();
@@ -99,7 +181,7 @@ it("keeps an old blank cached row readable while the server is unavailable", asy
   expect(await restarted.threads.call("threads.get", { id })).toMatchObject({ title: "New thread" });
 });
 
-it("reads an already completed first exchange across page boundaries after reconnecting", async () => {
+it("retries with the first reply across pages after reconnecting to a long conversation", async () => {
   const id = stand.addThread(SELF, { projectId: project, title: "", agent: "codex" });
   stand.append(id, [{ type: "message.completed", ts: 1, messageId: "first", role: "user", text: PROMPT }], { by: `user-${SELF}` });
   stand.append(
@@ -109,10 +191,10 @@ it("reads an already completed first exchange across page boundaries after recon
   stand.append(id, [{ type: "message.completed", ts: 3000, messageId: "reply", role: "assistant", text: "First result" }]);
   stand.endTurn(id);
   exchange(id, "A second request");
-  const naming = vi.fn(proposal);
+  const naming = vi.fn(proposal).mockResolvedValueOnce(null);
   const { hosted } = await app(SELF, { nameThread: naming });
   await vi.waitFor(() => expect(title(hosted, id)).toBe("CSV export with filters"));
-  expect(naming).toHaveBeenCalledWith(expect.anything(), { prompt: PROMPT, reply: "First result" });
+  expect(naming).toHaveBeenLastCalledWith(expect.anything(), PROMPT, "First result");
 });
 
 it("keeps a manual rename made while the small model is answering", async () => {
@@ -167,7 +249,7 @@ it("drops a delayed title after sign-out and leaves a missing model's first-line
   ready.resolve();
   const unavailable = vi.fn(async () => null);
   const { hosted: next } = await app(SELF, { nameThread: unavailable });
-  await vi.waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(unavailable).toHaveBeenCalledTimes(2));
   expect(title(next, id)).toBe("Add CSV export");
   expect(stand.requests.filter((r) => r.method === "PATCH" && r.path.endsWith(id))).toEqual([]);
 });

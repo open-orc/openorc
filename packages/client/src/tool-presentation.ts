@@ -46,6 +46,7 @@ const namedTools: [RegExp, (str: (key: string) => string, input: unknown) => Too
   [/pull_request_edit_comment$/, () => ({ icon: "WorkMessage", verb: "Changed a draft comment", object: "", tone: "neutral" })],
   [/pull_request_delete_comment$/, () => ({ icon: "WorkMessage", verb: "Removed a draft comment", object: "", tone: "neutral" })],
   [/pull_request_summary$/, () => ({ icon: "WorkMessage", verb: "Wrote the review's summary", object: "", tone: "neutral" })],
+  [/thread_rename$/, (str) => ({ icon: "WorkMessage", verb: "Renamed thread to", object: str("title"), tone: "neutral" })],
   [/thread_list$/, () => ({ icon: "WorkMessage", verb: "Listed threads", object: "", tone: "neutral" })],
   [/thread_read$/, () => ({ icon: "WorkMessage", verb: "Read thread", object: "", tone: "neutral" })],
   [/machine_load$/, (str) => ({ icon: "WorkRead", verb: str("command") ? "Asked for room to run" : "Checked the computer's load", object: firstLine(str("command")), tone: "read" })],

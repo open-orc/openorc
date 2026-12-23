@@ -29,6 +29,7 @@ describe("OpenOrc's own tools", () => {
       verb: "Sent message",
       object: "One question about the server half.",
     });
+    expect(toolCallPresentation("openorc.thread_rename", { title: "CSV export" })).toMatchObject({ verb: "Renamed thread to", object: "CSV export" });
     // Cut inside inline code, the line closes the code so the row still draws it as code.
     expect(toolCallPresentation("openorc.thread_send", { id: "t1", text: "Seats coherence is `.local-development/mobile/redesign/activity-rounds/coherence.mjs`, run it" })).toMatchObject({
       object: "Seats coherence is `.local-development/mobile/redesign/activity-rounds/coherenc…`",

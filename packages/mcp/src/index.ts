@@ -149,6 +149,7 @@ export interface MachineLoad {
 }
 
 export interface ThreadTools {
+  rename(runId: string, title: string): { title: string };
   /** The project's active threads, the caller's marked current. */
   list(runId: string): Promise<ThreadCard[]>;
   /** The last few messages of a thread in the same project. */
@@ -282,6 +283,7 @@ export const internalToolNames = [
   "task_update",
   "task_report",
   "automation_create",
+  "thread_rename",
   "thread_list",
   "thread_read",
   "thread_send",
@@ -463,6 +465,22 @@ function buildServer(host: McpHost, runId: string, scopes: readonly OnlineTaskSc
   registerTaskTools(mcp, host, runId, scopes);
 
   if (host.execution?.available(runId)) registerExecutionTools(mcp, host.execution, runId);
+  mcp.registerTool(
+    "thread_rename",
+    {
+      description: "Rename only this conversation when the user asks. Use their title or choose a concise one that describes the conversation.",
+      inputSchema: z.strictObject({
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .regex(/^[^\r\n]+$/),
+      }),
+    },
+    ({ title }) => ({ content: [{ type: "text", text: JSON.stringify(host.threads.rename(runId, title)) }] }),
+  );
+
   mcp.registerTool(
     "thread_list",
     { description: "The other conversations (threads) open on this project: what each is doing and its last reply. Your own thread is marked current.", inputSchema: {} },

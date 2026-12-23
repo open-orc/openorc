@@ -377,9 +377,10 @@ describe("live direction transport", () => {
     hooks.onApprovalRequested = vi.fn((event) => {
       expect(service.pending()).toEqual(expect.arrayContaining([expect.objectContaining({ runId: event.runId, approvalId: event.approvalId })]));
     });
+    threads.update(db, thread.id, { title: "Renamed during the turn" });
     const external = service.requestApproval(run.id, "external", "Bash", { command: "echo check" });
     expect(hooks.onApprovalRequested).toHaveBeenCalledTimes(1);
-    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "approval", threadId: thread.id }));
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "approval", threadId: thread.id, title: "Renamed during the turn" }));
     service.resolveApproval(run.id, "external", "allow");
     await external;
     // A notification sink must never break the actual pending permission flow.
@@ -704,7 +705,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     await service.start({ scope: { task: null, thread }, project, agent: "codex", model: "fixture", mode: "act", permissionMode: "trusted", prompt: "Keep working", resume: false });
 
     await settled;
-    expect(hooks.onThreadTurn).toHaveBeenCalledWith(thread, { prompt: "Keep working", reply: "Parent done" });
+    expect(hooks.onThreadTurn).toHaveBeenCalledWith(thread);
     expect(hooks.onThreadTurn).toHaveBeenCalledOnce();
     expect(hooks.notify).toHaveBeenCalledExactlyOnceWith({ kind: "finished", threadId: thread.id, taskId: null, title: "Parent", body: "Parent done" });
     expect(checkpoints.listForThread(db, thread.id)).toHaveLength(1);

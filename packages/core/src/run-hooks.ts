@@ -75,8 +75,8 @@ export function coreRunHooks(core: OpenOrc, { options, toolImages, accountSwitch
       signInRetry().settled(run, scope, outcome);
       core.slack?.settled(run.id, outcome);
     },
-    onThreadTurn: (thread, exchange) => {
-      void core.threads.onTurnCompleted(thread, exchange);
+    onThreadTurn: (thread) => {
+      core.threads.onTurnCompleted(thread);
       core.taskAutomation.team.finished(thread.id);
     },
     onThreadIdle: (thread) => {

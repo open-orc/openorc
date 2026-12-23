@@ -65,6 +65,10 @@ async function fixture(t: TestContext) {
       },
     },
     threads: {
+      rename(runId, title) {
+        record("thread.rename", runId, title);
+        return { title };
+      },
       async list() {
         return [];
       },
@@ -100,6 +104,18 @@ function resultText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   assert.ok(first && first.type === "text" && typeof first.text === "string");
   return first.text;
 }
+
+void test("thread_rename accepts a single title and never a target thread", async (t) => {
+  const { connect, calls } = await fixture(t);
+  const client = await connect("current-run");
+  assert.ok(internalToolNames.includes("thread_rename"));
+  const rename = (args: Record<string, unknown>) => client.callTool({ name: "thread_rename", arguments: args });
+  for (const args of [{ title: " " }, { title: "one\ntwo" }, { title: "x".repeat(121) }, { title: "Other", id: "another" }]) {
+    assert.ok((await rename(args)).isError);
+  }
+  assert.deepEqual(JSON.parse(resultText(await rename({ title: "  CSV export  " }))), { title: "CSV export" });
+  assert.deepEqual(calls, [{ method: "thread.rename", runId: "current-run", input: "CSV export" }]);
+});
 
 void test("visualize accepts a self-contained explanation without host actions or echoing its source", async (t) => {
   const { connect, calls } = await fixture(t);
@@ -480,6 +496,7 @@ void test("an Orcling's own conversation has its own tools instead of the genera
     "task_list",
     "task_get",
     "task_update",
+    "thread_rename",
     "thread_list",
     "thread_read",
     "thread_send",

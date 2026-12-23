@@ -87,6 +87,7 @@ export function capturedTurnOutcome(turn: CompletedTurn, failure: string | null,
 }
 
 export interface StartRunInput {
+  onFirstReply?: ((reply: string) => void) | undefined;
   claudeAccountId?: string | null;
   scope: RunScope;
   project: Project;
@@ -150,6 +151,7 @@ export interface OrclingRunHooks {
 }
 
 export interface LiveRun {
+  onFirstReply?: StartRunInput["onFirstReply"];
   questionsInterrupted?: boolean;
   /** An Orcling's streaming replies that may yet be its quiet word, by message id; null once a reply is shown. */
   quietHeld?: Map<string, string | null>;
@@ -186,8 +188,6 @@ export interface LiveRun {
   steerable: boolean;
   /** Stamped when OpenOrc observes the latest provider event. */
   lastAgentEventAt: number | null;
-  /** The user's latest message and the agent's latest reply, for naming the thread after its first exchange. */
-  prompt: string | null;
   reply: string | null;
   /** The turn under way is OpenOrc's own idea: until the agent says something, nothing happened in the thread. */
   unprompted?: boolean;
@@ -290,8 +290,7 @@ export interface RunHooks {
   onRunFinished(run: Run, scope: RunScope, project: Project): void;
   /** Synchronous notification after capture; consumers queue follow-up work instead of awaiting it here. */
   onTurnSettled?(run: Run, scope: RunScope, project: Project, outcome: TurnSettledOutcome): void;
-  /** A thread turn ended: the user's message and what the agent replied. */
-  onThreadTurn(thread: Thread, exchange: { prompt: string | null; reply: string | null }): void;
+  onThreadTurn(thread: Thread): void;
   /** A thread's process went idle without a turn ending, such as background work the user stopped. */
   onThreadIdle?(thread: Thread): void;
   /** Something the user would want to hear about while looking elsewhere. */

@@ -68,7 +68,7 @@ export function startAccount(db: Db, input: Pick<StartThreadInput, "projectId" |
   return startingAccount(db, input.projectId, input.claudeAccountId, from);
 }
 
-/** Names a thread from its first exchange; null when no model is available. */
+/** Names a thread from its opening prompt, including the first reply on a retry. */
 export type ThreadTitler = (exchange: { request: string; reply: string | null }, agent: AgentKind, claudeAccountId?: string) => Promise<string | null>;
 
 export interface SpawnTaskInput {

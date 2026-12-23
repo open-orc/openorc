@@ -65,8 +65,7 @@ interface RunSettlementDependencies {
   isClosing: () => boolean;
   invalidate: (keys: string[]) => void;
   keysFor: (scope: RunScope) => string[];
-  notifyFor: (scope: RunScope, kind: Notification["kind"], title: string, body: string) => void;
-  scopeTitle: (scope: RunScope) => string;
+  notifyFor: (scope: RunScope, kind: Notification["kind"], body: string) => void;
   turnSettled: (run: Run, scope: RunScope, project: Project, outcome: TurnSettledOutcome) => void;
   armIdle: (entry: LiveRun) => void;
   refreshDiffs: (entry: LiveRun, project: Project) => void;
@@ -131,9 +130,9 @@ export class RunSettlement {
     entry.busy = false;
     this.deps.armIdle(entry);
     this.deps.turnSettled(entry.run, entry.scope, project, capturedTurnOutcome(turn, entry.failed, capture));
-    const reply = turn.resultText ?? entry.reply;
+    const reply = turn.resultText?.trim() ? turn.resultText : entry.reply;
     // An unprompted turn that ended without a word, such as an Orcling with nothing to say, leaves the thread as it was.
-    const quiet = entry.unprompted && !reply?.trim() && !entry.reply?.trim() && turn.status === "success";
+    const quiet = entry.unprompted && !reply?.trim() && turn.status === "success";
     entry.unprompted = false;
     // A turn nobody sent or answered is one the agent began by itself, as when its background work finished.
     const byItself = !entry.sent;
@@ -146,12 +145,14 @@ export class RunSettlement {
     }
     // An agent may have set up git or made the first commit, which turns on more of the project.
     this.deps.invalidate([...this.deps.keysFor(entry.scope), `checkpoints:${thread.id}`, `threaddiff:${thread.id}`, `projectgit:${project.id}`]);
-    // Still a turn's end, so a message the person queued meanwhile goes out; there is no exchange to name the thread from.
-    this.deps.hooks.onThreadTurn(thread, quiet ? { prompt: null, reply: null } : { prompt: entry.prompt, reply });
-    this.deps.hooks.orclings?.turnEnded?.(thread, entry.run, reply?.trim() ? reply : entry.reply, turn.status);
+    const onFirstReply = entry.onFirstReply;
+    delete entry.onFirstReply;
+    if (reply?.trim()) onFirstReply?.(reply);
+    this.deps.hooks.onThreadTurn(thread);
+    this.deps.hooks.orclings?.turnEnded?.(thread, entry.run, reply, turn.status);
     if (quiet) return;
-    if (turn.status === "success") this.deps.notifyFor(entry.scope, "finished", thread.title, reply ? noticeBody(reply) : "The agent finished its turn.");
-    else if (turn.status !== "cancelled") this.deps.notifyFor(entry.scope, "error", thread.title, entry.failed ?? "The turn failed.");
+    if (turn.status === "success") this.deps.notifyFor(entry.scope, "finished", reply ? noticeBody(reply) : "The agent finished its turn.");
+    else if (turn.status !== "cancelled") this.deps.notifyFor(entry.scope, "error", entry.failed ?? "The turn failed.");
   }
 
   private async captureTree(cwd: string, refs: string): Promise<string> {
@@ -240,7 +241,7 @@ export class RunSettlement {
     if (!error || entry.turns !== 0) return;
     this.deps.log.warn(`run ${entry.run.id} failed: ${error}`);
     const body = isSessionLost(error) ? "The provider no longer has this session. Start a fresh one from the thread." : (redact(error).text.split("\n")[0] ?? "The run failed.");
-    this.deps.notifyFor(entry.scope, "error", this.deps.scopeTitle(entry.scope), body);
+    this.deps.notifyFor(entry.scope, "error", body);
   }
 
   private reviewFinishedTask(entry: LiveRun, task: Task): void {
@@ -254,7 +255,7 @@ export class RunSettlement {
     if (!finished || entry.scope.comment || (entry.turns === 0 && !task) || this.deps.isClosing()) return;
     if (task) {
       const body = finished.resultText ? noticeBody(finished.resultText) : "The task finished and reported back.";
-      this.deps.notifyFor(entry.scope, "task", task.title, body);
+      this.deps.notifyFor(entry.scope, "task", body);
     }
     this.deps.hooks.onRunFinished(finished, entry.scope, project);
   }

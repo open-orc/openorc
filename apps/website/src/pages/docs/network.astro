@@ -29,7 +29,7 @@ import { docHref } from "../../data/docs";
           <tr>
             <td>Thread titles</td>
             <td>The thread's own agent, or the harness you chose</td>
-            <td>Once, after a new thread's first turn</td>
+            <td>When you send the first message, and once more after the first reply if the first attempt gives no title</td>
             <td><strong>Harness</strong> set to <strong>Off · use opening message</strong>, under Memory &amp; models</td>
           </tr>
           <tr>
@@ -210,7 +210,7 @@ import { docHref } from "../../data/docs";
     <p>OpenOrc has no model of its own. When it needs one in the background, it runs an agent CLI once, in a new folder of its own inside your system's temporary folder, removed afterwards, and sends the prompt over standard input:</p>
     <ul>
       <li>
-        <strong>Thread titles</strong> send the first 1,500 characters of your first message and of the reply. By default the thread's own agent answers with a small model: Claude Haiku 4.5 for Claude Code, or a small Codex model, so the
+        <strong>Thread titles</strong> send up to 1,500 characters of your first message. If naming fails, OpenOrc retries once with that message and up to 1,500 characters of the first reply. By default the thread's own agent answers with a small model: Claude Haiku 4.5 for Claude Code, or a small Codex model, so the
         text stays with that provider. For an OpenCode thread, the small model can come from any provider you set up in OpenCode. A thread whose agent has no small model keeps its first line.
       </li>
       <li>

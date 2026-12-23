@@ -213,6 +213,7 @@ export class ThreadService {
             return adopted;
           });
           this.invalidate(["threads", `thread:${thread.id}`]);
+          const onFirstReply = input.promptRole !== "system" && !input.title?.trim() ? this.startNaming(thread, input.prompt) : undefined;
           try {
             thread = await this.workspaces.prepareThread(thread, project, input.baseRef, workspaceLease);
             const run = await this.runs.start({
@@ -225,6 +226,7 @@ export class ThreadService {
               attachments: input.attachments,
               mode: input.mode,
               permissionMode: input.permissionMode,
+              onFirstReply,
               prompt: input.prompt,
               promptMessageId: input.promptMessageId,
               ...(input.promptRole ? { promptRole: input.promptRole } : {}),
@@ -232,7 +234,7 @@ export class ThreadService {
               workspaceLease,
             });
             // The user is looking at what they just started.
-            threads.update(this.db, thread.id, { seenAt: Date.now() });
+            thread = threads.update(this.db, thread.id, { seenAt: Date.now() });
             this.invalidate(["threads", `thread:${thread.id}`]);
             return { thread, run };
           } catch (error) {
@@ -392,21 +394,26 @@ export class ThreadService {
     }
   }
 
-  /**
-   * A finished turn wakes a snoozed thread, sends the next queued message and
-   * proposes a short name through the same rule as hosted conversations.
-   */
-  async onTurnCompleted(thread: Thread, exchange: { prompt: string | null; reply: string | null }): Promise<void> {
+  onTurnCompleted(thread: Thread): void {
     if (thread.snoozedUntil) {
       threads.update(this.db, thread.id, { snoozedUntil: null });
       this.invalidate(["threads", `thread:${thread.id}`]);
     }
     void this.messageQueue.drainQueue(thread.id);
-    const named = await nameThread(thread, exchange, this.titler, this.log);
-    const fresh = threads.get(this.db, thread.id);
-    if (!named || !fresh || fresh.title !== named.expectedTitle) return;
-    threads.update(this.db, thread.id, { title: named.title });
-    this.invalidate(["threads", `thread:${thread.id}`]);
+  }
+
+  private startNaming(thread: Thread, prompt: string): (reply: string) => void {
+    const attempt = async (reply?: string) => {
+      const current = reply ? threads.get(this.db, thread.id) : thread;
+      const named = current && (await nameThread(current, prompt, this.titler, this.log, reply));
+      if (!named || threads.get(this.db, thread.id)?.title !== named.expectedTitle) return false;
+      threads.update(this.db, thread.id, { title: named.title });
+      this.invalidate(["threads", `thread:${thread.id}`]);
+      return true;
+    };
+    const warn = (error: unknown) => this.log.warn(`Title for ${thread.id}: ${String(error)}`);
+    const initial = attempt().catch(warn);
+    return (reply) => void initial.then((named) => named || attempt(reply)).catch(warn);
   }
 
   /** The thread went idle without a turn ending, as when its background work was stopped: send the next queued message. */
