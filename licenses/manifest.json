@@ -54,6 +54,11 @@
       "distribution": "desktop"
     },
     {
+      "name": "boolbase",
+      "version": "1.0.0",
+      "distribution": "desktop"
+    },
+    {
       "name": "remark-math",
       "version": "6.0.0",
       "distribution": "desktop"
@@ -211,6 +216,16 @@
         "resource": "licenses/vendor/react-remove-scroll-bar-MIT.txt"
       },
       "covers": ["react-remove-scroll-bar"]
+    },
+    {
+      "id": "boolbase-ISC",
+      "input": "licenses/vendor/boolbase-ISC.txt",
+      "source": "https://raw.githubusercontent.com/fb55/boolbase/be0bcd8a4e917a0a5895e95b523fbbed05a64871/LICENSE",
+      "sha256": "cdf4d87ae0a6c160227263bf4e39a0a10e30e89ae7256e0f7ac7bde0836552c6",
+      "desktop": {
+        "resource": "licenses/vendor/boolbase-ISC.txt"
+      },
+      "covers": ["boolbase"]
     },
     {
       "id": "opencode-MIT",
